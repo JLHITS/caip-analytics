@@ -95,6 +95,7 @@ import {
 
 // Asset imports
 import logo from './assets/logo.png';
+import favicon from './assets/favicon.ico?url';
 import rushcliffeLogo from './assets/rushcliffe.png';
 import nottsWestLogo from './assets/nottswest.png';
 import { db, trackDataSourceSelected, trackTabView, trackPracticeLookup, trackExport, trackImport, trackDisclaimerAccepted, trackShareCreated, trackAIAnalysis, trackCoffeeClick } from './firebase/config';
@@ -421,10 +422,12 @@ export default function App() {
     if (!link) {
       const newLink = document.createElement('link');
       newLink.rel = 'icon';
-      newLink.href = logo;
+      newLink.type = 'image/x-icon';
+      newLink.href = favicon;
       document.head.appendChild(newLink);
     } else {
-      link.href = logo;
+      link.type = 'image/x-icon';
+      link.href = favicon;
     }
 
     // Scroll to top on mount to ensure tab menu is visible

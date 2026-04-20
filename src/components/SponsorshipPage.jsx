@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { ArrowDownToLine, Mail } from 'lucide-react';
+import favicon from '../assets/favicon.ico?url';
 
 const CONTACT_EMAIL = 'jayleathen@gmail.com';
 
@@ -40,6 +41,15 @@ const packages = [
 const SponsorshipPage = () => {
   useEffect(() => {
     document.title = 'CAIP.app Sponsorship Pack';
+
+    let icon = document.querySelector("link[rel~='icon']");
+    if (!icon) {
+      icon = document.createElement('link');
+      icon.rel = 'icon';
+      document.head.appendChild(icon);
+    }
+    icon.type = 'image/x-icon';
+    icon.href = favicon;
 
     let robots = document.querySelector('meta[name="robots"]');
     if (!robots) {
