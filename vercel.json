@@ -17,6 +17,18 @@
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=604800, s-maxage=2592000" }
       ]
+    },
+    {
+      "source": "/sponsorship",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/sponsorship/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
     }
   ],
   "rewrites": [

@@ -1,1 +1,2 @@
 # Keep public data JSON as regular Git blobs so deployments do not depend on Git LFS.
+*.pdf binary
