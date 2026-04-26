@@ -1,0 +1,36 @@
+# ----------------------------------------
+# Events: Event name
+# Account: CaipAnalytics
+# Property: caipanalytics-e12a3
+# ----------------------------------------
+# 
+# All Users
+# Start date: 20260120
+# End date: 20260419
+Event name,Event count,Total users,Event count per active user,Total revenue
+tab_view,8277,846,9.79526627218935,0
+session_start,5533,2238,2.48005378753922,0
+page_view,5280,2235,2.3666517256835498,0
+practice_lookup,4684,1083,4.3290203327171906,0
+data_source_selected,3161,1088,2.905330882352941,0
+user_engagement,2664,1421,1.9374545454545455,0
+first_visit,2420,2211,1.0945273631840795,0
+disclaimer_accepted,1039,1038,1.0009633911368014,0
+compare_practices_added,702,240,2.925,0
+national_ai_analysis_requested,238,124,1.9193548387096775,0
+bookmark_added,106,58,1.8275862068965518,0
+triage_example_loaded,22,21,1.0476190476190477,0
+followup_section_changed,19,4,4.75,0
+ai_analysis_requested,18,15,1.2,0
+followup_sample_loaded,13,10,1.3,0
+bookmark_removed,12,11,1.0909090909090908,0
+followup_guide_opened,12,10,1.2,0
+systmconnect_data_uploaded,11,3,3.6666666666666665,0
+share_created,7,1,7,0
+export,5,3,1.6666666666666667,0
+import_dashboard,4,2,2,0
+subscription_submitted,3,2,1.5,0
+followup_pdf_exported,2,1,2,0
+coffee_click,1,1,1,0
+followup_timeframe_changed,1,1,1,0
+triage_data_uploaded,1,1,1,0

@@ -259,6 +259,11 @@ const NationalOnlineConsultations = ({
     if (dataLoadedRef.current) return;
     dataLoadedRef.current = true;
 
+    const controller = new AbortController();
+    const { signal } = controller;
+    let isMounted = true;
+    const isAbortError = (error) => error?.name === 'AbortError' || signal.aborted;
+
     const loadAllData = async () => {
       try {
         setLoading(true);
@@ -267,17 +272,20 @@ const NationalOnlineConsultations = ({
         // Try to load pre-processed JSON first (much faster - 10-20x improvement)
         let jsonData = null;
         try {
-          const jsonResponse = await fetch('/data/online-consultations.json');
+          const jsonResponse = await fetch('/data/online-consultations.json', { signal });
           if (jsonResponse.ok) {
             jsonData = await jsonResponse.json();
           }
         } catch (e) {
+          if (isAbortError(e)) return;
           // Fallback to XLSX parsing
         }
+        if (signal.aborted) return;
 
         if (jsonData) {
           // Use pre-processed JSON data directly
           for (const month of Object.keys(jsonData)) {
+            if (signal.aborted) return;
             if (month === 'metadata') continue;
             allData[month] = jsonData[month];
           }
@@ -286,17 +294,21 @@ const NationalOnlineConsultations = ({
           const loadPromises = Object.entries(MONTH_DATA).map(async ([month, fileUrl]) => {
             try {
               const cacheBuster = `?v=${Date.now()}`;
-              const response = await fetch(fileUrl + cacheBuster);
+              const response = await fetch(fileUrl + cacheBuster, { signal });
               const arrayBuffer = await response.arrayBuffer();
+              if (signal.aborted) return null;
               const parsedData = parseOnlineConsultationsData(arrayBuffer);
+              if (signal.aborted) return null;
               return { month, data: parsedData, success: true };
             } catch (err) {
+              if (isAbortError(err)) return null;
               if (import.meta.env.DEV) console.error(`Error loading ${month}:`, err);
               return { month, data: null, success: false };
             }
           });
 
-          const results = await Promise.all(loadPromises);
+          const results = (await Promise.all(loadPromises)).filter(Boolean);
+          if (!isMounted || signal.aborted) return;
           results.forEach(({ month, data, success }) => {
             if (success && data) {
               allData[month] = data;
@@ -306,17 +318,25 @@ const NationalOnlineConsultations = ({
 
         console.log(`=== ONLINE CONSULTATIONS DATA LOADED === ${Object.keys(allData).length} months`);
 
+        if (!isMounted || signal.aborted) return;
         setAllMonthsData(allData);
         onDataLoaded?.(allData);
         setLoading(false);
         onLoadingChange?.(false);
       } catch (error) {
+        if (isAbortError(error) || !isMounted) return;
         console.error('Error loading online consultations data:', error);
         setLoading(false);
         onLoadingChange?.(false);
       }
     };
     loadAllData();
+
+    return () => {
+      isMounted = false;
+      dataLoadedRef.current = false;
+      controller.abort();
+    };
   }, []);
 
   // Filter practices based on search

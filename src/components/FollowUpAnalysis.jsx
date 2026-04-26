@@ -333,11 +333,10 @@ export default function FollowUpAnalysis() {
       <div className="space-y-6 max-w-4xl mx-auto">
         <Card className="bg-gradient-to-r from-emerald-50 via-teal-50 to-cyan-50 border-2 border-emerald-200">
           <div className="text-center py-4">
-            <Calendar className="mx-auto text-emerald-600 mb-3" size={48} />
-            <h2 className="text-2xl font-bold text-slate-800">Follow Up Analysis</h2>
+            <Users className="mx-auto text-emerald-600 mb-3" size={48} />
+            <h2 className="text-2xl font-bold text-slate-800">Follow Up Rate Analysis</h2>
             <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
-              Upload your appointment data to analyse follow-up rates. Understand how often patients return
-              within 1 week, 2 weeks and 4 weeks - overall and broken down by clinician.
+              See clinician follow-up patterns and identify outliers in patient re-attendance and continuity.
             </p>
           </div>
         </Card>
@@ -409,7 +408,7 @@ export default function FollowUpAnalysis() {
       <Card className="bg-gradient-to-r from-emerald-50 via-teal-50 to-cyan-50 border-2 border-emerald-200">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h2 className="text-xl font-bold text-slate-800">Follow Up Analysis</h2>
+            <h2 className="text-xl font-bold text-slate-800">Follow Up Rate Analysis</h2>
             <p className="text-sm text-slate-600">
               {data.orgName && <span className="font-medium">{data.orgName} | </span>}
               {data.totalAppointments.toLocaleString()} appointments | {data.totalPatients.toLocaleString()} patients | {data.doctors.length} GPs

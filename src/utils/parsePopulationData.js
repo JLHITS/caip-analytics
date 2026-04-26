@@ -4,9 +4,12 @@ import Papa from 'papaparse';
  * Parse the practice population CSV file
  * Returns a map of ODS code -> patient count
  */
-export async function parsePopulationData(csvUrl) {
-  const response = await fetch(csvUrl);
+export async function parsePopulationData(csvUrl, { signal } = {}) {
+  const response = await fetch(csvUrl, signal ? { signal } : undefined);
   const csvText = await response.text();
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
 
   return new Promise((resolve, reject) => {
     Papa.parse(csvText, {

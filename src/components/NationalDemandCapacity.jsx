@@ -19,7 +19,7 @@ import PracticeCentricLeaderboard from './ui/PracticeCentricLeaderboard';
 import { findSimilarPractices } from '../utils/comparisonUtils';
 import MetricCard from './ui/MetricCard';
 import Toast from './ui/Toast';
-import FancyNationalLoader from './ui/FancyNationalLoader';
+import NationalLoader from './ui/NationalLoader';
 import SubscribeButton from './ui/SubscribeButton';
 import NationalTelephony from './NationalTelephony';
 import NationalOnlineConsultations from './NationalOnlineConsultations';
@@ -270,6 +270,7 @@ const NationalDemandCapacity = ({
   initialOdsCode,
   initialAutoAnalyze = false,
   onOpenFeedback,
+  onExit,
 }) => {
   // ========================================
   // STATE MANAGEMENT
@@ -280,9 +281,7 @@ const NationalDemandCapacity = ({
   const [telephonyLoading, setTelephonyLoading] = useState(true);
   const [ocLoading, setOcLoading] = useState(true);
   const [workforceLoading, setWorkforceLoading] = useState(true);
-  const [loadingMonth, setLoadingMonth] = useState(null);
   const [loadingProgress, setLoadingProgress] = useState(0);
-  const [loadingStage, setLoadingStage] = useState('appointments'); // 'appointments', 'telephony', 'oc'
 
   // Master loading state - true until all data sources are loaded
   const isLoading = appointmentsLoading || telephonyLoading || ocLoading || workforceLoading;
@@ -374,19 +373,37 @@ const NationalDemandCapacity = ({
   const preloadedJsonRef = useRef(null);
   const jsonLoadAttemptedRef = useRef(false);
 
+  // Single AbortController per mount. Aborted on unmount so in-flight downloads
+  // and parses stop when the user clicks "Cancel and return to home" (which
+  // unmounts the component) instead of hogging CPU and bandwidth in the background.
+  const abortRef = useRef(null);
+  if (!abortRef.current || abortRef.current.signal.aborted) {
+    abortRef.current = new AbortController();
+  }
+  useEffect(() => {
+    if (!abortRef.current || abortRef.current.signal.aborted) {
+      abortRef.current = new AbortController();
+    }
+    const controller = abortRef.current;
+    return () => {
+      controller?.abort();
+    };
+  }, []);
+
   // Load telephony, OC, and workforce data for combined metrics (fallback if child loads lag)
   useEffect(() => {
     let isActive = true;
+    const signal = abortRef.current?.signal;
 
     const loadSupplementalData = async () => {
       try {
         const [telephony, oc, workforce] = await Promise.all([
-          telephonyData ? Promise.resolve(telephonyData) : loadTelephonyData(),
-          ocData ? Promise.resolve(ocData) : loadOnlineConsultationsData(),
-          workforceNationalData ? Promise.resolve(workforceNationalData) : loadWorkforceData(),
+          telephonyData ? Promise.resolve(telephonyData) : loadTelephonyData({ signal }),
+          ocData ? Promise.resolve(ocData) : loadOnlineConsultationsData({ signal }),
+          workforceNationalData ? Promise.resolve(workforceNationalData) : loadWorkforceData({ signal }),
         ]);
 
-        if (!isActive) return;
+        if (!isActive || signal?.aborted) return;
 
         if (!telephonyData) setTelephonyData(telephony);
         if (!ocData) setOcData(oc);
@@ -395,6 +412,7 @@ const NationalDemandCapacity = ({
         if (telephony) setTelephonyLoading(false);
         if (oc) setOcLoading(false);
       } catch (error) {
+        if (error?.name === 'AbortError' || signal?.aborted) return;
         console.error('Error loading telephony/OC/workforce data:', error);
         if (!isActive) return;
         setTelephonyLoading(false);
@@ -430,37 +448,39 @@ const NationalDemandCapacity = ({
       return null;
     }
 
+    const signal = abortRef.current?.signal;
     try {
-      setLoadingMonth(month);
-      const response = await fetch(fileUrl);
+      const response = await fetch(fileUrl, signal ? { signal } : undefined);
       const arrayBuffer = await response.arrayBuffer();
+      if (signal?.aborted) return null;
       const parsed = parseNationalAppointmentsData(new Uint8Array(arrayBuffer));
+      if (signal?.aborted) return null;
 
       setAppointmentData(prev => ({ ...prev, [month]: parsed }));
       setLoadedMonths(prev => new Set([...prev, month]));
 
       return parsed;
     } catch (error) {
+      if (error?.name === 'AbortError' || signal?.aborted) return null;
       console.error(`Error loading ${month}:`, error);
       setToast({ type: 'error', message: `Failed to load data for ${month}` });
       return null;
-    } finally {
-      setLoadingMonth(null);
     }
   }, [loadedMonths, appointmentData]);
 
   // Load priority months on mount - try JSON first
   useEffect(() => {
     const loadPriorityMonths = async () => {
+      const signal = abortRef.current?.signal;
       setAppointmentsLoading(true);
-      setLoadingStage('appointments');
       setLoadingProgress(0);
 
       // Try to load pre-processed JSON first (much faster - 10-20x improvement)
       if (!jsonLoadAttemptedRef.current) {
-        jsonLoadAttemptedRef.current = true;
         try {
-          const jsonData = await loadAppointmentsData();
+          const jsonData = await loadAppointmentsData({ signal });
+          if (signal?.aborted) return;
+          jsonLoadAttemptedRef.current = true;
           if (jsonData) {
             preloadedJsonRef.current = jsonData;
             console.log('=== APPOINTMENTS DATA LOADED ===');
@@ -469,11 +489,13 @@ const NationalDemandCapacity = ({
             const newData = {};
             const newMonths = new Set();
             for (const month of PRIORITY_MONTHS) {
+              if (signal?.aborted) return;
               if (jsonData[month]) {
                 newData[month] = jsonData[month];
                 newMonths.add(month);
               }
             }
+            if (signal?.aborted) return;
             setAppointmentData(prev => ({ ...prev, ...newData }));
             setLoadedMonths(prev => new Set([...prev, ...newMonths]));
             setLoadingProgress(100);
@@ -481,16 +503,21 @@ const NationalDemandCapacity = ({
             return;
           }
         } catch (e) {
+          if (e?.name === 'AbortError' || signal?.aborted) return;
+          jsonLoadAttemptedRef.current = true;
           // Fallback to XLSX parsing
         }
       }
 
       // Fallback: Load from XLSX files
       for (let i = 0; i < PRIORITY_MONTHS.length; i++) {
+        if (signal?.aborted) return;
         await loadMonthData(PRIORITY_MONTHS[i]);
+        if (signal?.aborted) return;
         setLoadingProgress(((i + 1) / PRIORITY_MONTHS.length) * 100);
       }
 
+      if (signal?.aborted) return;
       setAppointmentsLoading(false);
     };
 
@@ -1483,23 +1510,6 @@ const NationalDemandCapacity = ({
     }
   }, [selectedPractice, appointmentData, telephonyData, ocData, timeRangeMonths]);
 
-  // ========================================
-  // LOADING STATE CALCULATIONS
-  // ========================================
-  const appointmentProgress = appointmentsLoading ? loadingProgress : 100;
-  const telephonyProgress = telephonyLoading ? 0 : 100;
-  const ocProgress = ocLoading ? 0 : 100;
-  const workforceProgress = workforceLoading ? 0 : 100;
-  const overallProgress = (appointmentProgress * 0.45) +
-    (telephonyProgress * 0.2) +
-    (ocProgress * 0.2) +
-    (workforceProgress * 0.15);
-
-  const currentStage = appointmentsLoading ? 'Loading Appointments' :
-                       telephonyLoading ? 'Loading Telephony' :
-                       ocLoading ? 'Loading Online Consultations' :
-                       workforceLoading ? 'Loading Workforce' : 'Ready';
-
   const gpBandSeries = historicalData.length > 0
     ? historicalData
     : (practiceMetrics ? [{ month: selectedMonth, ...practiceMetrics }] : []);
@@ -1510,46 +1520,24 @@ const NationalDemandCapacity = ({
 
   return (
     <div className="space-y-6">
-      {/* ========================================
-          LOADING OVERLAY - Shows while any data source is loading
-          Child components are mounted below (hidden) so they can load in background
-          ======================================== */}
+      {/* Loading screen - child components mount below (hidden) so background loads continue */}
       {isLoading && (
-        <div className="relative">
-          <FancyNationalLoader type="demand-capacity" />
-          {/* Progress overlay */}
-          <div className="absolute bottom-8 left-1/2 -translate-x-1/2 w-80">
-            {/* Overall progress bar */}
-            <div className="h-2 bg-slate-200 rounded-full overflow-hidden mb-2">
-              <div
-                className="h-full bg-gradient-to-r from-blue-500 to-indigo-500 transition-all duration-300"
-                style={{ width: `${overallProgress}%` }}
-              />
-            </div>
-            {/* Stage indicators */}
-            <div className="flex justify-between text-xs text-slate-400 mb-2">
-              <span className={`flex items-center gap-1 ${!appointmentsLoading ? 'text-green-600' : 'text-blue-600'}`}>
-                <Calendar size={12} />
-                {appointmentsLoading ? `${Math.round(loadingProgress)}%` : '✓'}
-              </span>
-              <span className={`flex items-center gap-1 ${!telephonyLoading ? 'text-green-600' : telephonyLoading && !appointmentsLoading ? 'text-blue-600' : 'text-slate-400'}`}>
-                <Phone size={12} />
-                {telephonyLoading ? 'Pending' : '✓'}
-              </span>
-              <span className={`flex items-center gap-1 ${!ocLoading ? 'text-green-600' : ocLoading && !telephonyLoading ? 'text-blue-600' : 'text-slate-400'}`}>
-                <Monitor size={12} />
-                {ocLoading ? 'Pending' : '✓'}
-              </span>
-              <span className={`flex items-center gap-1 ${!workforceLoading ? 'text-green-600' : workforceLoading && !ocLoading ? 'text-blue-600' : 'text-slate-400'}`}>
-                <UserCheck size={12} />
-                {workforceLoading ? 'Pending' : '✓'}
-              </span>
-            </div>
-            <p className="text-sm text-slate-600 text-center font-medium">
-              {currentStage}...
-            </p>
-          </div>
-        </div>
+        <NationalLoader
+          stages={{
+            appointments: appointmentsLoading,
+            telephony: telephonyLoading,
+            oc: ocLoading,
+            workforce: workforceLoading,
+          }}
+          currentStage={
+            appointmentsLoading ? 'appointments' :
+            telephonyLoading ? 'telephony' :
+            ocLoading ? 'oc' :
+            workforceLoading ? 'workforce' : null
+          }
+          appointmentsProgress={loadingProgress}
+          onCancel={onExit}
+        />
       )}
 
       {/* ========================================

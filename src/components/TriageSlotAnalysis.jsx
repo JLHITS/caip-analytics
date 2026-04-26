@@ -1245,25 +1245,20 @@ export default function TriageSlotAnalysis() {
   // Render upload form (show when no data is loaded for any system)
   if (!data && !systmConnectData) {
     return (
-      <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
         {/* Header */}
-        <Card className="bg-gradient-to-r from-purple-600 to-indigo-600 text-white mb-6">
-          <div className="text-center">
-            <h2 className="text-2xl font-bold flex items-center justify-center gap-2">
-              <Activity size={28} />
-              Triage Slot Analysis
-              <span className="text-xs uppercase tracking-wide px-2 py-0.5 rounded-full font-bold bg-white/20 text-white">
-                Beta
-              </span>
-            </h2>
-            <p className="text-sm text-purple-100 mt-1">
-              Optimise your triage slots based on demand patterns
+        <Card className="bg-gradient-to-r from-purple-50 via-violet-50 to-indigo-50 border-2 border-purple-200">
+          <div className="text-center py-4">
+            <Activity className="mx-auto text-purple-600 mb-3" size={48} />
+            <h2 className="text-2xl font-bold text-slate-800">Triage Analysis</h2>
+            <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
+              Map triage demand into appointment slots and see where care navigation absorbs requests &mdash; built for Rapid Health and SystmConnect extracts.
             </p>
           </div>
         </Card>
 
         {/* Upload Form */}
-        <div className="max-w-2xl mx-auto">
+        <div>
           <Card className="mb-6">
             <div className="text-center mb-6">
               <div className="w-16 h-16 bg-purple-50 rounded-2xl flex items-center justify-center text-purple-600 mx-auto mb-4">
@@ -1385,17 +1380,12 @@ export default function TriageSlotAnalysis() {
     return (
       <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
         {/* Header */}
-        <Card className="bg-gradient-to-r from-purple-600 to-indigo-600 text-white mb-6">
-          <div className="text-center">
-            <h2 className="text-2xl font-bold flex items-center justify-center gap-2">
-              <Activity size={28} />
-              SystmConnect Analysis
-              <span className="text-xs uppercase tracking-wide px-2 py-0.5 rounded-full font-bold bg-white/20 text-white">
-                Beta
-              </span>
-            </h2>
-            <p className="text-sm text-purple-100 mt-1">
-              TPP SystmOne Online Consultation Analysis
+        <Card className="bg-gradient-to-r from-purple-50 via-violet-50 to-indigo-50 border-2 border-purple-200">
+          <div className="text-center py-4">
+            <Activity className="mx-auto text-purple-600 mb-3" size={48} />
+            <h2 className="text-2xl font-bold text-slate-800">Triage Analysis &mdash; SystmConnect</h2>
+            <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
+              TPP SystmOne online consultation triage analysis
               {systmConnectData.fileCount > 1 && (
                 <span className="ml-2">
                   ({systmConnectData.fileCount} files combined, {systmConnectData.rows?.length?.toLocaleString()} total rows
@@ -1436,16 +1426,11 @@ export default function TriageSlotAnalysis() {
   return (
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
       {/* Header */}
-      <Card className="bg-gradient-to-r from-purple-600 to-indigo-600 text-white mb-6">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold flex items-center justify-center gap-2">
-            <Activity size={28} />
-            Triage Slot Analysis
-            <span className="text-xs uppercase tracking-wide px-2 py-0.5 rounded-full font-bold bg-white/20 text-white">
-              Beta
-            </span>
-          </h2>
-          <p className="text-sm text-purple-100 mt-1">
+      <Card className="bg-gradient-to-r from-purple-50 via-violet-50 to-indigo-50 border-2 border-purple-200 mb-6">
+        <div className="text-center py-4">
+          <Activity className="mx-auto text-purple-600 mb-3" size={48} />
+          <h2 className="text-2xl font-bold text-slate-800">Triage Analysis</h2>
+          <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
             {data.tenants.join(', ')} | {dateRangeText} | {data.totalSubmissions.toLocaleString()} total submissions
           </p>
         </div>

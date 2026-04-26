@@ -34,13 +34,21 @@ const isHtmlResponse = (text) => {
 
 const isLfsPointer = (text) => text.trim().startsWith(LFS_PREFIX);
 
-const fetchJsonIfAvailable = async (url) => {
-  const response = await fetch(url);
+const throwIfAborted = (signal) => {
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
+};
+
+const fetchJsonIfAvailable = async (url, { signal } = {}) => {
+  throwIfAborted(signal);
+  const response = await fetch(url, signal ? { signal } : undefined);
   if (!response.ok) {
     return { unavailable: true, status: response.status };
   }
 
   const text = await response.text();
+  throwIfAborted(signal);
   if (isLfsPointer(text) || isHtmlResponse(text)) {
     return { unavailable: true };
   }
@@ -56,12 +64,12 @@ const fetchJsonIfAvailable = async (url) => {
  * Load appointments data from pre-processed JSON
  * @returns {Promise<Object>} Appointments data by month
  */
-export async function loadAppointmentsData() {
+export async function loadAppointmentsData({ signal } = {}) {
   if (dataCache.appointments) {
     return dataCache.appointments;
   }
 
-  const indexResult = await fetchJsonIfAvailable('/data/appointments-index.json');
+  const indexResult = await fetchJsonIfAvailable('/data/appointments-index.json', { signal });
   if (indexResult?.data) {
     const indexData = indexResult.data;
     const months = Array.isArray(indexData.months) ? indexData.months : Object.keys(indexData.files || {});
@@ -69,10 +77,11 @@ export async function loadAppointmentsData() {
 
     const monthResults = await Promise.all(months.map(async (month) => {
       const relativePath = fileMap[month] || `appointments/${month.replace(/\\s+/g, '_')}.json`;
-      const monthResult = await fetchJsonIfAvailable(`/data/${relativePath}`);
+      const monthResult = await fetchJsonIfAvailable(`/data/${relativePath}`, { signal });
       return monthResult?.data ? [month, monthResult.data] : null;
     }));
 
+    throwIfAborted(signal);
     const entries = monthResults.filter(Boolean);
     if (entries.length > 0) {
       const loadedMonths = entries.map(([month]) => month);
@@ -83,7 +92,7 @@ export async function loadAppointmentsData() {
     }
   }
 
-  const legacyResult = await fetchJsonIfAvailable('/data/appointments.json');
+  const legacyResult = await fetchJsonIfAvailable('/data/appointments.json', { signal });
   if (legacyResult?.data) {
     dataCache.appointments = legacyResult.data;
     return legacyResult.data;
@@ -96,12 +105,12 @@ export async function loadAppointmentsData() {
  * Load telephony data from pre-processed JSON
  * @returns {Promise<Object>} Telephony data by month
  */
-export async function loadTelephonyData() {
+export async function loadTelephonyData({ signal } = {}) {
   if (dataCache.telephony) {
     return dataCache.telephony;
   }
 
-  const result = await fetchJsonIfAvailable('/data/telephony.json');
+  const result = await fetchJsonIfAvailable('/data/telephony.json', { signal });
   if (result?.data) {
     dataCache.telephony = result.data;
     return result.data;
@@ -114,12 +123,12 @@ export async function loadTelephonyData() {
  * Load online consultations data from pre-processed JSON
  * @returns {Promise<Object>} Online consultations data by month
  */
-export async function loadOnlineConsultationsData() {
+export async function loadOnlineConsultationsData({ signal } = {}) {
   if (dataCache.onlineConsultations) {
     return dataCache.onlineConsultations;
   }
 
-  const result = await fetchJsonIfAvailable('/data/online-consultations.json');
+  const result = await fetchJsonIfAvailable('/data/online-consultations.json', { signal });
   if (result?.data) {
     dataCache.onlineConsultations = result.data;
     return result.data;
@@ -132,12 +141,12 @@ export async function loadOnlineConsultationsData() {
  * Load workforce data from pre-processed JSON
  * @returns {Promise<Object>} Workforce data by month
  */
-export async function loadWorkforceData() {
+export async function loadWorkforceData({ signal } = {}) {
   if (dataCache.workforce) {
     return dataCache.workforce;
   }
 
-  const indexResult = await fetchJsonIfAvailable('/data/workforce-index.json');
+  const indexResult = await fetchJsonIfAvailable('/data/workforce-index.json', { signal });
   if (indexResult?.data) {
     const indexData = indexResult.data;
     const months = Array.isArray(indexData.months) ? indexData.months : Object.keys(indexData.files || {});
@@ -145,10 +154,11 @@ export async function loadWorkforceData() {
 
     const monthResults = await Promise.all(months.map(async (month) => {
       const relativePath = fileMap[month] || `workforce/${month.replace(/\\s+/g, '_')}.json`;
-      const monthResult = await fetchJsonIfAvailable(`/data/${relativePath}`);
+      const monthResult = await fetchJsonIfAvailable(`/data/${relativePath}`, { signal });
       return monthResult?.data ? [month, monthResult.data] : null;
     }));
 
+    throwIfAborted(signal);
     const entries = monthResults.filter(Boolean);
     if (entries.length > 0) {
       const loadedMonths = entries.map(([month]) => month);
@@ -159,7 +169,7 @@ export async function loadWorkforceData() {
     }
   }
 
-  const legacyResult = await fetchJsonIfAvailable('/data/workforce.json');
+  const legacyResult = await fetchJsonIfAvailable('/data/workforce.json', { signal });
   if (legacyResult?.data) {
     dataCache.workforce = legacyResult.data;
     return legacyResult.data;
@@ -172,12 +182,12 @@ export async function loadWorkforceData() {
  * Load workforce data dictionary from pre-processed JSON
  * @returns {Promise<Object>} Workforce definitions
  */
-export async function loadWorkforceDefinitions() {
+export async function loadWorkforceDefinitions({ signal } = {}) {
   if (dataCache.workforceDefinitions) {
     return dataCache.workforceDefinitions;
   }
 
-  const result = await fetchJsonIfAvailable('/data/workforce-definitions.json');
+  const result = await fetchJsonIfAvailable('/data/workforce-definitions.json', { signal });
   if (result?.data) {
     dataCache.workforceDefinitions = result.data;
     return result.data;
@@ -190,12 +200,12 @@ export async function loadWorkforceDefinitions() {
  * Load all data sources in parallel
  * @returns {Promise<Object>} All data sources
  */
-export async function loadAllNationalData() {
+export async function loadAllNationalData({ signal } = {}) {
   const [appointments, telephony, onlineConsultations, workforce] = await Promise.all([
-    loadAppointmentsData(),
-    loadTelephonyData(),
-    loadOnlineConsultationsData(),
-    loadWorkforceData(),
+    loadAppointmentsData({ signal }),
+    loadTelephonyData({ signal }),
+    loadOnlineConsultationsData({ signal }),
+    loadWorkforceData({ signal }),
   ]);
 
   return {

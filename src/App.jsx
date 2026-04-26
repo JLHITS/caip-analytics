@@ -18,7 +18,7 @@ import {
 } from 'chart.js';
 import {
   Upload, FileText, Activity, Users, Clock, Phone, Calendar,
-  BarChart3, PieChart, ArrowRight, CheckCircle, AlertCircle,
+  BarChart3, PieChart, ArrowRight, ArrowLeft, CheckCircle, AlertCircle,
   Menu, X, ChevronDown, HelpCircle, Info, Sparkles, XCircle,
   Download, Loader2, PlayCircle, AlertTriangle, Trash2, Plus, Monitor, User, Search,
   ArrowUpDown, ArrowUp, ArrowDown, ChevronUp, Copy, Minimize2, Maximize2, Share2, MessageSquare
@@ -51,7 +51,6 @@ import Accordion from './components/ui/Accordion';
 import SortableTable from './components/ui/SortableTable';
 import FileInput from './components/ui/FileInput';
 import DisclaimerNotice from './components/ui/DisclaimerNotice';
-import Noticeboard from './components/ui/Noticeboard';
 import SimpleMarkdown from './components/markdown/SimpleMarkdown';
 import DataProcessingModal from './components/modals/DataProcessingModal';
 import ResetConfirmationModal from './components/modals/ResetConfirmationModal';
@@ -64,7 +63,8 @@ import AdminPanel from './components/modals/AdminPanel';
 import Toast from './components/ui/Toast';
 import ImportButton from './components/ui/ImportButton';
 import PracticeLookup from './components/ui/PracticeLookup';
-import HomeSubscribeSection from './components/ui/HomeSubscribeSection';
+import HomeTiles from './components/ui/HomeTiles';
+import HomeNewsSubscribe from './components/ui/HomeNewsSubscribe';
 import NationalDemandCapacity from './components/NationalDemandCapacity';
 import TriageSlotAnalysis from './components/TriageSlotAnalysis';
 import FollowUpAnalysis from './components/FollowUpAnalysis';
@@ -2218,206 +2218,52 @@ export default function App() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 print:hidden">
-        {/* INTRO SPLASH PAGE - Choose data source */}
+        {/* INTRO SPLASH PAGE - Choose tool */}
         {!dataSource && (
-          <div className="max-w-3xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <div className="text-center mb-12">
-              <div className="bg-gradient-to-r from-[#005EB8] to-[#2B8BD8] text-white rounded-2xl shadow-lg px-6 py-5">
-                <h2 className="text-2xl sm:text-3xl font-bold flex items-center justify-center gap-2">
-                  <Activity size={26} />
-                  Welcome to CAIP Analytics
-                </h2>
-                <p className="text-sm sm:text-base text-blue-50 mt-2">
-                  Analyse and optimise your primary care demand, capacity, and performance metrics.
-                </p>
-              </div>
-              <button
-                onClick={() => setShowAbout(true)}
-                className="mt-4 text-blue-600 hover:text-blue-700 font-medium inline-flex items-center gap-1 hover:underline"
-              >
-                <Info size={16} />
-                Learn More
-              </button>
-            </div>
+          <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <HomeTiles
+              disclaimerAccepted={disclaimerAccepted}
+              onAcceptDisclaimer={() => {
+                setDisclaimerAccepted(true);
+                localStorage.setItem('caip-disclaimer-accepted', 'true');
+                trackDisclaimerAccepted();
+              }}
+              onLearnMore={() => setShowAbout(true)}
+              onSelectTool={({ dataSource: ds, mainTab: mt }) => {
+                setDataSource(ds);
+                setMainTab(mt);
+                trackDataSourceSelected(ds);
+                trackTabView(ds, mt);
+              }}
+            />
 
-            <h3 className="text-center text-lg font-semibold text-slate-700 mb-6">Choose your data source</h3>
-
-            {/* Cards container with relative positioning for overlay */}
-            <div className="relative">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Local Data Card */}
-                <button
-                  onClick={() => { if (disclaimerAccepted) { setDataSource('local'); setMainTab('demand'); trackDataSourceSelected('local'); } }}
-                  disabled={!disclaimerAccepted}
-                  className={`group bg-white p-6 rounded-2xl shadow-lg border-2 transition-all text-left ${
-                    disclaimerAccepted
-                      ? 'border-slate-200 hover:border-blue-400 hover:shadow-xl cursor-pointer'
-                      : 'border-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-4 mb-3">
-                    <div className="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600 flex-shrink-0 group-hover:bg-blue-100 transition-colors">
-                      <Upload size={24} />
-                    </div>
-                    <h4 className="text-lg font-bold text-slate-900">Local Data</h4>
-                  </div>
-                  <p className="text-slate-500 text-sm mb-3">
-                    Upload your practice data for in-depth analysis including utilisation rates and detailed telephony metrics.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <span className="text-xs px-2 py-1 bg-blue-50 text-blue-700 rounded-full font-medium">Demand & Capacity</span>
-                    <span className="text-xs px-2 py-1 bg-purple-50 text-purple-700 rounded-full font-medium">Triage Slots</span>
-                    <span className="text-xs px-2 py-1 bg-emerald-50 text-emerald-700 rounded-full font-medium">Follow Up Rates</span>
-                  </div>
-                </button>
-
-                {/* National Data Card */}
-                <button
-                  onClick={() => { if (disclaimerAccepted) { setDataSource('national'); setMainTab('demand-capacity'); trackDataSourceSelected('national'); } }}
-                  disabled={!disclaimerAccepted}
-                  className={`group bg-white p-6 rounded-2xl shadow-lg border-2 transition-all text-left ${
-                    disclaimerAccepted
-                      ? 'border-slate-200 hover:border-green-400 hover:shadow-xl cursor-pointer'
-                      : 'border-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-4 mb-3">
-                    <div className="w-12 h-12 bg-green-50 rounded-xl flex items-center justify-center text-green-600 flex-shrink-0 group-hover:bg-green-100 transition-colors">
-                      <Users size={24} />
-                    </div>
-                    <h4 className="text-lg font-bold text-slate-900">National Data</h4>
-                  </div>
-                  <p className="text-slate-500 text-sm mb-3">
-                    Explore NHS England datasets, benchmark against national averages, and compare with other practices.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <span className="text-xs px-2 py-1 bg-blue-50 text-blue-700 rounded-full font-medium">Appointments</span>
-                    <span className="text-xs px-2 py-1 bg-cyan-50 text-cyan-700 rounded-full font-medium">Telephony</span>
-                    <span className="text-xs px-2 py-1 bg-indigo-50 text-indigo-700 rounded-full font-medium">Online Consultations</span>
-                    <span className="text-xs px-2 py-1 bg-emerald-50 text-emerald-700 rounded-full font-medium">Workforce</span>
-                    <span className="relative text-xs px-2 py-1 rounded-full font-medium bg-gradient-to-r from-purple-500 to-indigo-500 text-white overflow-hidden">
-                      <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent animate-shimmer" style={{ backgroundSize: '200% 100%', animation: 'shimmer 2.5s ease-in-out infinite' }} />
-                      <span className="relative">CAIP <span className="font-bold text-amber-200">AI</span> Analysis</span>
-                    </span>
-                  </div>
-                </button>
-              </div>
-
-              {/* Disclaimer Overlay - positioned over the cards */}
-              {!disclaimerAccepted && (
-                <div className="absolute inset-0 bg-white/80 backdrop-blur-sm rounded-2xl flex items-center justify-center">
-                  <div className="bg-white border border-amber-200 rounded-xl p-6 shadow-lg max-w-md mx-4">
-                    <div className="flex items-center gap-3 mb-3">
-                      <div className="w-10 h-10 bg-amber-100 rounded-lg flex items-center justify-center text-amber-600 flex-shrink-0">
-                        <AlertTriangle size={20} />
-                      </div>
-                      <h4 className="text-base font-bold text-slate-900">Before you continue</h4>
-                    </div>
-                    <p className="text-sm text-slate-600 mb-4">
-                      This tool is designed to support GP practices and PCNs with demand and capacity analysis for decision-making purposes. It is <strong>not intended for performance monitoring or management oversight</strong>.
-                    </p>
-                    <button
-                      onClick={() => {
-                        setDisclaimerAccepted(true);
-                        localStorage.setItem('caip-disclaimer-accepted', 'true');
-                        trackDisclaimerAccepted();
-                      }}
-                      className="w-full px-4 py-2.5 rounded-lg font-medium text-sm bg-blue-600 text-white hover:bg-blue-700 transition-all"
-                    >
-                      I understand
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <HomeSubscribeSection />
-
-            {/* News/Noticeboard */}
-            <Noticeboard />
+            <HomeNewsSubscribe />
           </div>
         )}
 
-        {/* MAIN TAB NAVIGATION - Two-level navigation when data source selected */}
+        {/* Back-to-home bar — replaces the old two-level tab navigation */}
         {dataSource && (
-          <>
-            {/* Level 1: Data Source Toggle */}
-            <div className="flex justify-center mb-4" data-html2canvas-ignore="true">
-              <div className="bg-slate-100 p-1 rounded-lg inline-flex">
-                <button
-                  onClick={() => { setDataSource('local'); setMainTab('demand'); trackDataSourceSelected('local'); }}
-                  className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${dataSource === 'local' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}
-                >
-                  Local Data
-                </button>
-                <button
-                  onClick={() => { setDataSource('national'); setMainTab('demand-capacity'); trackDataSourceSelected('national'); }}
-                  className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${dataSource === 'national' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}
-                >
-                  National Data
-                </button>
-              </div>
-            </div>
+          <div className="flex items-center justify-between gap-3 mb-6" data-html2canvas-ignore="true">
+            <button
+              onClick={() => {
+                setDataSource(null);
+                window.history.pushState(null, '', '/');
+              }}
+              className="group inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+            >
+              <ArrowLeft size={15} className="group-hover:-translate-x-0.5 transition-transform" />
+              Back to home
+            </button>
 
-            {/* Level 2: Sub-tabs based on data source */}
-            <div className="flex justify-center mb-8" data-html2canvas-ignore="true">
-              <div className="bg-white p-1.5 rounded-xl shadow-lg border-2 border-slate-200 inline-flex">
-                {dataSource === 'local' && (
-                  <>
-                    <button
-                      onClick={() => { setMainTab('demand'); trackTabView('local', 'demand'); }}
-                      className={`flex items-center gap-2 px-6 py-3 rounded-lg font-bold transition-all ${mainTab === 'demand' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-600 hover:text-slate-800'}`}
-                    >
-                      <BarChart3 size={20} />
-                      <span className="flex items-center gap-2">
-                        Demand & Capacity
-                        <span className={`text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full font-bold ${mainTab === 'demand' ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-700'}`}>
-                          Beta
-                        </span>
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => { setMainTab('triage'); trackTabView('local', 'triage'); }}
-                      className={`flex items-center gap-2 px-6 py-3 rounded-lg font-bold transition-all ${mainTab === 'triage' ? 'bg-purple-600 text-white shadow-md' : 'text-slate-600 hover:text-slate-800'}`}
-                    >
-                      <Activity size={20} />
-                      <span className="flex items-center gap-2">
-                        Triage Slots
-                        <span className={`text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full font-bold ${mainTab === 'triage' ? 'bg-white/20 text-white' : 'bg-purple-100 text-purple-700'}`}>
-                          Beta
-                        </span>
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => { setMainTab('followup'); trackTabView('local', 'followup'); }}
-                      className={`flex items-center gap-2 px-6 py-3 rounded-lg font-bold transition-all ${mainTab === 'followup' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-600 hover:text-slate-800'}`}
-                    >
-                      <Users size={20} />
-                      <span className="flex items-center gap-2">
-                        Follow Up Analysis
-                        <span className={`text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full font-bold ${mainTab === 'followup' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700'}`}>
-                          Beta
-                        </span>
-                      </span>
-                    </button>
-                  </>
-                )}
-                {dataSource === 'national' && (
-                  <>
-                    <div className="flex items-center justify-between gap-3 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-lg shadow-md">
-                      <div className="flex items-center gap-3">
-                        <Activity size={20} />
-                        <span className="font-bold">National Demand & Capacity Analysis</span>
-                      </div>
-                      <span className="text-xs bg-white/20 px-3 py-1 rounded-full font-medium whitespace-nowrap">
-                        Latest extract: {LATEST_NATIONAL_EXTRACT}
-                      </span>
-                    </div>
-                  </>
-                )}
-              </div>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              {dataSource === 'national' && mainTab === 'demand-capacity' && (
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 font-medium">
+                  <Calendar size={12} />
+                  Latest extract: {LATEST_NATIONAL_EXTRACT}
+                </span>
+              )}
             </div>
-          </>
+          </div>
         )}
 
         {/* See Example Button - Only on Demand & Capacity tab */}
@@ -2436,16 +2282,22 @@ export default function App() {
 
         {/* DEMAND & CAPACITY TAB */}
         {dataSource === 'local' && mainTab === 'demand' && !processedData && (
-          <div className="max-w-2xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <div className="text-center mb-10">
-              <div className="flex justify-center mb-4">
-                <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 shadow-sm">
-                  <Activity size={32} />
+          <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+            {/* Header */}
+            <Card className="bg-gradient-to-r from-blue-50 via-sky-50 to-cyan-50 border-2 border-blue-200">
+              <div className="text-center py-4">
+                <BarChart3 className="mx-auto text-blue-600 mb-3" size={48} />
+                <div className="flex items-center justify-center gap-2">
+                  <h2 className="text-2xl font-bold text-slate-800">Local Demand & Capacity</h2>
+                  <span className="text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                    Legacy
+                  </span>
                 </div>
+                <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
+                  Upload your TPP SystmOne, X-on Surgery Connect or SystmConnect extracts for in-depth utilisation and telephony analysis.
+                </p>
               </div>
-              <h2 className="text-3xl font-bold text-slate-900 mb-2">Let's analyse your demand and capacity</h2>
-              <p className="text-slate-500">Upload your TPP SystmOne extracts (no patient data required) and X-on Surgery Connect management reports to get started.</p>
-            </div>
+            </Card>
 
             {/* Import CAIP Data File - at start of form */}
             <div className="bg-gradient-to-br from-slate-50 to-slate-100 p-5 rounded-xl shadow border border-slate-200 mb-6">
@@ -2673,6 +2525,22 @@ export default function App() {
 
         {dataSource === 'local' && mainTab === 'demand' && processedData && (
           <div className="animate-in fade-in duration-700" id="dashboard-content">
+            {/* Tool Header — matches Triage / Follow Up style */}
+            <Card className="bg-gradient-to-r from-blue-50 via-sky-50 to-cyan-50 border-2 border-blue-200 mb-6 print:hidden">
+              <div className="text-center py-4">
+                <BarChart3 className="mx-auto text-blue-600 mb-3" size={48} />
+                <div className="flex items-center justify-center gap-2">
+                  <h2 className="text-2xl font-bold text-slate-800">Local Demand & Capacity</h2>
+                  <span className="text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                    Legacy
+                  </span>
+                </div>
+                <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
+                  In-depth utilisation, telephony and online-request analysis from your local data extracts.
+                </p>
+              </div>
+            </Card>
+
             {/* Practice Header - Visible on screen and print */}
             {config.surgeryName && (
               <Card className="mb-6 text-center bg-gradient-to-br from-blue-50 to-white border-blue-100">
@@ -3252,6 +3120,10 @@ export default function App() {
             initialOdsCode={initialNationalOdsCode}
             initialAutoAnalyze={initialNationalAutoAnalyze}
             onOpenFeedback={() => setShowFeedback(true)}
+            onExit={() => {
+              setDataSource(null);
+              window.history.pushState(null, '', '/');
+            }}
           />
         )}
 

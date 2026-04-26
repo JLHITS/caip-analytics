@@ -390,6 +390,11 @@ const NationalTelephony = ({
     if (dataLoadedRef.current) return;
     dataLoadedRef.current = true;
 
+    const controller = new AbortController();
+    const { signal } = controller;
+    let isMounted = true;
+    const isAbortError = (error) => error?.name === 'AbortError' || signal.aborted;
+
     const loadAllData = async () => {
       try {
         setLoading(true);
@@ -398,18 +403,21 @@ const NationalTelephony = ({
         // Try to load pre-processed JSON first (much faster - 10-20x improvement)
         let jsonData = null;
         try {
-          const jsonResponse = await fetch('/data/telephony.json');
+          const jsonResponse = await fetch('/data/telephony.json', { signal });
           if (jsonResponse.ok) {
             jsonData = await jsonResponse.json();
           }
         } catch (e) {
+          if (isAbortError(e)) return;
           // Fallback to XLSX parsing
         }
+        if (signal.aborted) return;
 
         if (jsonData) {
           // Use pre-processed JSON data where available, and fill any gaps from the bundled XLSX files.
           const loadPromises = Object.entries(MONTH_DATA).map(async ([month, { telephony, population }]) => {
-            const populationMap = await parsePopulationData(population);
+            const populationMap = await parsePopulationData(population, { signal });
+            if (signal.aborted) return null;
 
             if (jsonData[month]) {
               return {
@@ -420,9 +428,11 @@ const NationalTelephony = ({
             }
 
             const cacheBuster = `?v=${Date.now()}`;
-            const response = await fetch(telephony + cacheBuster);
+            const response = await fetch(telephony + cacheBuster, { signal });
             const arrayBuffer = await response.arrayBuffer();
+            if (signal.aborted) return null;
             const parsedData = parseNationalTelephonyData(arrayBuffer);
+            if (signal.aborted) return null;
 
             return {
               month,
@@ -431,7 +441,8 @@ const NationalTelephony = ({
             };
           });
 
-          const results = await Promise.all(loadPromises);
+          const results = (await Promise.all(loadPromises)).filter(Boolean);
+          if (!isMounted || signal.aborted) return;
           results.forEach(({ month, data, populationMap }) => {
             allData[month] = {
               ...data,
@@ -444,17 +455,20 @@ const NationalTelephony = ({
             const cacheBuster = `?v=${Date.now()}`;
 
             // Load telephony data
-            const response = await fetch(telephony + cacheBuster);
+            const response = await fetch(telephony + cacheBuster, { signal });
             const arrayBuffer = await response.arrayBuffer();
+            if (signal.aborted) return null;
             const parsedData = parseNationalTelephonyData(arrayBuffer);
 
             // Load population data
-            const populationMap = await parsePopulationData(population + cacheBuster);
+            const populationMap = await parsePopulationData(population + cacheBuster, { signal });
+            if (signal.aborted) return null;
 
             return { month, data: parsedData, populationMap };
           });
 
-          const results = await Promise.all(loadPromises);
+          const results = (await Promise.all(loadPromises)).filter(Boolean);
+          if (!isMounted || signal.aborted) return;
           results.forEach(({ month, data, populationMap }) => {
             allData[month] = {
               ...data,
@@ -465,17 +479,25 @@ const NationalTelephony = ({
 
         console.log(`=== TELEPHONY DATA LOADED === ${Object.keys(allData).length} months`);
 
+        if (!isMounted || signal.aborted) return;
         setAllMonthsData(allData);
         onDataLoaded?.(allData);
         setLoading(false);
         onLoadingChange?.(false);
       } catch (error) {
+        if (isAbortError(error) || !isMounted) return;
         console.error('Error loading telephony data:', error);
         setLoading(false);
         onLoadingChange?.(false);
       }
     };
     loadAllData();
+
+    return () => {
+      isMounted = false;
+      dataLoadedRef.current = false;
+      controller.abort();
+    };
   }, []);
 
   // Filter practices based on search (including PCN name search)

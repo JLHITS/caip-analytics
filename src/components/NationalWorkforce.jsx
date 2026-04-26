@@ -178,11 +178,13 @@ const buildDefinitionTooltip = (definitions, columns = []) => {
   return lines.length > 0 ? lines.join(' | ') : null;
 };
 
-const loadWorkforceFromAssets = async () => {
-  const csvResponse = await fetch(workforceCsvUrl);
+const loadWorkforceFromAssets = async ({ signal } = {}) => {
+  const csvResponse = await fetch(workforceCsvUrl, signal ? { signal } : undefined);
   if (!csvResponse.ok) return null;
   const csvText = await csvResponse.text();
+  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
+  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   const filename = decodeURIComponent(workforceCsvUrl.split('/').pop() || '');
   const month = inferMonthFromFilename(filename) || 'Unknown';
   const dataset = buildWorkforceDataset(parsed.data, month);
@@ -193,11 +195,13 @@ const loadWorkforceFromAssets = async () => {
   };
 };
 
-const loadDefinitionsFromAssets = async () => {
-  const response = await fetch(workforceDefinitionsUrl);
+const loadDefinitionsFromAssets = async ({ signal } = {}) => {
+  const response = await fetch(workforceDefinitionsUrl, signal ? { signal } : undefined);
   if (!response.ok) return null;
   const arrayBuffer = await response.arrayBuffer();
+  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
   const definitions = parseWorkforceDefinitionsRows(rows);
@@ -283,38 +287,49 @@ const NationalWorkforce = ({
 
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const isAbortError = (error) => error?.name === 'AbortError' || signal.aborted;
 
     const loadAll = async () => {
-      setLoading(true);
-      onLoadingChange?.(true);
+      try {
+        setLoading(true);
+        onLoadingChange?.(true);
 
-      const [data, defs] = await Promise.all([
-        loadWorkforceData(),
-        loadWorkforceDefinitions(),
-      ]);
+        const [data, defs] = await Promise.all([
+          loadWorkforceData({ signal }),
+          loadWorkforceDefinitions({ signal }),
+        ]);
 
-      let finalData = data;
-      let finalDefs = defs;
+        let finalData = data;
+        let finalDefs = defs;
 
-      if (!finalData) {
-        finalData = await loadWorkforceFromAssets();
+        if (!finalData) {
+          finalData = await loadWorkforceFromAssets({ signal });
+        }
+
+        if (!finalDefs) {
+          finalDefs = await loadDefinitionsFromAssets({ signal });
+        }
+
+        if (!isMounted || signal.aborted) return;
+        setWorkforceData(finalData);
+        setDefinitions(finalDefs);
+        setLoading(false);
+        onLoadingChange?.(false);
+      } catch (error) {
+        if (isAbortError(error) || !isMounted) return;
+        console.error('Error loading workforce data:', error);
+        setLoading(false);
+        onLoadingChange?.(false);
       }
-
-      if (!finalDefs) {
-        finalDefs = await loadDefinitionsFromAssets();
-      }
-
-      if (!isMounted) return;
-      setWorkforceData(finalData);
-      setDefinitions(finalDefs);
-      setLoading(false);
-      onLoadingChange?.(false);
     };
 
     loadAll();
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [onLoadingChange]);
 
