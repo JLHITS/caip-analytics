@@ -73,6 +73,49 @@ const MONTH_DATA = {
 // Ordered months for charts (oldest first)
 const MONTHS_ORDERED = ['October 2025', 'November 2025', 'December 2025', 'January 2026', 'February 2026', 'March 2026'];
 
+function getNationalTelephonySummary(monthData) {
+  if (!monthData) return null;
+
+  const national = monthData.national;
+  const hasRequiredNationalRates =
+    national &&
+    Number.isFinite(Number(national.endedDuringIVRPct)) &&
+    Number.isFinite(Number(national.missedPct)) &&
+    Number.isFinite(Number(national.callbackRequestedPct));
+
+  if (hasRequiredNationalRates) return national;
+
+  const practices = monthData.practices || [];
+  if (practices.length === 0) return national || null;
+
+  const totals = practices.reduce((acc, practice) => {
+    acc.inboundCalls += Number(practice.inboundCalls) || 0;
+    acc.answered += Number(practice.answered) || 0;
+    acc.endedDuringIVR += Number(practice.endedDuringIVR) || 0;
+    acc.callbackRequested += Number(practice.callbackRequested) || 0;
+    acc.missed += Number(practice.missed) || 0;
+    acc.callbackMade += Number(practice.callbackMade) || 0;
+    return acc;
+  }, {
+    inboundCalls: 0,
+    answered: 0,
+    endedDuringIVR: 0,
+    callbackRequested: 0,
+    missed: 0,
+    callbackMade: 0,
+  });
+
+  return {
+    ...national,
+    ...totals,
+    answeredPct: totals.inboundCalls > 0 ? totals.answered / totals.inboundCalls : 0,
+    endedDuringIVRPct: totals.inboundCalls > 0 ? totals.endedDuringIVR / totals.inboundCalls : 0,
+    callbackRequestedPct: totals.inboundCalls > 0 ? totals.callbackRequested / totals.inboundCalls : 0,
+    missedPct: totals.inboundCalls > 0 ? totals.missed / totals.inboundCalls : 0,
+    callbackMadePct: totals.callbackRequested > 0 ? totals.callbackMade / totals.callbackRequested : 0,
+  };
+}
+
 const NationalTelephony = ({
   sharedPractice,
   setSharedPractice,
@@ -163,6 +206,7 @@ const NationalTelephony = ({
 
   // Get current data based on selected month
   const data = allMonthsData[selectedMonth] || null;
+  const nationalSummary = useMemo(() => getNationalTelephonySummary(data), [data]);
   const recentPractices = usageStats.recentPractices || [];
 
   useEffect(() => {
@@ -549,6 +593,14 @@ const NationalTelephony = ({
     );
   }
 
+  if (!nationalSummary) {
+    return (
+      <div className="text-center py-20 text-red-600">
+        <p>Error loading national telephony summary</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Month Selection Card - Hidden when embedded in unified view */}
@@ -929,15 +981,15 @@ const NationalTelephony = ({
                   </div>
                   <div>
                     <p className="text-xs text-slate-500 uppercase">Abandoned (IVR)</p>
-                    <p className="text-xl font-bold text-slate-700">{(data.national.endedDuringIVRPct * 100).toFixed(1)}%</p>
+                    <p className="text-xl font-bold text-slate-700">{(nationalSummary.endedDuringIVRPct * 100).toFixed(1)}%</p>
                   </div>
                   <div>
                     <p className="text-xs text-slate-500 uppercase">Missed</p>
-                    <p className="text-xl font-bold text-slate-700">{(data.national.missedPct * 100).toFixed(1)}%</p>
+                    <p className="text-xl font-bold text-slate-700">{(nationalSummary.missedPct * 100).toFixed(1)}%</p>
                   </div>
                   <div>
                     <p className="text-xs text-slate-500 uppercase">Callback Requested</p>
-                    <p className="text-xl font-bold text-slate-700">{(data.national.callbackRequestedPct * 100).toFixed(1)}%</p>
+                    <p className="text-xl font-bold text-slate-700">{(nationalSummary.callbackRequestedPct * 100).toFixed(1)}%</p>
                   </div>
                 </div>
               </div>
@@ -983,7 +1035,7 @@ const NationalTelephony = ({
               <p className="text-xs text-slate-600 font-semibold uppercase">Abandoned Calls (IVR)</p>
               <p className="text-3xl font-bold text-slate-800 mt-1">{(selectedPractice.endedDuringIVRPct * 100).toFixed(1)}%</p>
               <p className="text-sm text-slate-600 mt-1">{selectedPractice.endedDuringIVR.toLocaleString()} calls</p>
-              <p className="text-xs text-slate-500 mt-1">National: {(data.national.endedDuringIVRPct * 100).toFixed(1)}%</p>
+              <p className="text-xs text-slate-500 mt-1">National: {(nationalSummary.endedDuringIVRPct * 100).toFixed(1)}%</p>
               {renderChangeIndicator(selectedPractice.endedDuringIVRPct, prevPractice?.endedDuringIVRPct, true, true)}
             </div>
           </Card>
@@ -995,10 +1047,10 @@ const NationalTelephony = ({
                 <p className="text-xs text-slate-600 font-semibold uppercase">Missed Calls</p>
                 <p className="text-3xl font-bold text-slate-800 mt-1">{(selectedPractice.missedPct * 100).toFixed(1)}%</p>
                 <p className="text-sm text-slate-600 mt-1">{selectedPractice.missed.toLocaleString()} calls</p>
-                <p className="text-xs text-slate-500 mt-1">National: {(data.national.missedPct * 100).toFixed(1)}%</p>
+                <p className="text-xs text-slate-500 mt-1">National: {(nationalSummary.missedPct * 100).toFixed(1)}%</p>
                 {renderChangeIndicator(selectedPractice.missedPct, prevPractice?.missedPct, true, true)}
               </div>
-              {getComparisonArrow(selectedPractice.missedPct, data.national.missedPct, true)}
+              {getComparisonArrow(selectedPractice.missedPct, nationalSummary.missedPct, true)}
             </div>
           </Card>
 
@@ -1008,7 +1060,7 @@ const NationalTelephony = ({
               <p className="text-xs text-slate-600 font-semibold uppercase">Callback Requested</p>
               <p className="text-3xl font-bold text-slate-800 mt-1">{(selectedPractice.callbackRequestedPct * 100).toFixed(1)}%</p>
               <p className="text-sm text-slate-600 mt-1">{selectedPractice.callbackRequested.toLocaleString()} callbacks</p>
-              <p className="text-xs text-slate-500 mt-1">National: {(data.national.callbackRequestedPct * 100).toFixed(1)}%</p>
+              <p className="text-xs text-slate-500 mt-1">National: {(nationalSummary.callbackRequestedPct * 100).toFixed(1)}%</p>
             </div>
           </Card>
 
@@ -1342,7 +1394,8 @@ const NationalTelephony = ({
                               label: 'National Average',
                               data: chartMonths.map(month => {
                                 const monthData = allMonthsData[month];
-                                return monthData ? (monthData.national.missedPct * 100).toFixed(1) : null;
+                                const national = getNationalTelephonySummary(monthData);
+                                return national ? (national.missedPct * 100).toFixed(1) : null;
                               }),
                               borderColor: 'rgb(156, 163, 175)',
                               borderWidth: 2,
@@ -1644,7 +1697,7 @@ const NationalTelephony = ({
                             <div className="text-xs text-slate-500">{practice.odsCode}</div>
                           </td>
                           <td className="p-3 text-right">
-                            <span className={practice.missedPct < data.national.missedPct ? 'text-green-600 font-medium' : ''}>
+                            <span className={practice.missedPct < nationalSummary.missedPct ? 'text-green-600 font-medium' : ''}>
                               {(practice.missedPct * 100).toFixed(1)}%
                             </span>
                           </td>
@@ -1735,7 +1788,7 @@ const NationalTelephony = ({
                                   <div className="text-xs text-slate-500">{pcn.pcnCode}</div>
                                 </td>
                                 <td className="p-3 text-right">
-                                  <span className={pcn.avgMissedPct < data.national.missedPct ? 'text-green-600 font-medium' : ''}>
+                                  <span className={pcn.avgMissedPct < nationalSummary.missedPct ? 'text-green-600 font-medium' : ''}>
                                     {(pcn.avgMissedPct * 100).toFixed(1)}%
                                   </span>
                                 </td>
