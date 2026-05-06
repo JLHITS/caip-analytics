@@ -14,7 +14,8 @@ import { db } from '../firebase/config';
 // v1.0 - Initial release
 // v2.0 - Added practice model detection (Traditional/Hybrid/Total Triage),
 //        GP-only metrics, same-day booking context-dependent interpretation
-const PROMPT_VERSION = '2.0';
+// v2.1 - OpenAI Responses API with GPT-5.4 xhigh reasoning
+export const PROMPT_VERSION = '2.1';
 export const ENTIRE_TIMEFRAME_ANALYSIS_KEY = 'entire_timeframe';
 
 /**

@@ -49,6 +49,7 @@ import {
 import {
   saveAnalysis,
   checkAnalysisStatus,
+  PROMPT_VERSION,
   ENTIRE_TIMEFRAME_ANALYSIS_KEY,
 } from '../utils/caipAnalysisStorage';
 import {
@@ -1402,7 +1403,7 @@ const NationalDemandCapacity = ({
         scope: 'entire_timeframe',
         analysis: text,
         generatedAt: new Date(),
-        promptVersion: '2.0',
+        promptVersion: PROMPT_VERSION,
       });
       setActiveSubTab('analysis');
       setIsAiLoading(false);
