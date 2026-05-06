@@ -289,7 +289,7 @@ const NationalDemandCapacity = ({
   // Data states
   const [appointmentData, setAppointmentData] = useState({}); // { month: parsedData }
   const [loadedMonths, setLoadedMonths] = useState(new Set());
-  const [selectedMonth, setSelectedMonth] = useState('February 2026');
+  const [selectedMonth, setSelectedMonth] = useState('March 2026');
   const compareMode = true; // Always compare with previous months
   const defaultEndMonth = MONTHS_NEWEST_FIRST[0];
   const defaultStartMonth = MONTHS_NEWEST_FIRST[Math.min(11, MONTHS_NEWEST_FIRST.length - 1)];
@@ -1797,6 +1797,16 @@ const NationalDemandCapacity = ({
           >
             <Users size={12} />
             Patient List Sizes
+            <ExternalLink size={10} />
+          </a>
+          <a
+            href="https://digital.nhs.uk/data-and-information/publications/statistical/general-and-personal-medical-services"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
+          >
+            <UserCheck size={12} />
+            Workforce Data
             <ExternalLink size={10} />
           </a>
         </div>
@@ -3406,7 +3416,7 @@ const NationalDemandCapacity = ({
                   <h4 className="font-medium text-amber-800">Limited Data Availability</h4>
                   <ul className="text-sm text-amber-700 mt-1 space-y-1">
                     {!practiceMetrics.hasTelephonyData && (
-                      <li>• Telephony data only available for October 2025-February 2026</li>
+                      <li>• Telephony data only available for October 2025-March 2026</li>
                     )}
                     {!practiceMetrics.hasOCData && (
                       <li>• Online consultation data not available for this practice</li>
