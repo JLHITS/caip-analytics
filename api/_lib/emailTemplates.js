@@ -355,13 +355,12 @@ export function monthlyUpdateEmail({
   unsubscribeToken,
   email,
 }) {
+  const hasPractice = !!odsCode;
   const safePracticeName = practiceName || odsCode || 'your practice';
-  const practiceLink = odsCode
+  const practiceLink = hasPractice
     ? `${appUrl}/?practice=${encodeURIComponent(odsCode)}`
-    : appUrl;
-  const analysisLink = odsCode
-    ? `${practiceLink}&autoAnalyze=true`
-    : null;
+    : `${appUrl}/?dataSource=national`;
+  const analysisLink = hasPractice ? `${practiceLink}&autoAnalyze=true` : null;
 
   const newsHtml = newsItems.length === 0 ? '' : `
     ${divider()}
@@ -382,15 +381,11 @@ export function monthlyUpdateEmail({
     '\n\nLatest from caip.app:\n' +
     newsItems.map(item => `- ${item.headline}\n  ${item.body.replace(/\n/g, '\n  ')}`).join('\n\n');
 
-  const body = `
-    <div style="font-size:13px;color:${BRAND.green};font-weight:700;letter-spacing:0.5px;text-transform:uppercase;margin-bottom:8px;">Data updated</div>
-    <h1 style="margin:0 0 10px 0;font-size:26px;line-height:1.25;font-weight:700;color:${BRAND.slate900};">
-      ${month} data is now live in CAIP&nbsp;Analytics
-    </h1>
-    <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:${BRAND.slate700};">
-      The latest National Demand &amp; Capacity figures for <strong style="color:${BRAND.slate900};">${escapeHtml(safePracticeName)}</strong> are ready to explore &mdash; appointments, telephony, online consultations and workforce, all in one place.
-    </p>
+  const lead = hasPractice
+    ? `The latest National Demand &amp; Capacity figures for <strong style="color:${BRAND.slate900};">${escapeHtml(safePracticeName)}</strong> are ready to explore &mdash; appointments, telephony, online consultations and workforce, all in one place.`
+    : `The latest National Demand &amp; Capacity figures are ready to explore &mdash; appointments, telephony, online consultations and workforce, all in one place. We don&rsquo;t have a practice on file for your subscription, so this email links to the national tool. Add your practice next time you open the app to get a one-tap deep link straight to your dashboard.`;
 
+  const tilesHtml = hasPractice ? `
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 22px 0;">
       <tr>
         <td width="50%" style="padding:0 6px 8px 0;" valign="top">
@@ -401,9 +396,33 @@ export function monthlyUpdateEmail({
         </td>
       </tr>
     </table>
+  ` : `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 22px 0;">
+      <tr>
+        <td width="100%" style="padding:0 0 8px 0;" valign="top">
+          ${infoTile({ label: 'Data refreshed', value: `${month}<br><span style="color:${BRAND.slate500};font-weight:500;font-size:13px;">All datasets</span>`, accent: BRAND.green })}
+        </td>
+      </tr>
+    </table>
+  `;
+
+  const ctaLabel = hasPractice
+    ? `Open ${escapeHtml(safePracticeName)} dashboard`
+    : 'Open National Demand &amp; Capacity';
+
+  const body = `
+    <div style="font-size:13px;color:${BRAND.green};font-weight:700;letter-spacing:0.5px;text-transform:uppercase;margin-bottom:8px;">Data updated</div>
+    <h1 style="margin:0 0 10px 0;font-size:26px;line-height:1.25;font-weight:700;color:${BRAND.slate900};">
+      ${month} data is now live in CAIP&nbsp;Analytics
+    </h1>
+    <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:${BRAND.slate700};">
+      ${lead}
+    </p>
+
+    ${tilesHtml}
 
     <div style="margin:0 0 14px 0;">
-      ${button(`Open ${escapeHtml(safePracticeName)} dashboard`, practiceLink, BRAND.blue)}
+      ${button(ctaLabel, practiceLink, BRAND.blue)}
     </div>
 
     ${analysisLink ? `
@@ -428,8 +447,10 @@ export function monthlyUpdateEmail({
 
   const textParts = [
     `${month} data is now live in CAIP Analytics`,
-    `The latest National Demand & Capacity figures for ${safePracticeName} (${odsCode || 'no ODS on file'}) are ready.`,
-    `Open dashboard: ${practiceLink}`,
+    hasPractice
+      ? `The latest National Demand & Capacity figures for ${safePracticeName} (${odsCode}) are ready.`
+      : `The latest National Demand & Capacity figures are ready. (We don't have a practice on file for your subscription — this email links to the national tool.)`,
+    `${hasPractice ? 'Open dashboard' : 'Open National Demand & Capacity'}: ${practiceLink}`,
   ];
   if (analysisLink) {
     textParts.push(`Generate AI analysis: ${analysisLink}`);
@@ -440,10 +461,17 @@ export function monthlyUpdateEmail({
       ? `\n\nUnsubscribe: ${appUrl}/?unsubscribe=${unsubscribeToken}&email=${encodeURIComponent(email)}`
       : '');
 
+  const subject = hasPractice
+    ? `${month} data is live for ${safePracticeName}`
+    : `${month} data is live in CAIP Analytics`;
+  const previewText = hasPractice
+    ? `${month} data for ${safePracticeName} is ready to explore in CAIP Analytics.`
+    : `${month} data is ready to explore in CAIP Analytics.`;
+
   return {
-    subject: `${month} data is live for ${safePracticeName}`,
+    subject,
     html: layout({
-      previewText: `${month} data for ${safePracticeName} is ready to explore in CAIP Analytics.`,
+      previewText,
       bodyHtml: body,
       footerHtml: unsubscribeToken && email ? unsubscribeFooter({ appUrl, unsubscribeToken, email }) : '',
       accentColor: BRAND.green,

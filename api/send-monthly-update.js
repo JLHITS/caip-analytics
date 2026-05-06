@@ -33,13 +33,12 @@ export default async function handler(req, res) {
   }
 
   try {
-    const allRecipients = await listVerifiedSubscribers();
-    const recipients = allRecipients.filter(r => r.odsCode);
-    const skippedNoOds = allRecipients.length - recipients.length;
+    const recipients = await listVerifiedSubscribers();
     const targeted = recipients.length;
+    const genericVariants = recipients.filter(r => !r.odsCode).length;
 
     if (dryRun) {
-      return res.status(200).json({ dryRun: true, targeted, skippedNoOds });
+      return res.status(200).json({ dryRun: true, targeted, genericVariants });
     }
 
     const newsItems = await listActiveNewsAdmin();
@@ -54,11 +53,11 @@ export default async function handler(req, res) {
         emailsSent: 0,
         emailsFailed: 0,
         failures: [],
-        skippedNoOds,
+        genericVariants: 0,
         newsItemsIncluded: newsItems.length,
       });
       await updateDispatch(dispatchId, {});
-      return res.status(200).json({ dispatchId, targeted: 0, sent: 0, failed: 0, skippedNoOds });
+      return res.status(200).json({ dispatchId, targeted: 0, sent: 0, failed: 0, genericVariants: 0 });
     }
 
     const dispatchId = await logDispatch({
@@ -69,7 +68,7 @@ export default async function handler(req, res) {
       emailsSent: 0,
       emailsFailed: 0,
       failures: [],
-      skippedNoOds,
+      genericVariants,
       newsItemsIncluded: newsItems.length,
     });
 
@@ -112,7 +111,7 @@ export default async function handler(req, res) {
       targeted,
       sent: result.sent,
       failed: result.failed,
-      skippedNoOds,
+      genericVariants,
       newsItemsIncluded: newsItems.length,
       failures: result.failures,
     });

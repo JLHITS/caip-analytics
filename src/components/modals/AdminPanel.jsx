@@ -62,7 +62,7 @@ const AdminPanel = ({ isOpen, onClose }) => {
 
   // Monthly update send state
   const [updateMonth, setUpdateMonth] = useState(MONTHS_NEWEST_FIRST?.[0] || '');
-  const [sendDryRun, setSendDryRun] = useState(null); // { targeted, skippedNoOds }
+  const [sendDryRun, setSendDryRun] = useState(null); // { targeted, genericVariants }
   const [sendResult, setSendResult] = useState(null); // { type, message }
   const [sending, setSending] = useState(false);
   const [confirmSend, setConfirmSend] = useState(false);
@@ -258,7 +258,7 @@ const AdminPanel = ({ isOpen, onClose }) => {
       });
       const data = await res.json();
       if (!res.ok) { setSendResult({ type: 'error', message: data.error || 'Preview failed.' }); return; }
-      setSendDryRun({ targeted: data.targeted, skippedNoOds: data.skippedNoOds || 0 });
+      setSendDryRun({ targeted: data.targeted, genericVariants: data.genericVariants || 0 });
     } catch {
       setSendResult({ type: 'error', message: 'Unable to reach send API.' });
     }
@@ -279,11 +279,11 @@ const AdminPanel = ({ isOpen, onClose }) => {
       });
       const data = await res.json();
       if (!res.ok) { setSendResult({ type: 'error', message: data.error || 'Send failed.' }); return; }
-      const skipNote = data.skippedNoOds > 0 ? ` (${data.skippedNoOds} skipped — no practice on file)` : '';
+      const genericNote = data.genericVariants > 0 ? ` (${data.genericVariants} generic — no practice on file)` : '';
       const newsNote = typeof data.newsItemsIncluded === 'number' ? ` · ${data.newsItemsIncluded} news item${data.newsItemsIncluded === 1 ? '' : 's'} included` : '';
       setSendResult({
         type: 'success',
-        message: `Sent to ${data.sent}/${data.targeted}${data.failed > 0 ? ` — ${data.failed} failed` : ''}${skipNote}${newsNote}.`,
+        message: `Sent to ${data.sent}/${data.targeted}${data.failed > 0 ? ` — ${data.failed} failed` : ''}${genericNote}${newsNote}.`,
       });
       setConfirmSend(false);
       setSendDryRun(null);
@@ -1206,7 +1206,7 @@ const AdminPanel = ({ isOpen, onClose }) => {
                   {sendDryRun && (
                     <p className="text-xs text-blue-800">
                       <strong>{sendDryRun.targeted}</strong> verified subscriber{sendDryRun.targeted === 1 ? '' : 's'} would receive this email
-                      {sendDryRun.skippedNoOds > 0 && <> · <strong>{sendDryRun.skippedNoOds}</strong> skipped (no practice on file)</>}.
+                      {sendDryRun.genericVariants > 0 && <> · <strong>{sendDryRun.genericVariants}</strong> generic (no practice on file)</>}.
                     </p>
                   )}
 
