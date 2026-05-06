@@ -6,16 +6,14 @@ import SubscribeModal from '../modals/SubscribeModal';
  * Reusable subscribe trigger. Renders a button and owns the modal state.
  *
  * Props:
- *   scope         — 'practice' | 'news' | 'all-data' | 'general' (default: 'general')
- *   odsCode       — required when scope === 'practice'
- *   practiceName  — optional label for the practice chip inside the modal
+ *   odsCode       — when provided, the modal is locked to that practice
+ *   practiceName  — display name to pair with odsCode
  *   signupSource  — analytics tag for where the subscribe was triggered
  *   variant       — 'button' | 'icon' | 'link' (default: 'button')
- *   label         — override visible label on 'button' variant
+ *   label         — override visible label on 'button'/'link' variants
  *   className     — extra classes passed to the trigger
  */
 const SubscribeButton = ({
-  scope = 'general',
   odsCode = null,
   practiceName = null,
   signupSource = 'unknown',
@@ -25,11 +23,7 @@ const SubscribeButton = ({
 }) => {
   const [open, setOpen] = useState(false);
 
-  const defaultLabel = scope === 'practice' ? 'Subscribe to updates'
-    : scope === 'news' ? 'Subscribe to news'
-    : scope === 'all-data' ? 'Subscribe to data releases'
-    : 'Subscribe by email';
-  const visibleLabel = label || defaultLabel;
+  const visibleLabel = label || 'Subscribe to CAIP.app';
 
   let triggerNode;
   if (variant === 'icon') {
@@ -74,7 +68,6 @@ const SubscribeButton = ({
       <SubscribeModal
         isOpen={open}
         onClose={() => setOpen(false)}
-        scope={scope}
         odsCode={odsCode}
         practiceName={practiceName}
         signupSource={signupSource}

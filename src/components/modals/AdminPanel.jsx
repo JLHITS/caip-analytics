@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   X, Lock, Users, RefreshCw, Download, Shield, AlertTriangle,
   Sparkles, Trash2, Search, AlertCircle, CheckCircle, Megaphone,
-  Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send
+  Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar
 } from 'lucide-react';
 import {
   listAllAnalyses,
@@ -18,6 +18,7 @@ import {
   toggleNewsActive,
   seedDefaultNews,
 } from '../../utils/newsStorage';
+import { MONTHS_NEWEST_FIRST } from '../../assets/appt/index.js';
 
 const AdminPanel = ({ isOpen, onClose }) => {
   const [password, setPassword] = useState('');
@@ -58,21 +59,26 @@ const AdminPanel = ({ isOpen, onClose }) => {
   const [subStats, setSubStats] = useState(null);
   const [subscribers, setSubscribers] = useState([]);
   const [dispatches, setDispatches] = useState([]);
-  const [sendForm, setSendForm] = useState({
-    type: 'data-release',           // 'data-release' | 'news-blast' | 'all-data'
-    dataset: 'appointments',
-    month: '',
-    odsCode: '',
-    practiceName: '',
-    newsId: '',
-  });
-  const [sendDryRun, setSendDryRun] = useState(null); // { targeted }
+
+  // Monthly update send state
+  const [updateMonth, setUpdateMonth] = useState(MONTHS_NEWEST_FIRST?.[0] || '');
+  const [sendDryRun, setSendDryRun] = useState(null); // { targeted, skippedNoOds }
   const [sendResult, setSendResult] = useState(null); // { type, message }
   const [sending, setSending] = useState(false);
   const [confirmSend, setConfirmSend] = useState(false);
+
+  // Preview state
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewHtml, setPreviewHtml] = useState('');
+  const [previewSubject, setPreviewSubject] = useState('');
+  const [previewMeta, setPreviewMeta] = useState(null); // { newsItemsIncluded }
+  const [previewError, setPreviewError] = useState('');
+
+  // Test send state
+  const [sendingTest, setSendingTest] = useState(false);
+  const [testEmailResult, setTestEmailResult] = useState(null);
   const [lastTestRecipient, setLastTestRecipient] = useState('');
   const [sendingTestType, setSendingTestType] = useState('');
-  const [testEmailResult, setTestEmailResult] = useState(null);
 
   // On mount / open: check for existing session token
   useEffect(() => {
@@ -239,59 +245,45 @@ const AdminPanel = ({ isOpen, onClose }) => {
     }
   }, []);
 
-  const handleDryRun = async () => {
+  const handlePreviewAudience = async () => {
     const token = sessionStorage.getItem('adminToken');
     if (!token) return;
     setSendResult(null);
     setSendDryRun(null);
     try {
-      const payload = buildSendPayload(true);
-      const res = await fetch('/api/send-notifications', {
+      const res = await fetch('/api/send-monthly-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ month: updateMonth, dryRun: true }),
       });
       const data = await res.json();
       if (!res.ok) { setSendResult({ type: 'error', message: data.error || 'Preview failed.' }); return; }
-      setSendDryRun({ targeted: data.targeted });
+      setSendDryRun({ targeted: data.targeted, skippedNoOds: data.skippedNoOds || 0 });
     } catch {
       setSendResult({ type: 'error', message: 'Unable to reach send API.' });
     }
   };
 
-  const buildSendPayload = (dryRun = false) => {
-    const { type, dataset, month, odsCode, practiceName, newsId } = sendForm;
-    if (type === 'news-blast') {
-      const news = newsItems.find(n => n.id === newsId);
-      return {
-        type,
-        newsId,
-        headline: news?.headline || '',
-        body: news?.body || '',
-        dryRun,
-      };
-    }
-    return { type, dataset, month, odsCode: odsCode.trim().toUpperCase() || null, practiceName: practiceName.trim() || null, dryRun };
-  };
-
-  const handleSendNotifications = async () => {
+  const handleSendMonthlyUpdate = async () => {
+    if (!updateMonth) { setSendResult({ type: 'error', message: 'Choose a month first.' }); return; }
     if (!confirmSend) { setConfirmSend(true); return; }
     const token = sessionStorage.getItem('adminToken');
     if (!token) return;
     setSending(true);
     setSendResult(null);
     try {
-      const payload = buildSendPayload(false);
-      const res = await fetch('/api/send-notifications', {
+      const res = await fetch('/api/send-monthly-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ month: updateMonth }),
       });
       const data = await res.json();
       if (!res.ok) { setSendResult({ type: 'error', message: data.error || 'Send failed.' }); return; }
+      const skipNote = data.skippedNoOds > 0 ? ` (${data.skippedNoOds} skipped — no practice on file)` : '';
+      const newsNote = typeof data.newsItemsIncluded === 'number' ? ` · ${data.newsItemsIncluded} news item${data.newsItemsIncluded === 1 ? '' : 's'} included` : '';
       setSendResult({
         type: 'success',
-        message: `Sent to ${data.sent}/${data.targeted}${data.failed > 0 ? ` — ${data.failed} failed` : ''}.`,
+        message: `Sent to ${data.sent}/${data.targeted}${data.failed > 0 ? ` — ${data.failed} failed` : ''}${skipNote}${newsNote}.`,
       });
       setConfirmSend(false);
       setSendDryRun(null);
@@ -303,18 +295,77 @@ const AdminPanel = ({ isOpen, onClose }) => {
     }
   };
 
+  const handleLoadPreview = async () => {
+    if (!updateMonth) { setPreviewError('Choose a month first.'); return; }
+    const token = sessionStorage.getItem('adminToken');
+    if (!token) { setPreviewError('Not authenticated.'); return; }
+    setPreviewLoading(true);
+    setPreviewError('');
+    setPreviewHtml('');
+    setPreviewSubject('');
+    setPreviewMeta(null);
+    try {
+      const res = await fetch('/api/preview-monthly-update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ month: updateMonth }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setPreviewError(data.error || 'Preview failed.'); return; }
+      setPreviewHtml(data.html || '');
+      setPreviewSubject(data.subject || '');
+      setPreviewMeta({ newsItemsIncluded: data.newsItemsIncluded || 0 });
+    } catch {
+      setPreviewError('Unable to reach preview API.');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleClosePreview = () => {
+    setPreviewHtml('');
+    setPreviewSubject('');
+    setPreviewMeta(null);
+    setPreviewError('');
+  };
+
+  const handleSendTestUpdate = async () => {
+    if (!updateMonth) { setTestEmailResult({ type: 'error', message: 'Choose a month first.' }); return; }
+    const token = sessionStorage.getItem('adminToken');
+    if (!token) { setTestEmailResult({ type: 'error', message: 'Not authenticated.' }); return; }
+    const requested = window.prompt(`Send a test ${updateMonth} update email to:`, lastTestRecipient || '');
+    if (requested === null) return;
+    const email = requested.trim();
+    if (!email) { setTestEmailResult({ type: 'error', message: 'Email address is required.' }); return; }
+    setSendingTest(true);
+    setTestEmailResult(null);
+    try {
+      const res = await fetch('/api/send-test-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ type: 'monthly-update', email, month: updateMonth }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setTestEmailResult({ type: 'error', message: data.error || 'Failed to send test email.' }); return; }
+      setLastTestRecipient(data.email || email);
+      setTestEmailResult({ type: 'success', message: `Test ${updateMonth} update sent to ${data.email || email}.` });
+    } catch {
+      setTestEmailResult({ type: 'error', message: 'Unable to reach test email API.' });
+    } finally {
+      setSendingTest(false);
+    }
+  };
+
   const handleExportSubscribers = () => {
     const verified = subscribers.filter(s => s.verified);
     const lines = verified.map(s => [
       s.email,
-      (s.practices || []).join(';'),
-      s.subscribedToNews ? 'yes' : 'no',
-      s.subscribedToAllDataReleases ? 'yes' : 'no',
-      s.wantsAIAnalysis ? 'yes' : 'no',
+      s.odsCode || '',
+      s.practiceName || '',
       s.signupSource || '',
       formatTimestamp(s.verifiedAt),
     ].join('\t'));
-    const content = ['Email\tPractices\tNews\tAllData\tWantsAI\tSource\tVerified', ...lines].join('\n');
+    const content = ['Email\tODS\tPractice\tSource\tVerified', ...lines].join('\n');
     downloadFile(content, 'caip-subscribers.txt', 'text/plain');
   };
 
@@ -327,9 +378,7 @@ const AdminPanel = ({ isOpen, onClose }) => {
 
     const promptLabel = {
       verification: 'Send test verification email to:',
-      'practice-data': 'Send test practice data email to:',
-      'news-blast': 'Send test news blast email to:',
-      'all-data': 'Send test all-data digest email to:',
+      'monthly-update': `Send test ${updateMonth || 'monthly update'} email to:`,
     };
 
     const requestedEmail = window.prompt(promptLabel[type] || 'Send test email to:', lastTestRecipient || '');
@@ -345,10 +394,13 @@ const AdminPanel = ({ isOpen, onClose }) => {
     setTestEmailResult(null);
 
     try {
+      const body = type === 'monthly-update'
+        ? { type, email, month: updateMonth }
+        : { type, email };
       const res = await fetch('/api/send-test-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ type, email }),
+        body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -469,19 +521,9 @@ const AdminPanel = ({ isOpen, onClose }) => {
       description: 'Sends the confirmation email a user receives after subscribing.',
     },
     {
-      id: 'practice-data',
-      label: 'Practice data release',
-      description: 'Sends a sample practice update with the AI analysis CTA enabled.',
-    },
-    {
-      id: 'news-blast',
-      label: 'News blast',
-      description: 'Sends a sample platform update email from the admin tool.',
-    },
-    {
-      id: 'all-data',
-      label: 'All-data digest',
-      description: 'Sends a sample national data release digest email.',
+      id: 'monthly-update',
+      label: 'Monthly update email',
+      description: 'Sends a sample of the combined data + news email subscribers receive each month.',
     },
   ];
 
@@ -1043,7 +1085,7 @@ const AdminPanel = ({ isOpen, onClose }) => {
               <div className="space-y-5">
 
                 {/* Stats cards */}
-                <div className="grid grid-cols-4 gap-3">
+                <div className="grid grid-cols-3 gap-3">
                   <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-center">
                     <p className="text-2xl font-bold text-blue-800">{subStats?.verified ?? '—'}</p>
                     <p className="text-xs text-blue-600">Verified</p>
@@ -1052,13 +1094,9 @@ const AdminPanel = ({ isOpen, onClose }) => {
                     <p className="text-2xl font-bold text-amber-800">{subStats?.unverified ?? '—'}</p>
                     <p className="text-xs text-amber-600">Pending verify</p>
                   </div>
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-center">
-                    <p className="text-2xl font-bold text-emerald-800">{subStats?.news ?? '—'}</p>
-                    <p className="text-xs text-emerald-600">News subscribers</p>
-                  </div>
                   <div className="bg-purple-50 border border-purple-200 rounded-lg p-3 text-center">
-                    <p className="text-2xl font-bold text-purple-800">{subStats?.practiceScoped ?? '—'}</p>
-                    <p className="text-xs text-purple-600">Practice-scoped</p>
+                    <p className="text-2xl font-bold text-purple-800">{subStats?.withOds ?? '—'}</p>
+                    <p className="text-xs text-purple-600">Have a practice</p>
                   </div>
                 </div>
 
@@ -1085,96 +1123,64 @@ const AdminPanel = ({ isOpen, onClose }) => {
                   </div>
                 )}
 
-                {/* Send notification form */}
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-3">
-                  <p className="text-sm font-semibold text-blue-900">Send notification</p>
-
-                  <div className="flex flex-wrap gap-4 text-xs">
-                    {[
-                      { id: 'data-release', label: 'Practice data release' },
-                      { id: 'all-data', label: 'All-data digest' },
-                      { id: 'news-blast', label: 'News blast' },
-                    ].map(opt => (
-                      <label key={opt.id} className="flex items-center gap-1.5 text-slate-700 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="sendType"
-                          checked={sendForm.type === opt.id}
-                          onChange={() => { setSendForm(f => ({ ...f, type: opt.id })); setSendDryRun(null); setConfirmSend(false); }}
-                          className="text-blue-600"
-                        />
-                        {opt.label}
-                      </label>
-                    ))}
+                {/* Send monthly update */}
+                <div className="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-4 space-y-3">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 bg-white rounded-lg border border-blue-200">
+                      <Mail size={18} className="text-blue-700" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-blue-900">Send monthly update</p>
+                      <p className="text-xs text-blue-800/80 mt-0.5 leading-relaxed">
+                        One personalised email per verified subscriber: a link straight into their practice
+                        dashboard, a one-tap AI analysis, and any active news items currently on caip.app.
+                      </p>
+                    </div>
                   </div>
 
-                  {(sendForm.type === 'data-release' || sendForm.type === 'all-data') && (
-                    <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-end gap-2">
+                    <label className="flex-1">
+                      <span className="block text-xs font-semibold text-slate-700 mb-1">Data update month</span>
                       <select
-                        value={sendForm.dataset}
-                        onChange={(e) => { setSendForm(f => ({ ...f, dataset: e.target.value })); setSendDryRun(null); setConfirmSend(false); }}
-                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        value={updateMonth}
+                        onChange={(e) => { setUpdateMonth(e.target.value); setSendDryRun(null); setConfirmSend(false); setSendResult(null); }}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
                       >
-                        <option value="appointments">Appointments</option>
-                        <option value="telephony">Telephony</option>
-                        <option value="oc">Online Consultations</option>
-                        <option value="workforce">Workforce</option>
+                        {(MONTHS_NEWEST_FIRST || []).map((m, i) => (
+                          <option key={m} value={m}>{m}{i === 0 ? ' (latest)' : ''}</option>
+                        ))}
                       </select>
-                      <input
-                        type="text"
-                        value={sendForm.month}
-                        onChange={(e) => { setSendForm(f => ({ ...f, month: e.target.value })); setSendDryRun(null); setConfirmSend(false); }}
-                        placeholder="Month e.g. January 2026"
-                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
-                      />
-                    </div>
-                  )}
+                    </label>
+                    <Calendar size={16} className="text-slate-400 mb-2.5" />
+                  </div>
 
-                  {sendForm.type === 'data-release' && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={sendForm.odsCode}
-                        onChange={(e) => { setSendForm(f => ({ ...f, odsCode: e.target.value })); setSendDryRun(null); setConfirmSend(false); }}
-                        placeholder="ODS code (e.g. C84025)"
-                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 uppercase"
-                      />
-                      <input
-                        type="text"
-                        value={sendForm.practiceName}
-                        onChange={(e) => setSendForm(f => ({ ...f, practiceName: e.target.value }))}
-                        placeholder="Practice name (optional)"
-                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
-                      />
-                    </div>
-                  )}
-
-                  {sendForm.type === 'news-blast' && (
-                    <select
-                      value={sendForm.newsId}
-                      onChange={(e) => { setSendForm(f => ({ ...f, newsId: e.target.value })); setSendDryRun(null); setConfirmSend(false); }}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
-                    >
-                      <option value="">Select a news item…</option>
-                      {newsItems.map(n => (
-                        <option key={n.id} value={n.id}>
-                          {n.active ? '● ' : '○ '}{n.headline}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
-                      onClick={handleDryRun}
-                      className="flex items-center gap-1.5 px-3 py-2 bg-white border border-blue-300 text-blue-700 text-sm font-medium rounded-lg hover:bg-blue-50 transition-colors"
+                      onClick={handleLoadPreview}
+                      disabled={previewLoading || !updateMonth}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-white border border-blue-300 text-blue-700 text-sm font-medium rounded-lg hover:bg-blue-50 transition-colors disabled:opacity-40"
                     >
-                      <Eye size={14} /> Preview audience
+                      <Eye size={14} /> {previewLoading ? 'Loading…' : 'Preview email'}
                     </button>
                     <button
-                      onClick={handleSendNotifications}
-                      disabled={sending}
-                      className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition-colors disabled:opacity-40 ${
+                      onClick={handlePreviewAudience}
+                      disabled={!updateMonth}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-300 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40"
+                    >
+                      <Users size={14} /> Check audience
+                    </button>
+                    <button
+                      onClick={handleSendTestUpdate}
+                      disabled={sendingTest || !updateMonth}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-white border border-purple-300 text-purple-700 text-sm font-medium rounded-lg hover:bg-purple-50 transition-colors disabled:opacity-40"
+                    >
+                      <Send size={14} /> {sendingTest ? 'Sending…' : 'Send test'}
+                    </button>
+                    <div className="flex-1" />
+                    <button
+                      onClick={handleSendMonthlyUpdate}
+                      disabled={sending || !updateMonth}
+                      className={`flex items-center gap-1.5 px-4 py-2 text-sm font-bold rounded-lg shadow-sm transition-colors disabled:opacity-40 ${
                         confirmSend
                           ? 'bg-red-600 text-white hover:bg-red-700'
                           : 'bg-blue-600 text-white hover:bg-blue-700'
@@ -1184,8 +1190,8 @@ const AdminPanel = ({ isOpen, onClose }) => {
                       {sending
                         ? 'Sending…'
                         : confirmSend
-                          ? `Confirm — Send to ${sendDryRun?.targeted ?? '?'}`
-                          : 'Send notification'}
+                          ? `Confirm — Send to ${sendDryRun?.targeted ?? 'all'}`
+                          : 'Send to all subscribers'}
                     </button>
                     {confirmSend && !sending && (
                       <button
@@ -1199,8 +1205,18 @@ const AdminPanel = ({ isOpen, onClose }) => {
 
                   {sendDryRun && (
                     <p className="text-xs text-blue-800">
-                      <strong>{sendDryRun.targeted}</strong> verified subscriber{sendDryRun.targeted === 1 ? '' : 's'} match this notification.
+                      <strong>{sendDryRun.targeted}</strong> verified subscriber{sendDryRun.targeted === 1 ? '' : 's'} would receive this email
+                      {sendDryRun.skippedNoOds > 0 && <> · <strong>{sendDryRun.skippedNoOds}</strong> skipped (no practice on file)</>}.
                     </p>
+                  )}
+
+                  {testEmailResult && (
+                    <div className={`flex items-center gap-2 text-xs p-2 rounded-lg ${
+                      testEmailResult.type === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                    }`}>
+                      {testEmailResult.type === 'success' ? <CheckCircle size={13} /> : <AlertCircle size={13} />}
+                      {testEmailResult.message}
+                    </div>
                   )}
 
                   {sendResult && (
@@ -1264,15 +1280,14 @@ const AdminPanel = ({ isOpen, onClose }) => {
                         <tr>
                           <th className="text-left px-3 py-2">Email</th>
                           <th className="text-left px-3 py-2">Status</th>
-                          <th className="text-left px-3 py-2">Practices</th>
-                          <th className="text-center px-3 py-2">News</th>
-                          <th className="text-center px-3 py-2">All data</th>
+                          <th className="text-left px-3 py-2">Practice</th>
+                          <th className="text-left px-3 py-2">ODS</th>
                           <th className="text-left px-3 py-2">Source</th>
                         </tr>
                       </thead>
                       <tbody>
                         {subscribers.length === 0 && (
-                          <tr><td colSpan={6} className="px-3 py-4 text-slate-500 text-center">No subscribers yet.</td></tr>
+                          <tr><td colSpan={5} className="px-3 py-4 text-slate-500 text-center">No subscribers yet.</td></tr>
                         )}
                         {subscribers.map(s => (
                           <tr key={s.id} className="border-t border-slate-100">
@@ -1282,11 +1297,8 @@ const AdminPanel = ({ isOpen, onClose }) => {
                                 ? <span className="text-emerald-700">Verified</span>
                                 : <span className="text-amber-700">Pending</span>}
                             </td>
-                            <td className="px-3 py-2 text-slate-600 font-mono">
-                              {(s.practices || []).join(', ') || '—'}
-                            </td>
-                            <td className="px-3 py-2 text-center">{s.subscribedToNews ? '✓' : ''}</td>
-                            <td className="px-3 py-2 text-center">{s.subscribedToAllDataReleases ? '✓' : ''}</td>
+                            <td className="px-3 py-2 text-slate-700">{s.practiceName || '—'}</td>
+                            <td className="px-3 py-2 text-slate-600 font-mono">{s.odsCode || '—'}</td>
                             <td className="px-3 py-2 text-slate-500">{s.signupSource || '—'}</td>
                           </tr>
                         ))}
@@ -1299,6 +1311,55 @@ const AdminPanel = ({ isOpen, onClose }) => {
           </>
         )}
       </div>
+
+      {/* Email preview modal */}
+      {(previewHtml || previewError) && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm"
+          onClick={handleClosePreview}
+        >
+          <div
+            className="relative bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 px-5 py-3 border-b border-slate-200">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Preview</p>
+                <p className="text-sm font-bold text-slate-900 truncate">{previewSubject || updateMonth}</p>
+                {previewMeta && (
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Sample practice: Riverside Medical Centre (C84025) · {previewMeta.newsItemsIncluded} active news item{previewMeta.newsItemsIncluded === 1 ? '' : 's'}
+                  </p>
+                )}
+              </div>
+              <button
+                onClick={handleClosePreview}
+                className="shrink-0 text-slate-400 hover:text-slate-600 transition-colors"
+                aria-label="Close preview"
+              >
+                <X size={22} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-hidden bg-slate-100">
+              {previewError ? (
+                <div className="p-6">
+                  <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-200 rounded-lg">
+                    <AlertCircle size={16} className="text-red-600 mt-0.5 shrink-0" />
+                    <p className="text-sm text-red-800">{previewError}</p>
+                  </div>
+                </div>
+              ) : (
+                <iframe
+                  title="Monthly update email preview"
+                  srcDoc={previewHtml}
+                  sandbox=""
+                  className="w-full h-[70vh] bg-white"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

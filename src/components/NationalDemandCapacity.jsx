@@ -1737,9 +1737,8 @@ const NationalDemandCapacity = ({
               >
                 {isBookmarked ? <Star size={20} fill="currentColor" /> : <StarOff size={20} />}
               </button>
-              <div title="Subscribe to updates for this practice">
+              <div title="Subscribe to CAIP.app updates &amp; news for this practice">
                 <SubscribeButton
-                  scope="practice"
                   odsCode={selectedPractice.odsCode}
                   practiceName={selectedPractice.gpName}
                   signupSource="practice-dashboard"

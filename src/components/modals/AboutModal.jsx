@@ -143,7 +143,6 @@ const AboutModal = ({ isOpen, onClose, onOpenFeedback, onOpenAdmin, timesUsed = 
                 Unsubscribe any time.
               </p>
               <SubscribeButton
-                scope="news"
                 signupSource="about-modal"
                 label="Subscribe by email"
               />

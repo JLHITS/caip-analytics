@@ -1,11 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Megaphone, Bell, ChevronLeft, ChevronRight, Sparkles, Mail } from 'lucide-react';
 import { listActiveNews } from '../../utils/newsStorage';
-import { loadAppointmentsData } from '../../data/dataLoader';
-import { searchAppointmentPractices } from '../../utils/parseNationalAppointments';
-import { getPracticeByODS } from '../../utils/pracPopUtils';
-import { MONTHS_NEWEST_FIRST } from '../../assets/appt/index.js';
-import PracticeLookup from './PracticeLookup';
 import SubscribeButton from './SubscribeButton';
 
 const CYCLE_INTERVAL = 8000;
@@ -160,7 +155,6 @@ const NewsPanel = () => {
           ) : <span />}
 
           <SubscribeButton
-            scope="news"
             signupSource="home-news-panel"
             variant="link"
             label="Get these by email"
@@ -175,57 +169,6 @@ const NewsPanel = () => {
 /* --------------------------- Subscribe panel --------------------------- */
 
 const SubscribePanel = () => {
-  const [selectedPractice, setSelectedPractice] = useState(null);
-  const [mode, setMode] = useState('practice'); // 'practice' | 'general'
-  const latestApptRef = useRef(null);
-  const latestApptPromiseRef = useRef(null);
-
-  const getLatestApptMonth = useCallback(async () => {
-    if (latestApptRef.current) return latestApptRef.current;
-    if (!latestApptPromiseRef.current) {
-      latestApptPromiseRef.current = loadAppointmentsData()
-        .then((data) => {
-          if (!data) return null;
-          const month =
-            MONTHS_NEWEST_FIRST.find((m) => data?.[m]?.practices?.length) ||
-            data?.metadata?.months?.find((m) => data?.[m]?.practices?.length) ||
-            Object.keys(data).find((k) => k !== 'metadata' && data?.[k]?.practices?.length) ||
-            null;
-          latestApptRef.current = month ? data[month] : null;
-          return latestApptRef.current;
-        })
-        .finally(() => { latestApptPromiseRef.current = null; });
-    }
-    return latestApptPromiseRef.current;
-  }, []);
-
-  const searchHomePractices = useCallback(async (query, limit = 20) => {
-    const latest = await getLatestApptMonth();
-    if (!latest?.practices?.length) return [];
-    return searchAppointmentPractices(latest, query, limit).map((p) => {
-      const pop = getPracticeByODS(p.odsCode);
-      return {
-        odsCode: p.odsCode,
-        practiceName: p.gpName,
-        pcnName: p.pcnName || '',
-        icbName: p.subICBName || p.icbName || '',
-        postcode: pop?.postcode || '',
-        population: pop?.population ?? p.listSize ?? null,
-      };
-    });
-  }, [getLatestApptMonth]);
-
-  const handleSelectPractice = useCallback((p) => {
-    setSelectedPractice({
-      odsCode: p.odsCode,
-      practiceName: p.practiceName || p.gpName || p.odsCode,
-      pcnName: p.pcnName || '',
-      icbName: p.icbName || '',
-      postcode: p.postcode || '',
-      population: p.population ?? null,
-    });
-  }, []);
-
   return (
     <div className="lg:col-span-2 relative overflow-hidden rounded-3xl border border-blue-200/70 bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 shadow-sm hover:shadow-md transition-shadow">
       <div className="pointer-events-none absolute -top-16 -right-16 w-48 h-48 bg-gradient-to-bl from-blue-300/30 to-transparent rounded-full blur-3xl" />
@@ -237,90 +180,27 @@ const SubscribePanel = () => {
             <Bell size={17} />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-slate-900 leading-tight">Email subscriptions</h3>
-            <p className="text-[11px] text-slate-600 leading-tight">Get notified when new data is published</p>
+            <h3 className="text-sm font-bold text-slate-900 leading-tight">CAIP.app updates &amp; news</h3>
+            <p className="text-[11px] text-slate-600 leading-tight">One email when new monthly data lands</p>
           </div>
         </div>
 
-        {/* Mode toggle */}
-        <div className="bg-white/60 backdrop-blur-sm rounded-xl p-1 ring-1 ring-blue-200/60 flex mb-4">
-          <button
-            onClick={() => setMode('practice')}
-            className={`flex-1 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-              mode === 'practice'
-                ? 'bg-white text-blue-700 shadow-sm'
-                : 'text-slate-600 hover:text-slate-800'
-            }`}
-          >
-            For a practice
-          </button>
-          <button
-            onClick={() => setMode('general')}
-            className={`flex-1 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-              mode === 'general'
-                ? 'bg-white text-blue-700 shadow-sm'
-                : 'text-slate-600 hover:text-slate-800'
-            }`}
-          >
-            News & releases
-          </button>
-        </div>
+        <p className="text-xs text-slate-600 leading-relaxed mb-3">
+          Tell us your NHS email and your practice. When NHS England publishes the next month of data, we&rsquo;ll
+          send you a link straight into your dashboard, a one-tap AI analysis on the latest figures, and any
+          platform news. Unsubscribe in one click.
+        </p>
 
-        {mode === 'practice' ? (
-          <>
-            <PracticeLookup
-              onSelect={handleSelectPractice}
-              searchFn={searchHomePractices}
-              showLabel={false}
-              searchDescription={null}
-              helperText={null}
-              placeholder="Search practice, ODS code, postcode..."
-            />
+        <SubscribeButton
+          signupSource="home-news-subscribe"
+          label="Subscribe to CAIP.app"
+          className="w-full justify-center"
+        />
 
-            {selectedPractice ? (
-              <div className="mt-3 rounded-xl bg-white/80 backdrop-blur-sm ring-1 ring-blue-200/60 p-3">
-                <div className="min-w-0 mb-3">
-                  <p className="truncate text-sm font-bold text-slate-900">{selectedPractice.practiceName}</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {selectedPractice.odsCode}
-                    {selectedPractice.postcode ? ` · ${selectedPractice.postcode}` : ''}
-                    {selectedPractice.population ? ` · ${selectedPractice.population.toLocaleString()} pts` : ''}
-                  </p>
-                  {(selectedPractice.pcnName || selectedPractice.icbName) && (
-                    <p className="truncate text-[11px] text-slate-400 mt-0.5">
-                      {[selectedPractice.pcnName, selectedPractice.icbName].filter(Boolean).join(' · ')}
-                    </p>
-                  )}
-                </div>
-                <SubscribeButton
-                  scope="practice"
-                  odsCode={selectedPractice.odsCode}
-                  practiceName={selectedPractice.practiceName}
-                  signupSource="home-news-subscribe"
-                  label="Subscribe to this practice"
-                  className="w-full justify-center"
-                />
-              </div>
-            ) : (
-              <p className="mt-3 text-[11px] text-slate-500 leading-relaxed flex items-start gap-1.5">
-                <Mail size={12} className="mt-0.5 shrink-0 text-slate-400" />
-                We'll email you when new monthly data is released for that practice &mdash; with an optional one-tap AI analysis link.
-              </p>
-            )}
-          </>
-        ) : (
-          <div className="space-y-2.5">
-            <p className="text-xs text-slate-600 leading-relaxed">
-              One email when new monthly NHS datasets land or we ship a platform update. Unsubscribe with one click.
-            </p>
-            <SubscribeButton
-              scope="news"
-              signupSource="home-news-subscribe"
-              label="Subscribe by email"
-              className="w-full justify-center"
-            />
-          </div>
-        )}
+        <p className="mt-3 text-[11px] text-slate-500 leading-relaxed flex items-start gap-1.5">
+          <Mail size={12} className="mt-0.5 shrink-0 text-slate-400" />
+          NHS email required (@nhs.net or @nhs.uk). All emails carry a one-click unsubscribe.
+        </p>
       </div>
     </div>
   );
