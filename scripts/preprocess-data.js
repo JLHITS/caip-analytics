@@ -487,7 +487,7 @@ function parseTelephonyFile(filePath) {
     const odsCode = row[1];
     const gpName = row[2];
 
-    if (row[0] === 'Total' && !odsCode && !gpName) {
+    if (isNationalTelephonySummaryRow(row, odsCode, gpName)) {
       nationalData = {
         inboundCalls: Number(row[11]) || 0,
         answered: Number(row[13]) || 0,
@@ -544,6 +544,7 @@ function parseTelephonyFile(filePath) {
     const odsCode = String(row[1] || '').trim();
     const gpName = String(row[2] || '').trim();
 
+    if (isNationalTelephonySummaryRow(row, odsCode, gpName)) continue;
     if (!odsCode && !gpName) continue;
     if (gpName.toLowerCase() === 'unmapped') continue;
 
@@ -579,6 +580,7 @@ function parseTelephonyFile(filePath) {
     const odsCode = String(row[1] || '').trim();
     const gpName = String(row[2] || '').trim();
 
+    if (isNationalTelephonySummaryRow(row, odsCode, gpName)) continue;
     if (!odsCode && !gpName) continue;
     if (gpName.toLowerCase() === 'unmapped') continue;
 
@@ -603,6 +605,14 @@ function parseTelephonyFile(filePath) {
   }));
 
   return { dataMonth, practices: enrichedPractices, national: nationalData };
+}
+
+function isNationalTelephonySummaryRow(row, odsCode, gpName) {
+  const rowLabel = String(row?.[0] || '').trim().toLowerCase();
+  const odsLabel = String(odsCode || '').trim().toLowerCase();
+  const nameLabel = String(gpName || '').trim();
+
+  return rowLabel === 'total' && (!odsLabel || odsLabel === 'national') && !nameLabel;
 }
 
 // ============================================

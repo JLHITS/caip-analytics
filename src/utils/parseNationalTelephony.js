@@ -37,9 +37,9 @@ export function parseNationalTelephonyData(fileBuffer) {
     const odsCode = row[1];
     const gpName = row[2];
 
-    // Check if this is the National row FIRST (before skipping empty rows)
-    // National row has row[0] === "Total" and no ODS code/GP name
-    if (row[0] === 'Total' && !odsCode && !gpName) {
+    // Check if this is the National row FIRST (before skipping empty rows).
+    // Some NHS England files leave ODS blank, newer files use "National".
+    if (isNationalSummaryRow(row, odsCode, gpName)) {
       nationalData = {
         month: row[0],
         odsCode: String(odsCode || '').trim(),
@@ -118,7 +118,7 @@ export function parseNationalTelephonyData(fileBuffer) {
     const gpName = String(row[2] || '').trim();
 
     // Check for National row FIRST (before skipping empty rows)
-    if (row[0] === 'Total' && !odsCode && !gpName) {
+    if (isNationalSummaryRow(row, odsCode, gpName)) {
       table4National = {
         lessThan1Min: Number(row[15]) || 0,
         lessThan1MinPct: Number(row[16]) || 0,
@@ -173,8 +173,9 @@ export function parseNationalTelephonyData(fileBuffer) {
   const table5Data = {};
   let table5National = null;
 
-  // Similar structure to Table 4
-  for (let i = 12; i < table5Raw.length; i++) {
+  // Similar structure to Table 4. Start early because the national row can
+  // move by a row between monthly source files.
+  for (let i = 5; i < table5Raw.length; i++) {
     const row = table5Raw[i];
     if (!row || row.length === 0) continue;
 
@@ -182,16 +183,16 @@ export function parseNationalTelephonyData(fileBuffer) {
     const gpName = String(row[2] || '').trim();
 
     // Check for National row FIRST (before skipping empty rows)
-    if (row[0] === 'Total' && !odsCode && !gpName) {
+    if (isNationalSummaryRow(row, odsCode, gpName)) {
       table5National = {
-        lessThan1Min: Number(row[14]) || 0,
-        lessThan1MinPct: Number(row[15]) || 0,
-        oneToTwoMin: Number(row[16]) || 0,
-        oneToTwoMinPct: Number(row[17]) || 0,
-        twoToThreeMin: Number(row[18]) || 0,
-        twoToThreeMinPct: Number(row[19]) || 0,
-        threePlusMin: Number(row[20]) || 0,
-        threePlusMinPct: Number(row[21]) || 0,
+        lessThan1Min: Number(row[15]) || 0,
+        lessThan1MinPct: Number(row[16]) || 0,
+        oneToTwoMin: Number(row[17]) || 0,
+        oneToTwoMinPct: Number(row[18]) || 0,
+        twoToThreeMin: Number(row[19]) || 0,
+        twoToThreeMinPct: Number(row[20]) || 0,
+        threeToFourMin: Number(row[21]) || 0,
+        threeToFourMinPct: Number(row[22]) || 0,
       };
       continue;
     }
@@ -200,14 +201,14 @@ export function parseNationalTelephonyData(fileBuffer) {
     if (gpName.toLowerCase() === 'unmapped') continue;
 
     const missedWaitData = {
-      lessThan1Min: Number(row[14]) || 0,
-      lessThan1MinPct: Number(row[15]) || 0,
-      oneToTwoMin: Number(row[16]) || 0,
-      oneToTwoMinPct: Number(row[17]) || 0,
-      twoToThreeMin: Number(row[18]) || 0,
-      twoToThreeMinPct: Number(row[19]) || 0,
-      threePlusMin: Number(row[20]) || 0,
-      threePlusMinPct: Number(row[21]) || 0,
+      lessThan1Min: Number(row[15]) || 0,
+      lessThan1MinPct: Number(row[16]) || 0,
+      oneToTwoMin: Number(row[17]) || 0,
+      oneToTwoMinPct: Number(row[18]) || 0,
+      twoToThreeMin: Number(row[19]) || 0,
+      twoToThreeMinPct: Number(row[20]) || 0,
+      threeToFourMin: Number(row[21]) || 0,
+      threeToFourMinPct: Number(row[22]) || 0,
     };
 
     table5Data[odsCode] = missedWaitData;
@@ -248,6 +249,14 @@ export function parseNationalTelephonyData(fileBuffer) {
       missedWaitData: table5National,
     },
   };
+}
+
+function isNationalSummaryRow(row, odsCode, gpName) {
+  const rowLabel = String(row?.[0] || '').trim().toLowerCase();
+  const odsLabel = String(odsCode || '').trim().toLowerCase();
+  const nameLabel = String(gpName || '').trim();
+
+  return rowLabel === 'total' && (!odsLabel || odsLabel === 'national') && !nameLabel;
 }
 
 /**

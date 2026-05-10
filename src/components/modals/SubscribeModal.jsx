@@ -1,7 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Mail, X, Bell, Newspaper, Database, Sparkles, Check, AlertCircle } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Mail, X, Bell, Check, AlertCircle } from 'lucide-react';
 import { NHS_BLUE } from '../../constants/colors';
 import { trackEvent } from '../../firebase/config';
+import { loadAppointmentsData } from '../../data/dataLoader';
+import { searchAppointmentPractices } from '../../utils/parseNationalAppointments';
+import { getPracticeByODS } from '../../utils/pracPopUtils';
+import { MONTHS_NEWEST_FIRST } from '../../assets/appt/index.js';
+import PracticeLookup from '../ui/PracticeLookup';
 
 const NHS_EMAIL_PATTERN = /^[^\s@]+@nhs\.(net|uk)$/i;
 const EMAIL_ERROR = 'Please use your NHS email address (@nhs.net or @nhs.uk)';
@@ -9,49 +14,88 @@ const EMAIL_ERROR = 'Please use your NHS email address (@nhs.net or @nhs.uk)';
 const isNhsEmail = (value) => NHS_EMAIL_PATTERN.test(String(value || '').trim());
 
 /**
- * Email subscription modal.
+ * Single subscription modal — "Subscribe to CAIP.app updates & news".
  *
  * Props:
- *   isOpen, onClose           — standard modal control
- *   scope                     — 'practice' | 'news' | 'all-data' | 'general'
- *   odsCode, practiceName     — required when scope === 'practice'
- *   signupSource              — e.g. 'practice-dashboard', 'noticeboard', 'about-modal'
+ *   isOpen, onClose             — modal control
+ *   odsCode, practiceName       — when supplied, the modal is locked to that
+ *                                 practice. When omitted, the user must pick
+ *                                 one before they can subscribe.
+ *   signupSource                — analytics tag for where the modal was opened
  */
 const SubscribeModal = ({
   isOpen,
   onClose,
-  scope = 'general',
   odsCode = null,
   practiceName = null,
   signupSource = 'unknown',
 }) => {
   const [email, setEmail] = useState('');
-  const [wantPractice, setWantPractice] = useState(scope === 'practice');
-  const [wantAI, setWantAI] = useState(scope === 'practice');
-  const [wantNews, setWantNews] = useState(scope === 'news');
-  const [wantAllData, setWantAllData] = useState(scope === 'all-data');
+  const [chosenPractice, setChosenPractice] = useState(null);
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState(null);
 
+  const latestApptRef = useRef(null);
+  const latestApptPromiseRef = useRef(null);
+
   useEffect(() => {
     if (!isOpen) return;
-    setWantPractice(scope === 'practice');
-    setWantAI(scope === 'practice');
-    setWantNews(scope === 'news');
-    setWantAllData(scope === 'all-data');
-    setConsent(false);
     setEmail('');
+    setChosenPractice(odsCode ? { odsCode, practiceName: practiceName || odsCode } : null);
+    setConsent(false);
     setSubmitted(false);
     setError(null);
-  }, [isOpen, scope]);
+  }, [isOpen, odsCode, practiceName]);
+
+  const getLatestApptMonth = useCallback(async () => {
+    if (latestApptRef.current) return latestApptRef.current;
+    if (!latestApptPromiseRef.current) {
+      latestApptPromiseRef.current = loadAppointmentsData()
+        .then((data) => {
+          if (!data) return null;
+          const month =
+            MONTHS_NEWEST_FIRST.find((m) => data?.[m]?.practices?.length) ||
+            data?.metadata?.months?.find((m) => data?.[m]?.practices?.length) ||
+            Object.keys(data).find((k) => k !== 'metadata' && data?.[k]?.practices?.length) ||
+            null;
+          latestApptRef.current = month ? data[month] : null;
+          return latestApptRef.current;
+        })
+        .finally(() => { latestApptPromiseRef.current = null; });
+    }
+    return latestApptPromiseRef.current;
+  }, []);
+
+  const searchPractices = useCallback(async (query, limit = 20) => {
+    const latest = await getLatestApptMonth();
+    if (!latest?.practices?.length) return [];
+    return searchAppointmentPractices(latest, query, limit).map((p) => {
+      const pop = getPracticeByODS(p.odsCode);
+      return {
+        odsCode: p.odsCode,
+        practiceName: p.gpName,
+        pcnName: p.pcnName || '',
+        icbName: p.subICBName || p.icbName || '',
+        postcode: pop?.postcode || '',
+        population: pop?.population ?? p.listSize ?? null,
+      };
+    });
+  }, [getLatestApptMonth]);
+
+  const handleSelectPractice = useCallback((p) => {
+    setChosenPractice({
+      odsCode: p.odsCode,
+      practiceName: p.practiceName || p.gpName || p.odsCode,
+    });
+  }, []);
 
   if (!isOpen) return null;
 
-  const practiceAvailable = !!odsCode;
-  const anySelected =
-    (wantPractice && practiceAvailable) || wantNews || wantAllData;
+  const practiceLocked = !!odsCode;
+  const effectivePractice = chosenPractice;
+  const hasPractice = !!effectivePractice?.odsCode;
   const emailError = email.trim() && !isNhsEmail(email) ? EMAIL_ERROR : '';
 
   const handleSubmit = async (e) => {
@@ -66,12 +110,12 @@ const SubscribeModal = ({
       setError(EMAIL_ERROR);
       return;
     }
-    if (!consent) {
-      setError('Please tick the consent box to continue.');
+    if (!hasPractice) {
+      setError('Please choose your practice.');
       return;
     }
-    if (!anySelected) {
-      setError('Select at least one thing to subscribe to.');
+    if (!consent) {
+      setError('Please tick the consent box to continue.');
       return;
     }
 
@@ -79,11 +123,8 @@ const SubscribeModal = ({
     try {
       const payload = {
         email: email.trim(),
-        practices: wantPractice && practiceAvailable ? [odsCode] : [],
-        practiceName: wantPractice && practiceAvailable ? practiceName : null,
-        wantsAIAnalysis: wantPractice && practiceAvailable && wantAI,
-        subscribedToNews: wantNews,
-        subscribedToAllDataReleases: wantAllData,
+        odsCode: effectivePractice.odsCode,
+        practiceName: effectivePractice.practiceName,
         signupSource,
         consent: true,
       };
@@ -99,11 +140,8 @@ const SubscribeModal = ({
       }
 
       trackEvent('subscription_submitted', {
-        scope,
         signup_source: signupSource,
-        has_ai: payload.wantsAIAnalysis,
-        has_news: payload.subscribedToNews,
-        has_all_data: payload.subscribedToAllDataReleases,
+        ods_code: effectivePractice.odsCode,
       });
       setSubmitted(true);
     } catch (err) {
@@ -132,12 +170,14 @@ const SubscribeModal = ({
 
         <div className="flex items-center gap-3 mb-2">
           <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${NHS_BLUE}15` }}>
-            <Mail size={22} style={{ color: NHS_BLUE }} />
+            <Bell size={22} style={{ color: NHS_BLUE }} />
           </div>
-          <h3 className="text-xl font-bold text-slate-800">Stay updated</h3>
+          <h3 className="text-xl font-bold text-slate-800">Subscribe to CAIP.app updates &amp; news</h3>
         </div>
         <p className="text-sm text-slate-600 mb-5 leading-relaxed">
-          Get an email when new data is released or when we post a platform update. You can unsubscribe in one click at any time.
+          One email a month, sent when new NHS data lands. It&rsquo;ll link straight to your practice&rsquo;s
+          National Demand &amp; Capacity dashboard, offer a one-tap AI analysis on the latest figures, and
+          include any platform news. Unsubscribe in one click any time.
         </p>
 
         {submitted ? (
@@ -147,7 +187,7 @@ const SubscribeModal = ({
             </div>
             <p className="text-lg font-semibold text-slate-800 mb-1">Check your inbox</p>
             <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-              We've sent a confirmation email to <strong>{email}</strong>.
+              We&rsquo;ve sent a confirmation email to <strong>{email}</strong>.
               Click the link inside to activate your subscription.
             </p>
             <button
@@ -162,7 +202,7 @@ const SubscribeModal = ({
           <form onSubmit={handleSubmit}>
             <div className="mb-4">
               <label className="block text-sm font-semibold text-slate-700 mb-2">
-                Email address
+                NHS email address
               </label>
               <input
                 type="email"
@@ -184,86 +224,43 @@ const SubscribeModal = ({
               )}
             </div>
 
-            <div className="space-y-2 mb-4">
-              <p className="text-sm font-semibold text-slate-700">What would you like to receive?</p>
-
-              {practiceAvailable && (
-                <>
-                  <label className="flex items-start gap-3 p-3 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors">
-                    <input
-                      type="checkbox"
-                      checked={wantPractice}
-                      onChange={e => setWantPractice(e.target.checked)}
-                      className="mt-0.5 w-4 h-4"
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 text-sm font-medium text-slate-800">
-                        <Bell size={15} className="text-slate-500" />
-                        Updates for <span className="font-semibold">{practiceName || odsCode}</span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                        Be notified when new monthly NHS data is available for this practice.
-                      </p>
-                    </div>
-                  </label>
-
-                  {wantPractice && (
-                    <label className="flex items-start gap-3 p-3 ml-6 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors bg-slate-50/50">
-                      <input
-                        type="checkbox"
-                        checked={wantAI}
-                        onChange={e => setWantAI(e.target.checked)}
-                        className="mt-0.5 w-4 h-4"
-                      />
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 text-sm font-medium text-slate-800">
-                          <Sparkles size={15} className="text-purple-500" />
-                          Include CAIP AI analysis
-                        </div>
-                        <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                          The email will include a one-click link that auto-generates the latest analysis for you.
-                        </p>
-                      </div>
-                    </label>
-                  )}
-                </>
+            <div className="mb-4">
+              <label className="block text-sm font-semibold text-slate-700 mb-2">
+                Your practice
+              </label>
+              {practiceLocked ? (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                  <p className="text-sm font-semibold text-slate-900 truncate">
+                    {effectivePractice?.practiceName || effectivePractice?.odsCode}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">{effectivePractice?.odsCode}</p>
+                </div>
+              ) : effectivePractice ? (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 truncate">
+                      {effectivePractice.practiceName}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">{effectivePractice.odsCode}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setChosenPractice(null)}
+                    className="text-xs font-medium text-slate-500 hover:text-slate-700"
+                  >
+                    Change
+                  </button>
+                </div>
+              ) : (
+                <PracticeLookup
+                  onSelect={handleSelectPractice}
+                  searchFn={searchPractices}
+                  showLabel={false}
+                  searchDescription={null}
+                  helperText={null}
+                  placeholder="Search practice name, ODS code or postcode"
+                />
               )}
-
-              <label className="flex items-start gap-3 p-3 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors">
-                <input
-                  type="checkbox"
-                  checked={wantNews}
-                  onChange={e => setWantNews(e.target.checked)}
-                  className="mt-0.5 w-4 h-4"
-                />
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 text-sm font-medium text-slate-800">
-                    <Newspaper size={15} className="text-slate-500" />
-                    CAIP news &amp; platform updates
-                  </div>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                    Product changes, new features, and the occasional sector update.
-                  </p>
-                </div>
-              </label>
-
-              <label className="flex items-start gap-3 p-3 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors">
-                <input
-                  type="checkbox"
-                  checked={wantAllData}
-                  onChange={e => setWantAllData(e.target.checked)}
-                  className="mt-0.5 w-4 h-4"
-                />
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 text-sm font-medium text-slate-800">
-                    <Database size={15} className="text-slate-500" />
-                    All national data releases
-                  </div>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                    For analysts and ICB teams — get notified on every monthly dataset drop.
-                  </p>
-                </div>
-              </label>
             </div>
 
             <label className="flex items-start gap-2 mb-4 text-xs text-slate-600 leading-relaxed cursor-pointer">
@@ -275,8 +272,8 @@ const SubscribeModal = ({
               />
               <span>
                 I consent to receiving these emails. CAIP Analytics will use my email solely to send the
-                updates I've selected. Emails are sent via Brevo on our behalf. I can unsubscribe in one
-                click from any email.
+                monthly update and platform news. Emails are sent via Brevo on our behalf. I can unsubscribe
+                in one click from any email.
               </span>
             </label>
 
@@ -297,7 +294,7 @@ const SubscribeModal = ({
               </button>
               <button
                 type="submit"
-                disabled={submitting || !email.trim() || Boolean(emailError) || !consent || !anySelected}
+                disabled={submitting || !email.trim() || Boolean(emailError) || !consent || !hasPractice}
                 className="px-5 py-2 text-white font-semibold rounded-lg shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                 style={{ backgroundColor: NHS_BLUE }}
               >

@@ -48,7 +48,6 @@ export default function Noticeboard() {
             <p className="text-xs text-amber-800/80 mt-1 leading-relaxed">{item.body}</p>
             <div className="mt-2">
               <SubscribeButton
-                scope="news"
                 signupSource="noticeboard"
                 variant="link"
                 label="Get these updates by email"

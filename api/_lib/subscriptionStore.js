@@ -19,20 +19,40 @@ export function generateToken(bytes = 24) {
 }
 
 /**
- * Create or update a subscription keyed by email.
- * Merges new preferences rather than overwriting. Always creates a fresh
- * verification token so verify links in older emails are invalidated.
+ * Resolve a subscriber's effective ODS code, supporting both the new
+ * single-practice schema and the legacy `practices: [code]` array.
+ */
+export function getSubscriberOds(sub) {
+  if (!sub) return null;
+  if (sub.odsCode) return String(sub.odsCode).toUpperCase();
+  if (Array.isArray(sub.practices) && sub.practices.length > 0) {
+    return String(sub.practices[0]).toUpperCase();
+  }
+  return null;
+}
+
+/**
+ * Resolve a subscriber's display name, supporting both schemas.
+ */
+export function getSubscriberPracticeName(sub) {
+  if (!sub) return null;
+  return sub.practiceName || sub.practiceNames?.[0] || null;
+}
+
+/**
+ * Create or update a subscription keyed by email. The simplified schema is
+ * one subscription = "CAIP.app updates & news" tied to a single ODS code.
+ * Always creates a fresh verification token so old confirm links are dead.
  */
 export async function upsertSubscription({
   email,
-  practices = [],
-  wantsAIAnalysis = false,
-  subscribedToNews = false,
-  subscribedToAllDataReleases = false,
+  odsCode,
+  practiceName,
   signupSource = 'unknown',
 }) {
   const db = getAdminDb();
   const normalised = normaliseEmail(email);
+  const ods = String(odsCode || '').trim().toUpperCase();
 
   const existingSnap = await db.collection(SUBS_COLLECTION)
     .where('email', '==', normalised)
@@ -45,15 +65,11 @@ export async function upsertSubscription({
   if (!existingSnap.empty) {
     const docRef = existingSnap.docs[0].ref;
     const existing = existingSnap.docs[0].data();
-    const mergedPractices = Array.from(new Set([
-      ...(existing.practices || []),
-      ...practices,
-    ]));
     await docRef.update({
-      practices: mergedPractices,
-      wantsAIAnalysis: wantsAIAnalysis || existing.wantsAIAnalysis || false,
-      subscribedToNews: subscribedToNews || existing.subscribedToNews || false,
-      subscribedToAllDataReleases: subscribedToAllDataReleases || existing.subscribedToAllDataReleases || false,
+      odsCode: ods || existing.odsCode || null,
+      practiceName: practiceName || existing.practiceName || null,
+      // Keep legacy fields synced so older readers still see something useful
+      practices: ods ? [ods] : (existing.practices || []),
       verificationToken,
       updatedAt: now,
       metadata: { signupSource },
@@ -67,10 +83,9 @@ export async function upsertSubscription({
     verified: false,
     verificationToken,
     unsubscribeToken,
-    practices,
-    wantsAIAnalysis,
-    subscribedToNews,
-    subscribedToAllDataReleases,
+    odsCode: ods || null,
+    practiceName: practiceName || null,
+    practices: ods ? [ods] : [],
     createdAt: now,
     verifiedAt: null,
     lastNotifiedAt: {},
@@ -113,18 +128,37 @@ export async function findByUnsubscribeToken(token) {
 }
 
 /**
- * Soft unsubscribe: clear all preference flags and mark unverified so no further
+ * Soft unsubscribe: mark unverified and clear practice fields so no further
  * emails are sent. Preserves the doc as an audit trail.
  */
 export async function unsubscribeById(docId) {
   const db = getAdminDb();
   await db.collection(SUBS_COLLECTION).doc(docId).update({
     verified: false,
+    odsCode: null,
+    practiceName: null,
     practices: [],
-    wantsAIAnalysis: false,
-    subscribedToNews: false,
-    subscribedToAllDataReleases: false,
     unsubscribedAt: FieldValue.serverTimestamp(),
+  });
+}
+
+/**
+ * All verified subscribers (newest first), with practice fields normalised.
+ */
+export async function listVerifiedSubscribers() {
+  const db = getAdminDb();
+  const snap = await db.collection(SUBS_COLLECTION)
+    .where('verified', '==', true)
+    .get();
+  return snap.docs.map(d => {
+    const data = d.data();
+    return {
+      id: d.id,
+      email: data.email,
+      odsCode: getSubscriberOds(data),
+      practiceName: data.practiceName || null,
+      unsubscribeToken: data.unsubscribeToken,
+    };
   });
 }
 
@@ -157,15 +191,13 @@ export async function querySubscribers({ type, odsCode = null }) {
 export async function countSubscribers() {
   const db = getAdminDb();
   const snap = await db.collection(SUBS_COLLECTION).get();
-  let verified = 0, unverified = 0, news = 0, practiceScoped = 0, allData = 0;
+  let verified = 0, unverified = 0, withOds = 0;
   snap.docs.forEach(d => {
     const s = d.data();
     if (s.verified) verified++; else unverified++;
-    if (s.verified && s.subscribedToNews) news++;
-    if (s.verified && Array.isArray(s.practices) && s.practices.length > 0) practiceScoped++;
-    if (s.verified && s.subscribedToAllDataReleases) allData++;
+    if (s.verified && getSubscriberOds(s)) withOds++;
   });
-  return { total: snap.size, verified, unverified, news, practiceScoped, allData };
+  return { total: snap.size, verified, unverified, withOds };
 }
 
 export async function listAllSubscribers() {
@@ -177,10 +209,8 @@ export async function listAllSubscribers() {
       id: d.id,
       email: data.email,
       verified: data.verified,
-      practices: data.practices || [],
-      wantsAIAnalysis: !!data.wantsAIAnalysis,
-      subscribedToNews: !!data.subscribedToNews,
-      subscribedToAllDataReleases: !!data.subscribedToAllDataReleases,
+      odsCode: getSubscriberOds(data),
+      practiceName: data.practiceName || null,
       createdAt: data.createdAt?.toMillis?.() ?? null,
       verifiedAt: data.verifiedAt?.toMillis?.() ?? null,
       signupSource: data.metadata?.signupSource || null,

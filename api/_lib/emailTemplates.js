@@ -329,6 +329,166 @@ export function newsBlastEmail({ appUrl, headline, newsBody, unsubscribeToken, e
   };
 }
 
+/* ------------------------ Monthly update email ------------------------ */
+/**
+ * Single combined update email sent when a new month of NHS data lands.
+ * Personalised by the subscriber's stored ODS code: the primary CTA opens
+ * the National Demand & Capacity tool pre-loaded with their practice, and a
+ * secondary CTA auto-generates a fresh AI analysis. Active news items from
+ * caip.app are appended as a digest.
+ *
+ * @param {object} args
+ * @param {string} args.appUrl
+ * @param {string} args.month                 - e.g. "March 2026"
+ * @param {string} args.practiceName          - subscriber's practice display name
+ * @param {string} args.odsCode               - subscriber's ODS code
+ * @param {Array<{headline:string,body:string}>} args.newsItems - active news, may be empty
+ * @param {string} [args.unsubscribeToken]
+ * @param {string} args.email                 - recipient
+ */
+export function monthlyUpdateEmail({
+  appUrl,
+  month,
+  practiceName,
+  odsCode,
+  newsItems = [],
+  unsubscribeToken,
+  email,
+}) {
+  const hasPractice = !!odsCode;
+  const safePracticeName = practiceName || odsCode || 'your practice';
+  const practiceLink = hasPractice
+    ? `${appUrl}/?practice=${encodeURIComponent(odsCode)}`
+    : `${appUrl}/?dataSource=national`;
+  const analysisLink = hasPractice ? `${practiceLink}&autoAnalyze=true` : null;
+
+  const newsHtml = newsItems.length === 0 ? '' : `
+    ${divider()}
+    <div style="font-size:11px;color:${BRAND.amber};font-weight:700;letter-spacing:0.6px;text-transform:uppercase;margin-bottom:10px;">&#128226; Latest from caip.app</div>
+    ${newsItems.map(item => `
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:${BRAND.slate50};border:1px solid ${BRAND.slate200};border-left:3px solid ${BRAND.amber};border-radius:8px;margin:0 0 10px 0;">
+        <tr>
+          <td style="padding:12px 14px;">
+            <div style="font-size:14px;font-weight:700;color:${BRAND.slate900};line-height:1.4;">${escapeHtml(item.headline || '')}</div>
+            <div style="margin-top:4px;font-size:13px;color:${BRAND.slate700};line-height:1.55;">${(item.body || '').split(/\n\n+/).map(p => escapeHtml(p).replace(/\n/g, '<br>')).join('<br><br>')}</div>
+          </td>
+        </tr>
+      </table>
+    `).join('')}
+  `;
+
+  const newsText = newsItems.length === 0 ? '' :
+    '\n\nLatest from caip.app:\n' +
+    newsItems.map(item => `- ${item.headline}\n  ${item.body.replace(/\n/g, '\n  ')}`).join('\n\n');
+
+  const lead = hasPractice
+    ? `The latest National Demand &amp; Capacity figures for <strong style="color:${BRAND.slate900};">${escapeHtml(safePracticeName)}</strong> are ready to explore &mdash; appointments, telephony, online consultations and workforce, all in one place.`
+    : `The latest National Demand &amp; Capacity figures are ready to explore &mdash; appointments, telephony, online consultations and workforce, all in one place. We don&rsquo;t have a practice on file for your subscription, so this email links to the national tool. Add your practice next time you open the app to get a one-tap deep link straight to your dashboard.`;
+
+  const tilesHtml = hasPractice ? `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 22px 0;">
+      <tr>
+        <td width="50%" style="padding:0 6px 8px 0;" valign="top">
+          ${infoTile({ label: 'Practice', value: `${escapeHtml(safePracticeName)}<br><span style="color:${BRAND.slate500};font-weight:500;font-size:13px;">${escapeHtml(odsCode || '')}</span>`, accent: BRAND.blue })}
+        </td>
+        <td width="50%" style="padding:0 0 8px 6px;" valign="top">
+          ${infoTile({ label: 'Data refreshed', value: `${month}<br><span style="color:${BRAND.slate500};font-weight:500;font-size:13px;">All datasets</span>`, accent: BRAND.green })}
+        </td>
+      </tr>
+    </table>
+  ` : `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 22px 0;">
+      <tr>
+        <td width="100%" style="padding:0 0 8px 0;" valign="top">
+          ${infoTile({ label: 'Data refreshed', value: `${month}<br><span style="color:${BRAND.slate500};font-weight:500;font-size:13px;">All datasets</span>`, accent: BRAND.green })}
+        </td>
+      </tr>
+    </table>
+  `;
+
+  const ctaLabel = hasPractice
+    ? `Open ${escapeHtml(safePracticeName)} dashboard`
+    : 'Open National Demand &amp; Capacity';
+
+  const body = `
+    <div style="font-size:13px;color:${BRAND.green};font-weight:700;letter-spacing:0.5px;text-transform:uppercase;margin-bottom:8px;">Data updated</div>
+    <h1 style="margin:0 0 10px 0;font-size:26px;line-height:1.25;font-weight:700;color:${BRAND.slate900};">
+      ${month} data is now live in CAIP&nbsp;Analytics
+    </h1>
+    <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:${BRAND.slate700};">
+      ${lead}
+    </p>
+
+    ${tilesHtml}
+
+    <div style="margin:0 0 14px 0;">
+      ${button(ctaLabel, practiceLink, BRAND.blue)}
+    </div>
+
+    ${analysisLink ? `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:linear-gradient(135deg,#f5f3ff 0%,#eef2ff 100%);border:1px solid #ddd6fe;border-radius:12px;margin:18px 0 4px 0;">
+      <tr>
+        <td style="padding:18px 20px;">
+          <div style="font-size:11px;color:${BRAND.purple};font-weight:700;letter-spacing:0.6px;text-transform:uppercase;margin-bottom:6px;">&#10024; Instant AI analysis</div>
+          <div style="font-size:14px;line-height:1.55;color:${BRAND.slate900};margin-bottom:12px;">
+            One tap to generate a fresh AI-written summary of this month's figures, trends and benchmark position for your practice.
+          </div>
+          ${button('Generate my AI analysis', analysisLink, BRAND.purple)}
+          <div style="margin-top:12px;font-size:11px;line-height:1.5;color:${BRAND.slate500};">
+            Note: all CAIP AI analyses are reset when monthly data refreshes, so this will be a brand-new run on the latest figures.
+          </div>
+        </td>
+      </tr>
+    </table>
+    ` : ''}
+
+    ${newsHtml}
+  `;
+
+  const textParts = [
+    `${month} data is now live in CAIP Analytics`,
+    hasPractice
+      ? `The latest National Demand & Capacity figures for ${safePracticeName} (${odsCode}) are ready.`
+      : `The latest National Demand & Capacity figures are ready. (We don't have a practice on file for your subscription — this email links to the national tool.)`,
+    `${hasPractice ? 'Open dashboard' : 'Open National Demand & Capacity'}: ${practiceLink}`,
+  ];
+  if (analysisLink) {
+    textParts.push(`Generate AI analysis: ${analysisLink}`);
+    textParts.push(`(All CAIP AI analyses reset when monthly data refreshes.)`);
+  }
+  const textBody = textParts.join('\n\n') + newsText +
+    (unsubscribeToken && email
+      ? `\n\nUnsubscribe: ${appUrl}/?unsubscribe=${unsubscribeToken}&email=${encodeURIComponent(email)}`
+      : '');
+
+  const subject = hasPractice
+    ? `${month} data is live for ${safePracticeName}`
+    : `${month} data is live in CAIP Analytics`;
+  const previewText = hasPractice
+    ? `${month} data for ${safePracticeName} is ready to explore in CAIP Analytics.`
+    : `${month} data is ready to explore in CAIP Analytics.`;
+
+  return {
+    subject,
+    html: layout({
+      previewText,
+      bodyHtml: body,
+      footerHtml: unsubscribeToken && email ? unsubscribeFooter({ appUrl, unsubscribeToken, email }) : '',
+      accentColor: BRAND.green,
+    }),
+    text: textBody,
+  };
+}
+
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /* -------------------- All-data release digest -------------------------- */
 
 export function allDataReleaseEmail({ appUrl, dataset, month, unsubscribeToken, email }) {

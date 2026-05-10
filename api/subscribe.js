@@ -22,18 +22,6 @@ function checkRateLimit(key) {
   return true;
 }
 
-function buildSummary({ practices, practiceName, subscribedToNews, subscribedToAllDataReleases, wantsAIAnalysis }) {
-  const lines = [];
-  if (practices?.length && practiceName) {
-    lines.push(`<strong>Practice:</strong> ${practiceName} (${practices[0]})${wantsAIAnalysis ? ' &mdash; with AI analysis' : ''}`);
-  } else if (practices?.length) {
-    lines.push(`<strong>Practices:</strong> ${practices.join(', ')}`);
-  }
-  if (subscribedToNews) lines.push(`<strong>News &amp; platform updates</strong>`);
-  if (subscribedToAllDataReleases) lines.push(`<strong>All national data releases</strong>`);
-  return lines.length ? lines.join('<br>') : '';
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -46,11 +34,8 @@ export default async function handler(req, res) {
 
   const {
     email,
-    practices,
+    odsCode,
     practiceName,
-    wantsAIAnalysis = false,
-    subscribedToNews = false,
-    subscribedToAllDataReleases = false,
     signupSource = 'unknown',
     consent = false,
   } = req.body || {};
@@ -63,35 +48,20 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Consent is required to subscribe.' });
   }
 
-  const cleanPractices = Array.isArray(practices)
-    ? practices.filter(p => typeof p === 'string' && p.length > 0 && p.length < 20)
-    : [];
-  const hasAnyPreference =
-    cleanPractices.length > 0 || subscribedToNews || subscribedToAllDataReleases;
-  if (!hasAnyPreference) {
-    return res.status(400).json({ error: 'Select at least one thing to subscribe to.' });
+  const cleanOds = String(odsCode || '').trim().toUpperCase();
+  if (!cleanOds || cleanOds.length > 20) {
+    return res.status(400).json({ error: 'A valid practice ODS code is required.' });
   }
 
   try {
     const result = await upsertSubscription({
       email: normalised,
-      practices: cleanPractices,
-      wantsAIAnalysis: !!wantsAIAnalysis,
-      subscribedToNews: !!subscribedToNews,
-      subscribedToAllDataReleases: !!subscribedToAllDataReleases,
+      odsCode: cleanOds,
+      practiceName: practiceName || null,
       signupSource,
     });
 
-    // Even if they already existed and were verified, we re-send verification
-    // so that a stale confirm link won't be used and so the new preferences
-    // are confirmed intentionally.
-    const summaryHtml = buildSummary({
-      practices: cleanPractices,
-      practiceName,
-      subscribedToNews,
-      subscribedToAllDataReleases,
-      wantsAIAnalysis,
-    });
+    const summaryHtml = `<strong>Practice:</strong> ${practiceName ? `${practiceName} (${cleanOds})` : cleanOds}<br><strong>Monthly data updates &amp; news</strong> from caip.app`;
     const template = verificationEmail({
       appUrl: getAppUrl(),
       verificationToken: result.verificationToken,
