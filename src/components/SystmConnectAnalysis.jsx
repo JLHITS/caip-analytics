@@ -19,14 +19,18 @@ import { trackEvent, trackTabView, trackExport } from '../firebase/config';
 // Days order for consistent display
 const DAYS_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-// Tab configuration
+// Tab configuration with data requirements
 const TABS = [
   { id: 'overview', label: 'Overview', icon: <BarChart3 size={16} /> },
   { id: 'demand-clinical', label: 'Demand (Clinical)', icon: <Stethoscope size={16} /> },
   { id: 'demand-admin', label: 'Demand (Admin)', icon: <Briefcase size={16} />, requiresAdmin: true },
   { id: 'outcomes', label: 'Outcomes & Conversion', icon: <Target size={16} /> },
   { id: 'timeliness', label: 'Timeliness & SLA', icon: <Clock size={16} /> },
+  { id: 'trends', label: 'Trends & Anomalies', icon: <TrendingUp size={16} />, minDays: 14 },
+  { id: 'efficiency', label: 'Channel Efficiency', icon: <Activity size={16} /> },
   { id: 'demographics', label: 'Demographics & Equity', icon: <Users size={16} /> },
+  { id: 'quality', label: 'Quality & Outcomes', icon: <CheckCircle size={16} /> },
+  { id: 'capacity', label: 'Capacity Planning', icon: <Target size={16} />, minDays: 28 },
   { id: 'operations', label: 'Operational Insights', icon: <Activity size={16} /> },
   { id: 'data-quality', label: 'Data Quality', icon: <AlertTriangle size={16} /> },
   { id: 'exports', label: 'Exports', icon: <Download size={16} /> },
@@ -84,6 +88,19 @@ const KPICard = ({ label, value, subValue, icon: Icon, color = 'purple', trend, 
       </div>
     )}
   </div>
+);
+
+// Disabled Tab Placeholder
+const DisabledTabContent = ({ reason }) => (
+  <Card className="bg-slate-50 border-2 border-dashed border-slate-300">
+    <div className="flex flex-col items-center justify-center py-16 gap-4">
+      <AlertCircle size={48} className="text-slate-300" />
+      <div className="text-center">
+        <h3 className="font-semibold text-slate-600 mb-2">Insufficient Data</h3>
+        <p className="text-sm text-slate-500">{reason}</p>
+      </div>
+    </div>
+  </Card>
 );
 
 // Expandable instructions component
@@ -1217,6 +1234,295 @@ const DataQualityTab = ({ dataQuality, filteredData }) => {
   );
 };
 
+// Trends & Anomalies Tab
+const TrendsTab = ({ data, filteredData }) => {
+  const trendsData = useMemo(() => {
+    const sortedDates = Object.keys(filteredData.byDate).sort();
+    if (sortedDates.length < 2) return null;
+
+    const weekly = {};
+    const monthly = {};
+
+    sortedDates.forEach((date, idx) => {
+      const d = new Date(date);
+      const weekKey = `W${Math.ceil((d.getDate()) / 7)}-${d.toISOString().slice(0, 7)}`;
+      const monthKey = d.toISOString().slice(0, 7);
+
+      if (!weekly[weekKey]) weekly[weekKey] = { total: 0, count: 0, dates: [] };
+      if (!monthly[monthKey]) monthly[monthKey] = { total: 0, count: 0 };
+
+      weekly[weekKey].total += filteredData.byDate[date].total;
+      weekly[weekKey].count++;
+      weekly[weekKey].dates.push(date);
+
+      monthly[monthKey].total += filteredData.byDate[date].total;
+      monthly[monthKey].count++;
+    });
+
+    const weeklyAvgs = Object.entries(weekly).map(([week, data]) => ({ week, avg: Math.round(data.total / data.count) }));
+    const monthlyAvgs = Object.entries(monthly).map(([month, data]) => ({ month, avg: Math.round(data.total / data.count) }));
+
+    // Week-over-week change
+    const weeklyWoW = [];
+    for (let i = 1; i < weeklyAvgs.length; i++) {
+      const change = weeklyAvgs[i].avg - weeklyAvgs[i-1].avg;
+      const pctChange = weeklyAvgs[i-1].avg > 0 ? (change / weeklyAvgs[i-1].avg) * 100 : 0;
+      weeklyWoW.push({ week: weeklyAvgs[i].week, value: weeklyAvgs[i].avg, change: pctChange });
+    }
+
+    // Anomalies (>2 std devs from mean)
+    const avgDaily = filteredData.totalRequests / sortedDates.length;
+    const dailyValues = sortedDates.map(d => filteredData.byDate[d].total);
+    const variance = dailyValues.reduce((sum, v) => sum + Math.pow(v - avgDaily, 2), 0) / dailyValues.length;
+    const stdDev = Math.sqrt(variance);
+    const anomalies = sortedDates
+      .map((date, idx) => ({ date, value: dailyValues[idx], isAnomaly: Math.abs(dailyValues[idx] - avgDaily) > 2 * stdDev }))
+      .filter(a => a.isAnomaly);
+
+    return { weeklyWoW, monthlyAvgs, anomalies, stdDev, mean: avgDaily };
+  }, [filteredData]);
+
+  if (!trendsData) return <DisabledTabContent reason="Need at least 2 days of data for trend analysis" />;
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
+          <TrendingUp size={18} className="text-purple-600" />
+          Week-over-Week Trend
+        </h3>
+        <div className="space-y-3">
+          {trendsData.weeklyWoW.slice(-8).map((w, idx) => (
+            <div key={idx} className="flex items-center justify-between">
+              <span className="text-sm text-slate-600 font-medium">{w.week}</span>
+              <div className="flex items-center gap-3 flex-1 ml-4">
+                <div className="h-8 bg-slate-100 rounded flex-1 flex items-center justify-center">
+                  <div className="h-6 bg-purple-600 rounded" style={{ width: `${Math.min((w.value / (trendsData.mean * 1.5)) * 100, 100)}%` }}></div>
+                </div>
+                <span className="text-sm font-semibold min-w-12">{formatNumber(w.value)}</span>
+              </div>
+              <span className={`text-xs font-semibold min-w-16 text-right ${w.change >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                {w.change >= 0 ? '+' : ''}{w.change.toFixed(1)}%
+              </span>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {trendsData.anomalies.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50">
+          <h3 className="font-bold text-amber-900 mb-3 flex items-center gap-2">
+            <AlertTriangle size={18} />
+            Detected Anomalies ({trendsData.anomalies.length})
+          </h3>
+          <p className="text-xs text-amber-700 mb-4">Days with unusual request volumes (±2 standard deviations from mean)</p>
+          <div className="space-y-2">
+            {trendsData.anomalies.map((a, idx) => (
+              <div key={idx} className="flex justify-between items-center p-2 bg-white rounded border border-amber-100">
+                <span className="text-sm font-medium">{a.date}</span>
+                <span className="text-sm font-bold text-amber-900">{formatNumber(a.value)} requests</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+};
+
+// Channel Efficiency Tab
+const ChannelEfficiencyTab = ({ filteredData }) => {
+  return (
+    <div className="space-y-6">
+      <Card>
+        <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
+          <Activity size={18} className="text-blue-600" />
+          Access Method Performance
+        </h3>
+        <div className="space-y-3">
+          {Object.entries(filteredData.byAccessMethod).map(([method, data]) => {
+            const conversionRate = data.total > 0 ? (data.appointments / data.total) * 100 : 0;
+            return (
+              <div key={method} className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <div className="flex justify-between items-start mb-2">
+                  <span className="font-medium text-slate-700">{method}</span>
+                  <span className="text-sm font-bold text-blue-600">{conversionRate.toFixed(1)}% conversion</span>
+                </div>
+                <div className="flex justify-between text-xs text-slate-500">
+                  <span>{formatNumber(data.total)} requests</span>
+                  <span>{formatNumber(data.appointments)} appointments</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      <Card>
+        <h3 className="font-bold text-slate-700 mb-4">Submission Source Performance</h3>
+        <div className="space-y-3">
+          {Object.entries(filteredData.bySubmissionSource).map(([source, data]) => {
+            const conversionRate = data.total > 0 ? (data.appointments / data.total) * 100 : 0;
+            return (
+              <div key={source} className="flex items-center justify-between p-2 bg-slate-50 rounded border border-slate-200">
+                <span className="text-sm font-medium text-slate-700">{source}</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-slate-600">{formatNumber(data.total)}</span>
+                  <span className="text-sm font-bold text-slate-800">{conversionRate.toFixed(1)}%</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+    </div>
+  );
+};
+
+// Quality & Outcomes Tab
+const QualityOutcomesTab = ({ filteredData, data }) => {
+  const outcomeRecordingByGroup = useMemo(() => {
+    if (!data?.rows) return {};
+
+    const byOutcomeGroup = {};
+    data.rows.forEach(row => {
+      const group = row.outcomeGroup || 'Unknown';
+      if (!byOutcomeGroup[group]) {
+        byOutcomeGroup[group] = { total: 0, recorded: 0, missingOutcome: 0 };
+      }
+      byOutcomeGroup[group].total++;
+      if (row.hasOutcomeRecorded) byOutcomeGroup[group].recorded++;
+      else byOutcomeGroup[group].missingOutcome++;
+    });
+
+    return byOutcomeGroup;
+  }, [data?.rows]);
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
+          <CheckCircle size={18} className="text-green-600" />
+          Outcome Recording by Group
+        </h3>
+        <div className="space-y-3">
+          {Object.entries(outcomeRecordingByGroup).sort((a, b) => b[1].total - a[1].total).map(([group, data]) => {
+            const recordingRate = data.total > 0 ? (data.recorded / data.total) * 100 : 0;
+            return (
+              <div key={group} className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <div className="flex justify-between items-start mb-2">
+                  <span className="font-medium text-slate-700">{group}</span>
+                  <span className={`text-sm font-bold ${recordingRate >= 90 ? 'text-green-600' : recordingRate >= 70 ? 'text-amber-600' : 'text-red-600'}`}>
+                    {recordingRate.toFixed(1)}%
+                  </span>
+                </div>
+                <div className="flex justify-between text-xs text-slate-500">
+                  <span>{data.recorded} recorded</span>
+                  <span>{data.missingOutcome} missing</span>
+                  <span className="text-slate-400">{formatNumber(data.total)} total</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      <Card>
+        <h3 className="font-bold text-slate-700 mb-4">Incomplete Request Analysis</h3>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          <div className="p-3 bg-red-50 rounded border border-red-100">
+            <p className="text-xs text-red-600 font-medium uppercase">Timed Out</p>
+            <p className="text-2xl font-bold text-red-900 mt-1">{formatPercent(filteredData.timedOutRate)}</p>
+          </div>
+          <div className="p-3 bg-amber-50 rounded border border-amber-100">
+            <p className="text-xs text-amber-600 font-medium uppercase">Inappropriate</p>
+            <p className="text-2xl font-bold text-amber-900 mt-1">{formatPercent(filteredData.inappropriateRate)}</p>
+          </div>
+          <div className="p-3 bg-blue-50 rounded border border-blue-100">
+            <p className="text-xs text-blue-600 font-medium uppercase">Signposted</p>
+            <p className="text-2xl font-bold text-blue-900 mt-1">{formatPercent(filteredData.signpostingRate)}</p>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+};
+
+// Capacity Planning Tab
+const CapacityPlanningTab = ({ data, filteredData }) => {
+  const capacityData = useMemo(() => {
+    const sortedDates = Object.keys(filteredData.byDate).sort();
+    if (sortedDates.length < 28) return null;
+
+    const last7Days = sortedDates.slice(-7).reduce((sum, d) => sum + filteredData.byDate[d].total, 0) / 7;
+    const last14Days = sortedDates.slice(-14).reduce((sum, d) => sum + filteredData.byDate[d].total, 0) / 14;
+    const last28Days = sortedDates.slice(-28).reduce((sum, d) => sum + filteredData.byDate[d].total, 0) / 28;
+
+    const weeklyTrend = last7Days - last14Days;
+    const biweeklyTrend = last14Days - last28Days;
+    const annualizedGrowth = weeklyTrend * 52;
+
+    return {
+      last7Days: Math.round(last7Days),
+      last14Days: Math.round(last14Days),
+      last28Days: Math.round(last28Days),
+      weeklyChange: ((weeklyTrend / last14Days) * 100).toFixed(1),
+      projectedMonthly: Math.round(last7Days * 30),
+      projectedAnnual: Math.round(last7Days * 365),
+      trendDirection: weeklyTrend >= 0 ? 'increasing' : 'decreasing',
+    };
+  }, [filteredData]);
+
+  if (!capacityData) return <DisabledTabContent reason="Need at least 28 days of data for capacity forecasting" />;
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
+          <Target size={18} className="text-emerald-600" />
+          Capacity Forecast
+        </h3>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="p-3 bg-emerald-50 rounded border border-emerald-100">
+            <p className="text-xs text-emerald-600 font-medium uppercase">7-Day Avg</p>
+            <p className="text-2xl font-bold text-emerald-900 mt-1">{formatNumber(capacityData.last7Days)}</p>
+          </div>
+          <div className="p-3 bg-emerald-50 rounded border border-emerald-100">
+            <p className="text-xs text-emerald-600 font-medium uppercase">Monthly Proj</p>
+            <p className="text-2xl font-bold text-emerald-900 mt-1">{formatNumber(capacityData.projectedMonthly)}</p>
+          </div>
+          <div className="p-3 bg-emerald-50 rounded border border-emerald-100">
+            <p className="text-xs text-emerald-600 font-medium uppercase">Annual Proj</p>
+            <p className="text-2xl font-bold text-emerald-900 mt-1">{formatNumber(capacityData.projectedAnnual)}</p>
+          </div>
+          <div className={`p-3 rounded border ${capacityData.trendDirection === 'increasing' ? 'bg-red-50 border-red-100' : 'bg-green-50 border-green-100'}`}>
+            <p className={`text-xs font-medium uppercase ${capacityData.trendDirection === 'increasing' ? 'text-red-600' : 'text-green-600'}`}>Trend</p>
+            <p className={`text-2xl font-bold mt-1 ${capacityData.trendDirection === 'increasing' ? 'text-red-900' : 'text-green-900'}`}>
+              {capacityData.weeklyChange > 0 ? '+' : ''}{capacityData.weeklyChange}%
+            </p>
+          </div>
+        </div>
+      </Card>
+
+      <Card>
+        <h3 className="font-bold text-slate-700 mb-4">Staffing Implications</h3>
+        <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
+          <p className="text-sm text-blue-900 mb-2">
+            At current throughput of <strong>{capacityData.last7Days} requests/day</strong>, your practice will handle:
+          </p>
+          <ul className="text-sm text-blue-800 space-y-1 ml-4 mt-3">
+            <li>• <strong>{Math.round(capacityData.projectedMonthly)}  requests</strong> per month</li>
+            <li>• <strong>{Math.round(capacityData.projectedAnnual)}</strong> requests annually</li>
+            {capacityData.trendDirection === 'increasing' && (
+              <li className="text-red-700 font-semibold mt-2">⚠ Demand is {capacityData.weeklyChange}% higher than 2 weeks ago - consider capacity planning</li>
+            )}
+          </ul>
+        </div>
+      </Card>
+    </div>
+  );
+};
+
 // Exports Tab
 const ExportsTab = ({ data, filteredData }) => {
   const reportRef = useRef(null);
@@ -1885,12 +2191,34 @@ export default function SystmConnectAnalysis({ data, dataQuality, onReset }) {
   }, [filteredRows, data?.analyzed, listSize]);
 
   // Available tabs (hide Admin if no admin data)
+  // Calculate data span
+  const dataSpanDays = useMemo(() => {
+    const dateKeys = Object.keys(filteredData.byDate || {});
+    if (dateKeys.length < 2) return 0;
+    const min = new Date(dateKeys.sort()[0]);
+    const max = new Date(dateKeys.sort()[dateKeys.length - 1]);
+    return Math.ceil((max - min) / (1000 * 60 * 60 * 24)) + 1;
+  }, [filteredData.byDate]);
+
   const availableTabs = useMemo(() => {
-    return TABS.filter(tab => {
-      if (tab.requiresAdmin && !data?.analyzed?.hasAdminData) return false;
-      return true;
+    return TABS.map(tab => {
+      const disabled = {
+        requiresAdmin: tab.requiresAdmin && !data?.analyzed?.hasAdminData,
+        insufficientData: tab.minDays && dataSpanDays < tab.minDays,
+      };
+      const disabledReason = disabled.requiresAdmin
+        ? 'No admin data in this dataset'
+        : disabled.insufficientData
+        ? `Requires ${tab.minDays} days of data (you have ${dataSpanDays})`
+        : null;
+
+      return {
+        ...tab,
+        disabled: disabled.requiresAdmin || disabled.insufficientData,
+        disabledReason,
+      };
     });
-  }, [data?.analyzed?.hasAdminData]);
+  }, [data?.analyzed?.hasAdminData, dataSpanDays]);
 
   // Date range text
   const dateRangeText = useMemo(() => {
@@ -1923,21 +2251,32 @@ export default function SystmConnectAnalysis({ data, dataQuality, onReset }) {
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 mb-6">
         {availableTabs.map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => {
-              setActiveTab(tab.id);
-              trackTabView('systmconnect', tab.id);
-            }}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-all ${
-              activeTab === tab.id
-                ? 'bg-purple-600 text-white shadow-md'
-                : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            {tab.icon}
-            {tab.label}
-          </button>
+          <div key={tab.id} className="relative group">
+            <button
+              onClick={() => {
+                if (!tab.disabled) {
+                  setActiveTab(tab.id);
+                  trackTabView('systmconnect', tab.id);
+                }
+              }}
+              disabled={tab.disabled}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-all ${
+                tab.disabled
+                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200'
+                  : activeTab === tab.id
+                  ? 'bg-purple-600 text-white shadow-md'
+                  : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
+              }`}
+            >
+              {tab.icon}
+              {tab.label}
+            </button>
+            {tab.disabled && tab.disabledReason && (
+              <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs px-2 py-1 rounded whitespace-nowrap pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity z-50">
+                {tab.disabledReason}
+              </div>
+            )}
+          </div>
         ))}
       </div>
 
@@ -1947,6 +2286,10 @@ export default function SystmConnectAnalysis({ data, dataQuality, onReset }) {
       {activeTab === 'demand-admin' && <AdminDemandTab filteredData={filteredData} />}
       {activeTab === 'outcomes' && <OutcomesTab filteredData={filteredData} />}
       {activeTab === 'timeliness' && <TimelinessTab filteredData={filteredData} />}
+      {activeTab === 'trends' && <TrendsTab data={data} filteredData={filteredData} />}
+      {activeTab === 'efficiency' && <ChannelEfficiencyTab filteredData={filteredData} />}
+      {activeTab === 'quality' && <QualityOutcomesTab filteredData={filteredData} data={data} />}
+      {activeTab === 'capacity' && <CapacityPlanningTab data={data} filteredData={filteredData} />}
       {activeTab === 'demographics' && <DemographicsTab filteredData={filteredData} />}
       {activeTab === 'operations' && <OperationsTab filteredData={filteredData} />}
       {activeTab === 'data-quality' && <DataQualityTab dataQuality={dataQuality} filteredData={filteredData} />}
