@@ -2,14 +2,16 @@
  * SystmConnect Analysis Dashboard
  * Comprehensive analytics for TPP SystmOne SystmConnect extracts
  */
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import {
   Calendar, Clock, TrendingUp, BarChart3, PieChart, AlertTriangle, Info,
   Users, Activity, Target, FileText, Download, ChevronDown, ChevronUp,
   Filter, Settings, CheckCircle, XCircle, ArrowUp, ArrowDown, Percent,
-  UserCheck, Briefcase, Phone, Stethoscope, ClipboardList, AlertCircle
+  UserCheck, Briefcase, Phone, Stethoscope, ClipboardList, AlertCircle, Share2, Mail
 } from 'lucide-react';
 import { Line, Bar, Doughnut } from 'react-chartjs-2';
+import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas';
 import Card from './ui/Card';
 import { DEFAULT_OUTCOME_GROUPS, AGE_BANDS } from '../utils/systmConnectParser';
 import { trackEvent, trackTabView, trackExport } from '../firebase/config';
@@ -1217,6 +1219,9 @@ const DataQualityTab = ({ dataQuality, filteredData }) => {
 
 // Exports Tab
 const ExportsTab = ({ data, filteredData }) => {
+  const reportRef = useRef(null);
+  const [exportingPDF, setExportingPDF] = useState(false);
+
   const downloadCSV = useCallback((filename, headers, rows) => {
     const csv = [
       headers.join(','),
@@ -1287,8 +1292,281 @@ const ExportsTab = ({ data, filteredData }) => {
     trackExport('systmconnect_sla_summary', 'csv');
   };
 
+  const generatePDF = useCallback(async () => {
+    setExportingPDF(true);
+    try {
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      let currentY = 10;
+
+      const addTitle = (text, size = 16) => {
+        pdf.setFontSize(size);
+        pdf.text(text, 10, currentY);
+        currentY += size / 2 + 2;
+      };
+
+      const addMetric = (label, value, unit = '') => {
+        pdf.setFontSize(10);
+        pdf.text(`${label}:`, 10, currentY);
+        pdf.setFont(undefined, 'bold');
+        pdf.text(`${value}${unit}`, 100, currentY);
+        pdf.setFont(undefined, 'normal');
+        currentY += 6;
+      };
+
+      const addSectionBreak = () => {
+        currentY += 4;
+        if (currentY > pageHeight - 20) {
+          pdf.addPage();
+          currentY = 10;
+        }
+      };
+
+      // Title
+      addTitle('SystmConnect Analysis Report', 16);
+      pdf.setFontSize(9);
+      pdf.text(`Generated: ${new Date().toLocaleDateString('en-GB')}`, 10, currentY);
+      currentY += 8;
+
+      // Executive Summary
+      addTitle('Executive Summary', 12);
+      addMetric('Total Requests', formatNumber(filteredData.totalRequests));
+      addMetric('Clinical Requests', formatNumber(filteredData.clinicalRequests), ` (${formatPercent(filteredData.totalRequests > 0 ? (filteredData.clinicalRequests / filteredData.totalRequests) * 100 : 0)})`);
+      addMetric('Admin Requests', formatNumber(filteredData.adminRequests), ` (${formatPercent(filteredData.totalRequests > 0 ? (filteredData.adminRequests / filteredData.totalRequests) * 100 : 0)})`);
+      addMetric('Completion Rate', formatPercent(filteredData.completionRate));
+      addMetric('Outcome Rate', formatPercent(filteredData.outcomeRate));
+      addMetric('Appointment Conversion', formatPercent(filteredData.appointmentConversionRate));
+      addSectionBreak();
+
+      // Performance Metrics
+      addTitle('Performance Metrics', 12);
+      addMetric('Median Lead Time', formatDuration(filteredData.medianLeadTime));
+      addMetric('Median Time to Outcome', formatDuration(filteredData.medianTimeToOutcome));
+      addMetric('Peak Day', filteredData.peakDay?.day || '-', ` (${formatNumber(filteredData.peakDay?.count)} requests)`);
+      addMetric('Peak Hour', filteredData.peakHour ? `${filteredData.peakHour.hour}:00` : '-', ` (${formatNumber(filteredData.peakHour?.count)} requests)`);
+      addMetric('Weekend Share', formatPercent(filteredData.weekendShare));
+      addSectionBreak();
+
+      // SLA Compliance
+      addTitle('SLA Compliance', 12);
+      Object.entries(filteredData.slaMetrics).forEach(([key, value]) => {
+        const threshold = key.replace('within', '').replace('h', '');
+        addMetric(`≤ ${threshold} hours`, formatPercent(value));
+      });
+      addSectionBreak();
+
+      // Top Outcomes
+      if (filteredData.topOutcomes.length > 0) {
+        addTitle('Top Outcomes', 12);
+        filteredData.topOutcomes.slice(0, 8).forEach(([outcome, count]) => {
+          const pct = (count / filteredData.totalRequests) * 100;
+          pdf.setFontSize(10);
+          pdf.text(`${outcome}: ${formatNumber(count)} (${formatPercent(pct)})`, 10, currentY);
+          currentY += 5;
+          if (currentY > pageHeight - 20) {
+            pdf.addPage();
+            currentY = 10;
+          }
+        });
+      }
+
+      const filename = `SystmConnect-Report-${new Date().toISOString().split('T')[0]}.pdf`;
+      pdf.save(filename);
+      trackExport('systmconnect_pdf_report', 'pdf');
+    } catch (error) {
+      console.error('PDF export error:', error);
+    } finally {
+      setExportingPDF(false);
+    }
+  }, [filteredData]);
+
+  const generateHTMLReport = useCallback(() => {
+    const htmlContent = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SystmConnect Analysis Report</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; color: #333; }
+    .container { max-width: 1000px; margin: 0 auto; padding: 20px; background: white; }
+    .header { border-bottom: 3px solid #8b5cf6; padding-bottom: 20px; margin-bottom: 30px; }
+    h1 { color: #1e293b; margin-bottom: 10px; }
+    .timestamp { color: #666; font-size: 14px; }
+    .section { margin-bottom: 40px; }
+    h2 { color: #475569; font-size: 20px; margin-bottom: 20px; border-left: 4px solid #8b5cf6; padding-left: 15px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 20px; }
+    .kpi-card { background: #f8f9fa; border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; }
+    .kpi-label { color: #666; font-size: 12px; text-transform: uppercase; font-weight: 600; }
+    .kpi-value { font-size: 24px; font-weight: bold; color: #8b5cf6; margin-top: 8px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+    th { background: #f3f4f6; padding: 12px; text-align: left; font-weight: 600; border-bottom: 2px solid #e5e7eb; }
+    td { padding: 12px; border-bottom: 1px solid #e5e7eb; }
+    tr:hover { background: #f9fafb; }
+    .footer { text-align: center; color: #999; font-size: 12px; margin-top: 40px; padding-top: 20px; border-top: 1px solid #e5e7eb; }
+    print { page-break-inside: avoid; }
+    @media print { body { background: white; } .container { box-shadow: none; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>SystmConnect Analysis Report</h1>
+      <div class="timestamp">Generated: ${new Date().toLocaleDateString('en-GB')} at ${new Date().toLocaleTimeString('en-GB')}</div>
+    </div>
+
+    <div class="section">
+      <h2>Executive Summary</h2>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Requests</div>
+          <div class="kpi-value">${formatNumber(filteredData.totalRequests)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Completion Rate</div>
+          <div class="kpi-value">${formatPercent(filteredData.completionRate)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Outcome Rate</div>
+          <div class="kpi-value">${formatPercent(filteredData.outcomeRate)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Appointment Conversion</div>
+          <div class="kpi-value">${formatPercent(filteredData.appointmentConversionRate)}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Request Mix</h2>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Clinical Requests</div>
+          <div class="kpi-value">${formatNumber(filteredData.clinicalRequests)} <span style="font-size: 14px; color: #999;">${formatPercent(filteredData.totalRequests > 0 ? (filteredData.clinicalRequests / filteredData.totalRequests) * 100 : 0)}</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Admin Requests</div>
+          <div class="kpi-value">${formatNumber(filteredData.adminRequests)} <span style="font-size: 14px; color: #999;">${formatPercent(filteredData.totalRequests > 0 ? (filteredData.adminRequests / filteredData.totalRequests) * 100 : 0)}</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Median Lead Time</div>
+          <div class="kpi-value">${formatDuration(filteredData.medianLeadTime)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Median Time to Outcome</div>
+          <div class="kpi-value">${formatDuration(filteredData.medianTimeToOutcome)}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>SLA Compliance</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Threshold</th>
+            <th>% Within SLA</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${Object.entries(filteredData.slaMetrics).map(([key, value]) => {
+            const threshold = key.replace('within', '').replace('h', '');
+            return `<tr><td>≤ ${threshold} hours</td><td>${formatPercent(value)}</td></tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <h2>Operational Insights</h2>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Peak Day</div>
+          <div class="kpi-value">${filteredData.peakDay?.day || '-'}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Peak Hour</div>
+          <div class="kpi-value">${filteredData.peakHour ? `${filteredData.peakHour.hour}:00` : '-'}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Weekend Share</div>
+          <div class="kpi-value">${formatPercent(filteredData.weekendShare)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Avoided Appointments</div>
+          <div class="kpi-value">${formatPercent(filteredData.avoidedAppointmentRate)}</div>
+        </div>
+      </div>
+    </div>
+
+    ${filteredData.topOutcomes.length > 0 ? `
+    <div class="section">
+      <h2>Top Outcomes</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Outcome</th>
+            <th>Count</th>
+            <th>Percentage</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filteredData.topOutcomes.slice(0, 10).map(([outcome, count]) => {
+            const pct = (count / filteredData.totalRequests) * 100;
+            return `<tr><td>${outcome}</td><td>${formatNumber(count)}</td><td>${formatPercent(pct)}</td></tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    ` : ''}
+
+    <div class="footer">
+      <p>This report was generated by CAIP Analytics. For questions or clarifications, contact your system administrator.</p>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob([htmlContent], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SystmConnect-Report-${new Date().toISOString().split('T')[0]}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+    trackExport('systmconnect_html_report', 'html');
+  }, [filteredData]);
+
   return (
     <div className="space-y-6">
+      <Card>
+        <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
+          <Download size={18} className="text-purple-600" />
+          Generate Reports
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <button
+            onClick={generatePDF}
+            disabled={exportingPDF}
+            className="p-4 border-2 border-red-300 rounded-lg hover:bg-red-50 transition-colors text-left disabled:opacity-50"
+          >
+            <FileText size={24} className="text-red-600 mb-2" />
+            <p className="font-medium text-slate-700">Export as PDF</p>
+            <p className="text-xs text-slate-500">Comprehensive PDF report with all metrics</p>
+          </button>
+          <button
+            onClick={generateHTMLReport}
+            className="p-4 border-2 border-blue-300 rounded-lg hover:bg-blue-50 transition-colors text-left"
+          >
+            <FileText size={24} className="text-blue-600 mb-2" />
+            <p className="font-medium text-slate-700">Export as HTML</p>
+            <p className="text-xs text-slate-500">Shareable report with print-friendly styling</p>
+          </button>
+        </div>
+      </Card>
+
       <Card>
         <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
           <Download size={18} className="text-purple-600" />
