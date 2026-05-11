@@ -29,6 +29,7 @@ const TABS = [
   { id: 'demographics', label: 'Demographics & Equity', icon: <Users size={16} /> },
   { id: 'quality', label: 'Quality & Outcomes', icon: <CheckCircle size={16} /> },
   { id: 'capacity', label: 'Capacity Planning', icon: <Target size={16} />, minDays: 28 },
+  { id: 'forecasting', label: 'Forecasting', icon: <TrendingUp size={16} />, minDays: 14 },
   { id: 'operations', label: 'Operational Insights', icon: <Activity size={16} /> },
   { id: 'data-quality', label: 'Data Quality', icon: <AlertTriangle size={16} /> },
   { id: 'exports', label: 'Exports', icon: <Download size={16} /> },
@@ -1521,6 +1522,254 @@ const CapacityPlanningTab = ({ data, filteredData }) => {
   );
 };
 
+// Forecasting Tab
+const ForecastingTab = ({ filteredData }) => {
+  const forecast = useMemo(() => {
+    if (!filteredData.byDate || Object.keys(filteredData.byDate).length < 14) return null;
+
+    const generateTypeForcast = (type) => {
+      const byDay = { Monday: [], Tuesday: [], Wednesday: [], Thursday: [], Friday: [], Saturday: [], Sunday: [] };
+      const byWeek = {};
+      let totalByType = 0;
+
+      Object.entries(filteredData.byDate).forEach(([dateStr, data]) => {
+        const date = new Date(dateStr);
+        const weekNum = Math.ceil(date.getDate() / 7);
+        const monthYear = dateStr.slice(0, 7);
+        const weekKey = `${monthYear}-W${weekNum}`;
+
+        const typeCount = type === 'clinical' ? data.clinical : data.admin;
+        totalByType += typeCount;
+
+        const dateObj = new Date(dateStr);
+        const dayName = DAYS_ORDER[dateObj.getDay() === 0 ? 6 : dateObj.getDay() - 1];
+        byDay[dayName].push(typeCount);
+
+        if (!byWeek[weekKey]) byWeek[weekKey] = 0;
+        byWeek[weekKey] += typeCount;
+      });
+
+      // Calculate day of week averages
+      const dayAverages = {};
+      DAYS_ORDER.forEach(day => {
+        const values = byDay[day];
+        dayAverages[day] = values.length > 0 ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 0;
+      });
+
+      // Calculate weekly averages
+      const weeklyValues = Object.values(byWeek).sort((a, b) => a - b);
+      const weekAvg = weeklyValues.length > 0 ? Math.round(weeklyValues.reduce((a, b) => a + b, 0) / weeklyValues.length) : 0;
+
+      // Trend analysis
+      const sortedWeeks = Object.entries(byWeek).sort((a, b) => a[0].localeCompare(b[0]));
+      const midpoint = Math.floor(sortedWeeks.length / 2);
+      const firstHalf = sortedWeeks.slice(0, midpoint);
+      const secondHalf = sortedWeeks.slice(midpoint);
+      const firstHalfAvg = firstHalf.length > 0 ? firstHalf.reduce((sum, [, val]) => sum + val, 0) / firstHalf.length : 0;
+      const secondHalfAvg = secondHalf.length > 0 ? secondHalf.reduce((sum, [, val]) => sum + val, 0) / secondHalf.length : 0;
+      const trendPercent = firstHalfAvg > 0 ? ((secondHalfAvg - firstHalfAvg) / firstHalfAvg * 100).toFixed(1) : 0;
+      const trendDirection = secondHalfAvg >= firstHalfAvg ? 'increasing' : 'decreasing';
+
+      // Next week projection
+      const nextWeekDays = DAYS_ORDER.map(day => dayAverages[day]);
+      const nextWeekTotal = nextWeekDays.reduce((a, b) => a + b, 0);
+
+      return {
+        dayAverages,
+        weekAvg,
+        trendDirection,
+        trendPercent,
+        nextWeekDays,
+        nextWeekTotal,
+        totalRequests: totalByType,
+        dataPoints: Object.keys(filteredData.byDate).length,
+      };
+    };
+
+    return {
+      clinical: generateTypeForcast('clinical'),
+      admin: generateTypeForcast('admin'),
+    };
+  }, [filteredData.byDate]);
+
+  if (!forecast) {
+    return <DisabledTabContent reason="Need at least 14 days of data for accurate forecasting" />;
+  }
+
+  return (
+    <div className="space-y-8">
+      {/* Clinical Forecasting */}
+      <div>
+        <h2 className="text-2xl font-bold text-slate-800 mb-6 flex items-center gap-2">
+          <Stethoscope size={24} className="text-blue-600" />
+          Clinical Request Forecasting
+        </h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          <Card>
+            <p className="text-xs text-slate-500 uppercase font-semibold">Total Historical Requests</p>
+            <p className="text-3xl font-bold text-blue-600 mt-2">{formatNumber(forecast.clinical.totalRequests)}</p>
+            <p className="text-xs text-slate-400 mt-1">{forecast.clinical.dataPoints} days analyzed</p>
+          </Card>
+          <Card>
+            <p className="text-xs text-slate-500 uppercase font-semibold">Weekly Average</p>
+            <p className="text-3xl font-bold text-blue-600 mt-2">{formatNumber(forecast.clinical.weekAvg)}</p>
+            <p className="text-xs text-slate-400 mt-1">Per week</p>
+          </Card>
+          <Card>
+            <p className="text-xs text-slate-500 uppercase font-semibold">Trend</p>
+            <p className={`text-3xl font-bold mt-2 ${forecast.clinical.trendDirection === 'increasing' ? 'text-red-600' : 'text-green-600'}`}>
+              {forecast.clinical.trendDirection === 'increasing' ? '+' : ''}{forecast.clinical.trendPercent}%
+            </p>
+            <p className="text-xs text-slate-400 mt-1">{forecast.clinical.trendDirection} demand</p>
+          </Card>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card>
+            <h3 className="font-bold text-slate-700 mb-4">Forecasted Daily Volume (Next Week)</h3>
+            <div className="space-y-3">
+              {DAYS_ORDER.map((day, idx) => (
+                <div key={day} className="flex items-center justify-between">
+                  <span className="font-medium text-slate-600 w-20">{day}</span>
+                  <div className="flex-1 mx-4 h-8 bg-slate-100 rounded-lg overflow-hidden flex items-center">
+                    <div
+                      className="h-full bg-gradient-to-r from-blue-400 to-blue-600 rounded-lg transition-all"
+                      style={{ width: `${Math.min((forecast.clinical.nextWeekDays[idx] / (forecast.clinical.weekAvg * 1.5)) * 100, 100)}%` }}
+                    />
+                  </div>
+                  <span className="font-bold text-blue-600 w-16 text-right">{forecast.clinical.nextWeekDays[idx]}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-6 p-3 bg-blue-50 rounded-lg border border-blue-200">
+              <p className="text-sm font-semibold text-blue-900">Projected Weekly Total</p>
+              <p className="text-2xl font-bold text-blue-600 mt-1">{forecast.clinical.nextWeekTotal}</p>
+            </div>
+          </Card>
+
+          <Card>
+            <h3 className="font-bold text-slate-700 mb-4">Average by Day of Week (Historical)</h3>
+            <div className="space-y-3">
+              {DAYS_ORDER.map(day => (
+                <div key={day} className="flex items-center justify-between p-2 bg-slate-50 rounded">
+                  <span className="text-sm text-slate-600 font-medium">{day}</span>
+                  <span className="text-lg font-bold text-blue-600">{forecast.clinical.dayAverages[day]}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      <hr className="my-8" />
+
+      {/* Admin Forecasting */}
+      <div>
+        <h2 className="text-2xl font-bold text-slate-800 mb-6 flex items-center gap-2">
+          <Briefcase size={24} className="text-amber-600" />
+          Admin Request Forecasting
+        </h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          <Card>
+            <p className="text-xs text-slate-500 uppercase font-semibold">Total Historical Requests</p>
+            <p className="text-3xl font-bold text-amber-600 mt-2">{formatNumber(forecast.admin.totalRequests)}</p>
+            <p className="text-xs text-slate-400 mt-1">{forecast.admin.dataPoints} days analyzed</p>
+          </Card>
+          <Card>
+            <p className="text-xs text-slate-500 uppercase font-semibold">Weekly Average</p>
+            <p className="text-3xl font-bold text-amber-600 mt-2">{formatNumber(forecast.admin.weekAvg)}</p>
+            <p className="text-xs text-slate-400 mt-1">Per week</p>
+          </Card>
+          <Card>
+            <p className="text-xs text-slate-500 uppercase font-semibold">Trend</p>
+            <p className={`text-3xl font-bold mt-2 ${forecast.admin.trendDirection === 'increasing' ? 'text-red-600' : 'text-green-600'}`}>
+              {forecast.admin.trendDirection === 'increasing' ? '+' : ''}{forecast.admin.trendPercent}%
+            </p>
+            <p className="text-xs text-slate-400 mt-1">{forecast.admin.trendDirection} demand</p>
+          </Card>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card>
+            <h3 className="font-bold text-slate-700 mb-4">Forecasted Daily Volume (Next Week)</h3>
+            <div className="space-y-3">
+              {DAYS_ORDER.map((day, idx) => (
+                <div key={day} className="flex items-center justify-between">
+                  <span className="font-medium text-slate-600 w-20">{day}</span>
+                  <div className="flex-1 mx-4 h-8 bg-slate-100 rounded-lg overflow-hidden flex items-center">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-400 to-amber-600 rounded-lg transition-all"
+                      style={{ width: `${Math.min((forecast.admin.nextWeekDays[idx] / (forecast.admin.weekAvg * 1.5)) * 100, 100)}%` }}
+                    />
+                  </div>
+                  <span className="font-bold text-amber-600 w-16 text-right">{forecast.admin.nextWeekDays[idx]}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-6 p-3 bg-amber-50 rounded-lg border border-amber-200">
+              <p className="text-sm font-semibold text-amber-900">Projected Weekly Total</p>
+              <p className="text-2xl font-bold text-amber-600 mt-1">{forecast.admin.nextWeekTotal}</p>
+            </div>
+          </Card>
+
+          <Card>
+            <h3 className="font-bold text-slate-700 mb-4">Average by Day of Week (Historical)</h3>
+            <div className="space-y-3">
+              {DAYS_ORDER.map(day => (
+                <div key={day} className="flex items-center justify-between p-2 bg-slate-50 rounded">
+                  <span className="text-sm text-slate-600 font-medium">{day}</span>
+                  <span className="text-lg font-bold text-amber-600">{forecast.admin.dayAverages[day]}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      {/* Combined Summary */}
+      <div>
+        <h2 className="text-2xl font-bold text-slate-800 mb-6 flex items-center gap-2">
+          <BarChart3 size={24} className="text-purple-600" />
+          Combined Forecast Summary
+        </h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <Card>
+            <p className="text-xs text-slate-500 uppercase font-semibold">Total Weekly Proj.</p>
+            <p className="text-3xl font-bold text-purple-600 mt-2">
+              {forecast.clinical.nextWeekTotal + forecast.admin.nextWeekTotal}
+            </p>
+            <p className="text-xs text-slate-400 mt-1">Clinical + Admin</p>
+          </Card>
+          <Card>
+            <p className="text-xs text-slate-500 uppercase font-semibold">Avg Daily (Total)</p>
+            <p className="text-3xl font-bold text-purple-600 mt-2">
+              {Math.round((forecast.clinical.nextWeekTotal + forecast.admin.nextWeekTotal) / 7)}
+            </p>
+            <p className="text-xs text-slate-400 mt-1">All requests</p>
+          </Card>
+          <Card>
+            <p className="text-xs text-slate-500 uppercase font-semibold">Clinical %</p>
+            <p className="text-3xl font-bold text-purple-600 mt-2">
+              {formatPercent((forecast.clinical.nextWeekTotal / (forecast.clinical.nextWeekTotal + forecast.admin.nextWeekTotal)) * 100)}
+            </p>
+            <p className="text-xs text-slate-400 mt-1">Of total</p>
+          </Card>
+          <Card>
+            <p className="text-xs text-slate-500 uppercase font-semibold">Admin %</p>
+            <p className="text-3xl font-bold text-purple-600 mt-2">
+              {formatPercent((forecast.admin.nextWeekTotal / (forecast.clinical.nextWeekTotal + forecast.admin.nextWeekTotal)) * 100)}
+            </p>
+            <p className="text-xs text-slate-400 mt-1">Of total</p>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // Exports Tab
 const ExportsTab = ({ data, filteredData }) => {
   const downloadCSV = useCallback((filename, headers, rows) => {
@@ -2497,6 +2746,7 @@ export default function SystmConnectAnalysis({ data, dataQuality, onReset }) {
       {activeTab === 'efficiency' && <ChannelEfficiencyTab filteredData={filteredData} />}
       {activeTab === 'quality' && <QualityOutcomesTab filteredData={filteredData} data={data} />}
       {activeTab === 'capacity' && <CapacityPlanningTab data={data} filteredData={filteredData} />}
+      {activeTab === 'forecasting' && <ForecastingTab filteredData={filteredData} />}
       {activeTab === 'demographics' && <DemographicsTab filteredData={filteredData} />}
       {activeTab === 'operations' && <OperationsTab filteredData={filteredData} />}
       {activeTab === 'data-quality' && <DataQualityTab dataQuality={dataQuality} filteredData={filteredData} />}
