@@ -1918,6 +1918,97 @@ const ExportsTab = ({ data, filteredData }) => {
     trackExport('systmconnect_comprehensive_html_report', 'html');
   }, [filteredData]);
 
+  // Generate forecast for clinical requests by day of week
+  const generateForecast = useCallback(() => {
+    if (!data?.rows) return null;
+
+    const clinicalRows = data.rows.filter(r => r.type === 'Clinical');
+    if (clinicalRows.length < 7) return null;
+
+    // Group by day of week
+    const byDay = { Monday: [], Tuesday: [], Wednesday: [], Thursday: [], Friday: [], Saturday: [], Sunday: [] };
+    clinicalRows.forEach(row => {
+      if (row.dow) byDay[row.dow].push(1);
+    });
+
+    // Calculate averages by day
+    const dayAverages = {};
+    const dayTrends = {};
+    DAYS_ORDER.forEach(day => {
+      const count = byDay[day].length;
+      dayAverages[day] = Math.round(count / (clinicalRows.length > 0 ? Math.ceil(clinicalRows.length / 7) : 1));
+      dayTrends[day] = count;
+    });
+
+    // Calculate trend (comparing first half vs second half)
+    const midpoint = Math.floor(clinicalRows.length / 2);
+    const firstHalf = clinicalRows.slice(0, midpoint);
+    const secondHalf = clinicalRows.slice(midpoint);
+    const firstHalfAvg = firstHalf.length / (Math.ceil(firstHalf.length / 7) || 1);
+    const secondHalfAvg = secondHalf.length / (Math.ceil(secondHalf.length / 7) || 1);
+    const trendDirection = secondHalfAvg > firstHalfAvg ? 'increasing' : 'decreasing';
+    const trendPercent = ((secondHalfAvg - firstHalfAvg) / firstHalfAvg * 100).toFixed(1);
+
+    return { dayAverages, trendDirection, trendPercent, totalDays: clinicalRows.length };
+  }, [data?.rows]);
+
+  const forecast = useMemo(() => generateForecast(), [generateForecast]);
+
+  // Export Audit & QIP detailed data
+  const exportAuditQIP = useCallback(() => {
+    if (!data?.rows) return;
+
+    const headers = ['Date', 'Day of Week', 'Type', 'Outcome', 'Same-Day Completion', 'Non-F2F', 'Time to Process (mins)', 'Outcome Category'];
+    const rows = data.rows.map(row => {
+      const sameDayCompletion = (row.timeToOutcomeMinutes !== null && row.timeToOutcomeMinutes <= 1440) ? 'Yes' : 'No'; // 1440 mins = 1 day
+      const nonF2F = (row.accessMethod && ['Online', 'Phone', 'Email'].includes(row.accessMethod)) ? 'Yes' : 'No';
+      const timeToProcess = row.timeToOutcomeMinutes !== null ? row.timeToOutcomeMinutes : '';
+      const category = row.type === 'Clinical' ? (row.clinicalProblemType || 'Other') : (row.adminActivityType || 'Other');
+
+      return [
+        row.submittedDt ? row.submittedDt.toISOString().split('T')[0] : '',
+        row.dow || '',
+        row.type || '',
+        row.outcomeGroup || '',
+        sameDayCompletion,
+        nonF2F,
+        timeToProcess,
+        category,
+      ];
+    });
+
+    downloadCSV(
+      `QIP-Audit-Export-${new Date().toISOString().split('T')[0]}.csv`,
+      headers,
+      rows
+    );
+    trackExport('systmconnect_audit_qip_export', 'csv');
+  }, [data?.rows]);
+
+  // Export forecast data
+  const exportForecast = useCallback(() => {
+    if (!forecast) return;
+
+    const headers = ['Day of Week', 'Forecasted Clinical Requests', 'Historical Data Points'];
+    const rows = DAYS_ORDER.map(day => [
+      day,
+      forecast.dayAverages[day],
+      forecast.dayTrends[day],
+    ]);
+
+    rows.push(['', '', '']);
+    rows.push(['Trend Analysis', '', '']);
+    rows.push(['Direction', `${forecast.trendDirection} by ${forecast.trendPercent}%`, '']);
+    rows.push(['Based on', `${forecast.totalDays} requests analyzed`, '']);
+
+    downloadCSV(
+      `Clinical-Forecast-${new Date().toISOString().split('T')[0]}.csv`,
+      headers,
+      rows
+    );
+    trackExport('systmconnect_forecast_export', 'csv');
+  }, [forecast]);
+
   return (
     <div className="space-y-6">
       <Card className="bg-gradient-to-br from-blue-50 to-indigo-50 border-2 border-blue-300">
@@ -1940,10 +2031,59 @@ const ExportsTab = ({ data, filteredData }) => {
         </p>
       </Card>
 
+      <Card className="bg-amber-50 border-2 border-amber-300">
+        <h3 className="font-bold text-amber-900 mb-3 flex items-center gap-2">
+          <FileText size={18} className="text-amber-600" />
+          Audit & QIP Export
+        </h3>
+        <p className="text-sm text-amber-800 mb-4">
+          Detailed transaction-level export with calculated metrics. Includes date, type, outcome, same-day completion, non-F2F indicator, and time to process for QIP and audit purposes.
+        </p>
+        <button
+          onClick={exportAuditQIP}
+          className="w-full p-3 bg-amber-600 text-white font-semibold rounded-lg hover:bg-amber-700 transition-colors flex items-center justify-center gap-2"
+        >
+          <Download size={18} />
+          Export Audit Data (CSV)
+        </button>
+      </Card>
+
+      {forecast && (
+        <Card className="bg-green-50 border-2 border-green-300">
+          <h3 className="font-bold text-green-900 mb-3 flex items-center gap-2">
+            <TrendingUp size={18} className="text-green-600" />
+            Clinical Request Forecast
+          </h3>
+          <div className="mb-4 space-y-2">
+            <p className="text-sm text-green-800">
+              Forecasted weekly clinical requests by day of week based on {forecast.totalDays} requests analyzed.
+            </p>
+            <div className="p-3 bg-white rounded border border-green-200">
+              <p className="text-xs text-green-700 mb-2"><strong>Trend:</strong> {forecast.trendDirection} ({forecast.trendPercent}% change)</p>
+              <div className="grid grid-cols-4 gap-2">
+                {DAYS_ORDER.map(day => (
+                  <div key={day} className="bg-green-100 p-2 rounded text-center">
+                    <p className="text-xs font-semibold text-green-900">{day.slice(0, 3)}</p>
+                    <p className="text-lg font-bold text-green-700">{forecast.dayAverages[day]}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={exportForecast}
+            className="w-full p-3 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center gap-2"
+          >
+            <Download size={18} />
+            Export Forecast (CSV)
+          </button>
+        </Card>
+      )}
+
       <Card>
         <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
           <Download size={18} className="text-purple-600" />
-          Export Data
+          Summary Data Exports
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <button
