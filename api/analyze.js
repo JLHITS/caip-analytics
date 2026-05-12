@@ -22,7 +22,7 @@ export default async function handler(req, res) {
     const requestBody = {
       model,
       input: userPrompt || systemPrompt,
-      store: false,
+      store: true,
       reasoning: { effort: reasoningEffort },
     };
 
