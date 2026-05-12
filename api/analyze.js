@@ -5,7 +5,7 @@ export default async function handler(req, res) {
 
   const apiKey = process.env.OPENAI_KEY;
   const model = process.env.OPENAI_MODEL || 'gpt-5.4';
-  const reasoningEffort = process.env.OPENAI_REASONING_EFFORT || 'xhigh';
+  const reasoningEffort = process.env.OPENAI_REASONING_EFFORT || 'high';
   const maxOutputTokens = Number.parseInt(process.env.OPENAI_MAX_OUTPUT_TOKENS || '25000', 10);
 
   if (!apiKey) {
