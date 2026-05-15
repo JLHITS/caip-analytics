@@ -1,86 +1,56 @@
 /**
- * Postcode Demand Heatmap
+ * NG Postcode Demand Heatmap - geographic
  *
- * Squarified treemap visualisation of postcode-area demand. Each tile is
+ * Renders an interactive Leaflet map centred on Nottinghamshire, with one
+ * proportionally-sized bubble per NG outward postcode area. The bubble is
  * sized by request volume and coloured by a user-selectable metric.
- * Click a tile to drill down into category mix and breakdown.
+ *
+ * Outliers (non-NG postcodes - e.g. patients registered while away) are
+ * intentionally filtered out so the map stays focused on the practice's
+ * actual catchment.
  */
 import React, { useState, useMemo } from 'react';
 import { MapPin, Clock, Calendar, AlertTriangle, BarChart3, Activity, X } from 'lucide-react';
+import { MapContainer, TileLayer, CircleMarker, Tooltip as LeafletTooltip, Popup, ZoomControl } from 'react-leaflet';
+import 'leaflet/dist/leaflet.css';
 import Card from '../ui/Card';
 
 // =====================================================================
-// Squarified treemap layout (Bruls, Huijsen, van Wijk 2000)
-// Lays out rectangles so the aspect ratios are close to 1, given a sorted
-// (descending) array of values and a target rectangle width/height.
+// NG outward-code centroids (approximate, ~1km accuracy - sufficient for
+// a bubble visualisation). Covers all NG postcodes from NG1 through NG34
+// excluding non-existent codes (NG26-NG30 are not allocated).
+// Source: aggregated public postcode-area data.
 // =====================================================================
-const squarifyTreemap = (values, width, height) => {
-  if (!values || values.length === 0 || width <= 0 || height <= 0) return [];
-
-  // Normalise values so their sum equals width * height
-  const totalValue = values.reduce((s, v) => s + v.value, 0);
-  if (totalValue <= 0) return [];
-
-  const scale = (width * height) / totalValue;
-  const scaled = values.map(v => ({ ...v, area: v.value * scale }));
-
-  const rectangles = [];
-  // Working area for remaining items
-  let area = { x: 0, y: 0, w: width, h: height };
-  let remaining = [...scaled];
-
-  // Helper: worst aspect ratio of a row of rectangles laid out along the shorter side
-  const worstRatio = (row, shortSide) => {
-    if (row.length === 0) return Infinity;
-    const sum = row.reduce((s, r) => s + r.area, 0);
-    let worst = 0;
-    for (const r of row) {
-      const w = r.area * shortSide / sum;
-      const h = sum / shortSide;
-      const ratio = Math.max(w / h, h / w);
-      if (ratio > worst) worst = ratio;
-    }
-    return worst;
-  };
-
-  while (remaining.length > 0) {
-    const shortSide = Math.min(area.w, area.h);
-    const isHorizontalRow = area.w >= area.h;
-    let row = [remaining[0]];
-    let i = 1;
-    while (i < remaining.length) {
-      const candidate = [...row, remaining[i]];
-      if (worstRatio(candidate, shortSide) <= worstRatio(row, shortSide)) {
-        row = candidate;
-        i++;
-      } else {
-        break;
-      }
-    }
-
-    // Lay out this row along the short side
-    const rowSum = row.reduce((s, r) => s + r.area, 0);
-    const rowThickness = rowSum / shortSide;
-    let offset = 0;
-    for (const r of row) {
-      const lengthAlongShort = r.area / rowThickness;
-      const rect = isHorizontalRow
-        ? { x: area.x, y: area.y + offset, w: rowThickness, h: lengthAlongShort, item: r }
-        : { x: area.x + offset, y: area.y, w: lengthAlongShort, h: rowThickness, item: r };
-      rectangles.push(rect);
-      offset += lengthAlongShort;
-    }
-
-    // Shrink remaining area
-    if (isHorizontalRow) {
-      area = { x: area.x + rowThickness, y: area.y, w: area.w - rowThickness, h: area.h };
-    } else {
-      area = { x: area.x, y: area.y + rowThickness, w: area.w, h: area.h - rowThickness };
-    }
-    remaining = remaining.slice(row.length);
-  }
-
-  return rectangles;
+const NG_CENTROIDS = {
+  NG1:  [52.9536, -1.1505],  // Nottingham city centre
+  NG2:  [52.9293, -1.1304],  // West Bridgford / The Meadows
+  NG3:  [52.9710, -1.1184],  // Mapperley / Sneinton
+  NG4:  [52.9844, -1.0830],  // Carlton / Gedling
+  NG5:  [52.9970, -1.1554],  // Sherwood / Arnold
+  NG6:  [53.0011, -1.1832],  // Bulwell / Bestwood
+  NG7:  [52.9612, -1.1786],  // Radford / Hyson Green
+  NG8:  [52.9749, -1.2193],  // Bilborough / Aspley
+  NG9:  [52.9268, -1.2113],  // Beeston / Stapleford
+  NG10: [52.9073, -1.2603],  // Long Eaton / Sandiacre
+  NG11: [52.8921, -1.1803],  // Clifton / Ruddington
+  NG12: [52.8898, -1.0800],  // Cotgrave / Keyworth / Radcliffe
+  NG13: [52.9669, -0.9459],  // Bingham
+  NG14: [53.0082, -1.0402],  // Burton Joyce / Lowdham
+  NG15: [53.0628, -1.2337],  // Hucknall
+  NG16: [53.0241, -1.2878],  // Eastwood / Kimberley
+  NG17: [53.1163, -1.2703],  // Kirkby in Ashfield
+  NG18: [53.1392, -1.1929],  // Mansfield
+  NG19: [53.1681, -1.1898],  // Mansfield Woodhouse
+  NG20: [53.2178, -1.2049],  // Shirebrook / Warsop
+  NG21: [53.1417, -1.0897],  // Ollerton / Edwinstowe
+  NG22: [53.2071, -0.9985],  // Tuxford / Boughton
+  NG23: [53.1437, -0.8316],  // Newark rural
+  NG24: [53.0769, -0.8123],  // Newark on Trent
+  NG25: [53.0751, -0.9450],  // Southwell
+  NG31: [52.9165, -0.6381],  // Grantham
+  NG32: [52.9270, -0.6398],  // Grantham rural
+  NG33: [52.8712, -0.5950],  // Colsterworth
+  NG34: [53.0000, -0.4130],  // Sleaford
 };
 
 // =====================================================================
@@ -93,10 +63,9 @@ const METRICS = [
     icon: BarChart3,
     accent: '#8b5cf6',
     getValue: (d) => d.total,
-    format: (v) => v.toLocaleString(),
-    unit: 'requests',
+    format: (v) => v === null || v === undefined ? '-' : v.toLocaleString(),
     gradient: ['#ede9fe', '#c4b5fd', '#8b5cf6', '#6d28d9', '#4c1d95'],
-    description: 'How many requests came from each postcode area',
+    description: 'Number of triage requests from each NG postcode area',
   },
   {
     id: 'time',
@@ -104,11 +73,9 @@ const METRICS = [
     icon: Clock,
     accent: '#0ea5e9',
     getValue: (d) => d.medianTimeToOutcome,
-    format: (v) => v === null ? '-' : v < 60 ? `${Math.round(v)} min` : v < 1440 ? `${Math.floor(v / 60)}h ${Math.round(v % 60)}m` : `${Math.floor(v / 1440)}d`,
-    unit: '',
+    format: (v) => v === null || v === undefined ? '-' : v < 60 ? `${Math.round(v)} min` : v < 1440 ? `${Math.floor(v / 60)}h ${Math.round(v % 60)}m` : `${Math.floor(v / 1440)}d`,
     gradient: ['#dcfce7', '#86efac', '#fbbf24', '#f97316', '#dc2626'],
-    description: 'How long until an outcome is recorded (lower = faster response)',
-    invertScale: false,
+    description: 'Minutes between submission and outcome being recorded (darker = slower)',
   },
   {
     id: 'appointment',
@@ -116,8 +83,7 @@ const METRICS = [
     icon: Calendar,
     accent: '#22c55e',
     getValue: (d) => d.total > 0 ? (d.appointments / d.total) * 100 : 0,
-    format: (v) => `${v.toFixed(1)}%`,
-    unit: '',
+    format: (v) => v === null || v === undefined ? '-' : `${v.toFixed(1)}%`,
     gradient: ['#dcfce7', '#86efac', '#22c55e', '#16a34a', '#15803d'],
     description: 'Share of requests resulting in an appointment',
   },
@@ -127,8 +93,7 @@ const METRICS = [
     icon: AlertTriangle,
     accent: '#ef4444',
     getValue: (d) => d.total > 0 ? (d.timedOut / d.total) * 100 : 0,
-    format: (v) => `${v.toFixed(1)}%`,
-    unit: '',
+    format: (v) => v === null || v === undefined ? '-' : `${v.toFixed(1)}%`,
     gradient: ['#dcfce7', '#fde68a', '#fb923c', '#ef4444', '#991b1b'],
     description: 'Share of requests that timed out without a response',
   },
@@ -138,16 +103,15 @@ const METRICS = [
     icon: Activity,
     accent: '#f97316',
     getValue: (d) => d.total > 0 ? (d.highPriority / d.total) * 100 : 0,
-    format: (v) => `${v.toFixed(1)}%`,
-    unit: '',
+    format: (v) => v === null || v === undefined ? '-' : `${v.toFixed(1)}%`,
     gradient: ['#e0f2fe', '#bae6fd', '#fbbf24', '#f97316', '#c2410c'],
     description: 'Share of High and Very High priority requests',
   },
 ];
 
-// Interpolate between gradient stops
+// Interpolate between gradient stops (returns CSS rgb string)
 const interpolateColor = (t, gradient) => {
-  if (t <= 0) return gradient[0];
+  if (t <= 0 || isNaN(t)) return gradient[0];
   if (t >= 1) return gradient[gradient.length - 1];
   const scaled = t * (gradient.length - 1);
   const lo = Math.floor(scaled);
@@ -171,15 +135,6 @@ const hexToRgb = (hex) => {
   };
 };
 
-// Compute relative luminance so we can pick legible label colour
-const isDarkColor = (rgb) => {
-  const match = rgb.match(/\d+/g);
-  if (!match) return false;
-  const [r, g, b] = match.map(Number);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance < 0.55;
-};
-
 const formatDuration = (mins) => {
   if (mins === null || mins === undefined) return '-';
   if (mins < 60) return `${Math.round(mins)} min`;
@@ -192,80 +147,78 @@ const formatDuration = (mins) => {
 // =====================================================================
 const PostcodeHeatmap = ({ byPostcodeArea, totalRequests }) => {
   const [metricId, setMetricId] = useState('volume');
-  const [hoveredKey, setHoveredKey] = useState(null);
   const [selectedKey, setSelectedKey] = useState(null);
-  const [containerWidth, setContainerWidth] = useState(900);
-
-  const containerRef = React.useCallback((node) => {
-    if (node !== null) {
-      setContainerWidth(node.getBoundingClientRect().width);
-      // Re-measure on resize
-      const observer = new ResizeObserver(entries => {
-        for (const entry of entries) {
-          setContainerWidth(entry.contentRect.width);
-        }
-      });
-      observer.observe(node);
-      return () => observer.disconnect();
-    }
-  }, []);
 
   const metric = METRICS.find(m => m.id === metricId);
 
-  // Prepare data for treemap - take top 30 postcodes for a clean layout
-  const { rectangles, valueRange, postcodes } = useMemo(() => {
-    const entries = Object.entries(byPostcodeArea || {});
-    if (entries.length === 0) return { rectangles: [], valueRange: { min: 0, max: 0 }, postcodes: [] };
+  // Filter to NG-only postcodes that we have coordinates for
+  const ngPostcodes = useMemo(() => {
+    if (!byPostcodeArea) return [];
+    return Object.entries(byPostcodeArea)
+      .filter(([code]) => NG_CENTROIDS[code])
+      .map(([code, data]) => ({
+        key: code,
+        coords: NG_CENTROIDS[code],
+        data,
+      }))
+      .sort((a, b) => b.data.total - a.data.total);
+  }, [byPostcodeArea]);
 
-    const sorted = entries
-      .sort((a, b) => b[1].total - a[1].total)
-      .slice(0, 30)
-      .map(([code, d]) => ({ key: code, value: d.total, data: d }));
+  // Excluded outliers (non-NG postcodes, e.g. visitors from other regions)
+  const nonNgCount = useMemo(() => {
+    if (!byPostcodeArea) return 0;
+    return Object.entries(byPostcodeArea)
+      .filter(([code]) => !NG_CENTROIDS[code])
+      .reduce((sum, [, d]) => sum + d.total, 0);
+  }, [byPostcodeArea]);
 
-    const layoutWidth = Math.max(containerWidth - 32, 600);
-    const layoutHeight = 480;
-    const rects = squarifyTreemap(sorted, layoutWidth, layoutHeight);
+  // Compute value range for the current metric across NG bubbles
+  const valueRange = useMemo(() => {
+    if (ngPostcodes.length === 0) return { min: 0, max: 1 };
+    const vals = ngPostcodes.map(p => metric.getValue(p.data)).filter(v => v !== null && !isNaN(v));
+    if (vals.length === 0) return { min: 0, max: 1 };
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    return { min, max: max === min ? min + 1 : max };
+  }, [ngPostcodes, metric]);
 
-    // Compute value range for the selected metric across all 30 tiles
-    const metricValues = sorted.map(s => metric.getValue(s.data)).filter(v => v !== null && !isNaN(v));
-    const min = metricValues.length > 0 ? Math.min(...metricValues) : 0;
-    const max = metricValues.length > 0 ? Math.max(...metricValues) : 1;
+  // Bubble size scaling (volume only - sqrt for area-proportional perception)
+  const sizeRange = useMemo(() => {
+    if (ngPostcodes.length === 0) return { min: 0, max: 1 };
+    const vols = ngPostcodes.map(p => p.data.total);
+    return { min: Math.min(...vols), max: Math.max(...vols) };
+  }, [ngPostcodes]);
 
-    return {
-      rectangles: rects,
-      valueRange: { min, max: max === min ? min + 1 : max },
-      postcodes: sorted,
-    };
-  }, [byPostcodeArea, metricId, containerWidth, metric]);
+  const radiusFor = (volume) => {
+    if (sizeRange.max === sizeRange.min) return 22;
+    const t = Math.sqrt(volume / sizeRange.max);
+    return 10 + t * 45; // 10px to 55px
+  };
 
-  // Top stats based on current metric
-  const summaryStats = useMemo(() => {
-    if (postcodes.length === 0) return null;
-    const withValue = postcodes
-      .map(p => ({ ...p, metricValue: metric.getValue(p.data) }))
-      .filter(p => p.metricValue !== null && !isNaN(p.metricValue));
+  const selected = selectedKey ? ngPostcodes.find(p => p.key === selectedKey) : null;
 
-    if (withValue.length === 0) return null;
+  // Determine sensible map centre/zoom from the data
+  const mapCenter = useMemo(() => {
+    if (ngPostcodes.length === 0) return [53.0, -1.0];
+    // Weighted centroid using volume
+    let latSum = 0, lngSum = 0, weightSum = 0;
+    for (const p of ngPostcodes) {
+      const w = Math.sqrt(p.data.total);
+      latSum += p.coords[0] * w;
+      lngSum += p.coords[1] * w;
+      weightSum += w;
+    }
+    return [latSum / weightSum, lngSum / weightSum];
+  }, [ngPostcodes]);
 
-    const sortedByMetric = [...withValue].sort((a, b) => b.metricValue - a.metricValue);
-    return {
-      highest: sortedByMetric[0],
-      lowest: sortedByMetric[sortedByMetric.length - 1],
-      totalAreas: postcodes.length,
-      totalCoveredVolume: postcodes.reduce((s, p) => s + p.value, 0),
-    };
-  }, [postcodes, metric]);
-
-  const selected = selectedKey ? postcodes.find(p => p.key === selectedKey) : null;
-
-  if (rectangles.length === 0) {
+  if (ngPostcodes.length === 0) {
     return (
       <Card>
         <h3 className="font-bold text-slate-700 mb-2 flex items-center gap-2">
           <MapPin size={18} className="text-cyan-600" />
-          Postcode demand map
+          NG postcode demand map
         </h3>
-        <p className="text-sm text-slate-500">No postcode data available in this export.</p>
+        <p className="text-sm text-slate-500">No NG postcode data available in this export.</p>
       </Card>
     );
   }
@@ -277,30 +230,32 @@ const PostcodeHeatmap = ({ byPostcodeArea, totalRequests }) => {
         <div>
           <h3 className="font-bold text-slate-800 text-lg flex items-center gap-2">
             <MapPin size={20} className="text-cyan-600" />
-            Postcode demand map
+            NG postcode demand map
           </h3>
           <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-            Tile size = request volume. Tile colour = the selected metric. Click any tile for a detailed breakdown of demand from that postcode area.
+            Bubble position = postcode area centroid. Bubble size = request volume. Bubble colour = the selected metric. Click any bubble for detailed breakdown.
           </p>
         </div>
-
-        {summaryStats && (
-          <div className="flex gap-2 text-xs">
-            <div className="px-3 py-1.5 bg-slate-50 rounded-lg border border-slate-200">
-              <span className="text-slate-500">Areas shown:</span>{' '}
-              <span className="font-semibold text-slate-700">{summaryStats.totalAreas}</span>
-            </div>
-            <div className="px-3 py-1.5 bg-slate-50 rounded-lg border border-slate-200">
-              <span className="text-slate-500">Covered demand:</span>{' '}
-              <span className="font-semibold text-slate-700">{summaryStats.totalCoveredVolume.toLocaleString()}</span>{' '}
-              <span className="text-slate-400">({totalRequests > 0 ? ((summaryStats.totalCoveredVolume / totalRequests) * 100).toFixed(0) : 0}%)</span>
-            </div>
+        <div className="flex flex-wrap gap-2 text-xs">
+          <div className="px-3 py-1.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-slate-500">NG areas:</span>{' '}
+            <span className="font-semibold text-slate-700">{ngPostcodes.length}</span>
           </div>
-        )}
+          <div className="px-3 py-1.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-slate-500">Total NG demand:</span>{' '}
+            <span className="font-semibold text-slate-700">{ngPostcodes.reduce((s, p) => s + p.data.total, 0).toLocaleString()}</span>
+          </div>
+          {nonNgCount > 0 && (
+            <div className="px-3 py-1.5 bg-amber-50 rounded-lg border border-amber-200">
+              <span className="text-amber-600">Excluded (non-NG):</span>{' '}
+              <span className="font-semibold text-amber-700">{nonNgCount.toLocaleString()}</span>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Metric switcher - segmented control */}
-      <div className="flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl mb-4">
+      {/* Metric switcher */}
+      <div className="flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl mb-3">
         {METRICS.map(m => {
           const Icon = m.icon;
           const active = m.id === metricId;
@@ -323,161 +278,152 @@ const PostcodeHeatmap = ({ byPostcodeArea, totalRequests }) => {
       </div>
       <p className="text-xs text-slate-500 mb-3 italic">{metric.description}</p>
 
-      {/* Heatmap canvas + ranking sidebar */}
+      {/* Map + sidebar */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4">
-        {/* Treemap visualisation */}
-        <div ref={containerRef} className="relative bg-slate-50 rounded-xl border border-slate-200 overflow-hidden" style={{ height: 480 }}>
-          {rectangles.map(rect => {
-            const { item, x, y, w, h } = rect;
-            const v = metric.getValue(item.data);
-            const t = v === null || isNaN(v) ? 0 : (v - valueRange.min) / (valueRange.max - valueRange.min);
-            const color = interpolateColor(t, metric.gradient);
-            const dark = isDarkColor(color);
-            const isHovered = hoveredKey === item.key;
-            const isSelected = selectedKey === item.key;
-            // Only show labels on tiles big enough
-            const showLabel = w > 60 && h > 40;
-            const showValue = w > 80 && h > 55;
+        {/* Leaflet map */}
+        <div className="relative rounded-xl overflow-hidden border border-slate-200" style={{ height: 560 }}>
+          <MapContainer
+            center={mapCenter}
+            zoom={10}
+            scrollWheelZoom={false}
+            zoomControl={false}
+            style={{ height: '100%', width: '100%', background: '#f1f5f9' }}
+            attributionControl={true}
+          >
+            <TileLayer
+              url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+              subdomains="abcd"
+              maxZoom={18}
+            />
+            <ZoomControl position="topright" />
 
-            return (
-              <div
-                key={item.key}
-                onMouseEnter={() => setHoveredKey(item.key)}
-                onMouseLeave={() => setHoveredKey(null)}
-                onClick={() => setSelectedKey(selectedKey === item.key ? null : item.key)}
-                className="absolute cursor-pointer transition-all duration-300 ease-out"
-                style={{
-                  left: x,
-                  top: y,
-                  width: w,
-                  height: h,
-                  backgroundColor: color,
-                  transform: isHovered ? 'scale(1.04)' : 'scale(1)',
-                  zIndex: isHovered ? 20 : isSelected ? 15 : 1,
-                  boxShadow: isHovered
-                    ? `0 8px 24px ${metric.accent}40, 0 0 0 2px ${metric.accent}`
-                    : isSelected
-                    ? `inset 0 0 0 3px ${metric.accent}, 0 4px 12px ${metric.accent}30`
-                    : 'inset 0 0 0 1px rgba(255,255,255,0.4)',
-                  borderRadius: 6,
-                }}
-              >
-                <div
-                  className={`w-full h-full p-2 flex flex-col justify-between overflow-hidden ${
-                    dark ? 'text-white' : 'text-slate-800'
-                  }`}
+            {ngPostcodes.map(p => {
+              const v = metric.getValue(p.data);
+              const t = v === null || isNaN(v) ? 0 : (v - valueRange.min) / (valueRange.max - valueRange.min);
+              const color = interpolateColor(t, metric.gradient);
+              const radius = radiusFor(p.data.total);
+              const isSelected = selectedKey === p.key;
+
+              return (
+                <CircleMarker
+                  key={p.key}
+                  center={p.coords}
+                  radius={radius}
+                  pathOptions={{
+                    fillColor: color,
+                    fillOpacity: 0.78,
+                    color: isSelected ? metric.accent : '#ffffff',
+                    weight: isSelected ? 3 : 2,
+                    opacity: 1,
+                  }}
+                  eventHandlers={{
+                    click: () => setSelectedKey(selectedKey === p.key ? null : p.key),
+                  }}
                 >
-                  {showLabel && (
-                    <div className="font-mono font-bold leading-none" style={{ fontSize: Math.min(20, Math.max(12, w / 8)) }}>
-                      {item.key}
+                  <LeafletTooltip
+                    direction="top"
+                    offset={[0, -radius - 2]}
+                    opacity={1}
+                    className="systmconnect-postcode-tooltip"
+                  >
+                    <div style={{ fontFamily: 'inherit' }}>
+                      <div style={{ fontWeight: 700, fontSize: 14, fontFamily: 'ui-monospace, SF Mono, Consolas, monospace' }}>{p.key}</div>
+                      <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                        {p.data.total.toLocaleString()} requests
+                      </div>
+                      <div style={{ fontSize: 12, marginTop: 4, color: metric.accent, fontWeight: 600 }}>
+                        {metric.label}: {metric.format(v)}
+                      </div>
                     </div>
-                  )}
-                  {showValue && (
-                    <div className="text-right">
-                      <div className="text-xs opacity-80 leading-tight">{metric.format(v) || '-'}</div>
-                      {metricId !== 'volume' && (
-                        <div className="text-[10px] opacity-60 leading-tight mt-0.5">{item.data.total.toLocaleString()} requests</div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                  </LeafletTooltip>
+                </CircleMarker>
+              );
+            })}
+          </MapContainer>
 
-          {/* Hover tooltip floating in top-right */}
-          {hoveredKey && (() => {
-            const p = postcodes.find(p => p.key === hoveredKey);
-            if (!p) return null;
-            return (
-              <div className="absolute top-3 right-3 bg-white rounded-lg shadow-xl border border-slate-200 p-3 pointer-events-none z-30 w-64 backdrop-blur-sm" style={{ background: 'rgba(255,255,255,0.97)' }}>
-                <div className="flex items-baseline justify-between mb-2">
-                  <span className="font-mono font-bold text-lg text-slate-800">{p.key}</span>
-                  <span className="text-xs text-slate-500">{p.data.total.toLocaleString()} requests</span>
-                </div>
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-                  <span className="text-slate-500">Appt conv:</span>
-                  <span className="text-right font-medium text-slate-700">{p.data.total > 0 ? ((p.data.appointments / p.data.total) * 100).toFixed(1) : '0.0'}%</span>
-                  <span className="text-slate-500">Median time:</span>
-                  <span className="text-right font-medium text-slate-700">{formatDuration(p.data.medianTimeToOutcome)}</span>
-                  <span className="text-slate-500">Timed out:</span>
-                  <span className="text-right font-medium text-slate-700">{p.data.total > 0 ? ((p.data.timedOut / p.data.total) * 100).toFixed(1) : '0.0'}%</span>
-                  <span className="text-slate-500">High priority:</span>
-                  <span className="text-right font-medium text-slate-700">{p.data.total > 0 ? ((p.data.highPriority / p.data.total) * 100).toFixed(1) : '0.0'}%</span>
-                  <span className="text-slate-500">Avg age:</span>
-                  <span className="text-right font-medium text-slate-700">{p.data.avgAge !== null ? p.data.avgAge.toFixed(0) : '-'}</span>
-                </div>
-                {p.data.topCategoryName && (
-                  <div className="mt-2 pt-2 border-t border-slate-100 text-xs">
-                    <span className="text-slate-500">Top reason:</span>{' '}
-                    <span className="font-medium text-slate-700">{p.data.topCategoryName}</span>
-                  </div>
-                )}
-                <p className="text-[10px] text-slate-400 mt-2 italic">Click to pin details</p>
-              </div>
-            );
-          })()}
-
-          {/* Gradient legend */}
-          <div className="absolute bottom-3 left-3 bg-white/95 backdrop-blur-sm rounded-lg shadow-sm border border-slate-200 px-3 py-2 z-10">
+          {/* Floating gradient legend */}
+          <div className="absolute bottom-4 left-4 bg-white/95 backdrop-blur-sm rounded-lg shadow-lg border border-slate-200 px-3 py-2 z-[400]">
+            <div className="text-[10px] text-slate-600 font-medium uppercase tracking-wide mb-1">{metric.label}</div>
             <div className="flex items-center gap-2">
-              <span className="text-[10px] text-slate-500 font-medium uppercase tracking-wide">Low</span>
-              <div className="w-32 h-2 rounded-full" style={{ background: `linear-gradient(to right, ${metric.gradient.join(', ')})` }} />
-              <span className="text-[10px] text-slate-500 font-medium uppercase tracking-wide">High</span>
+              <div className="w-32 h-2.5 rounded-full" style={{ background: `linear-gradient(to right, ${metric.gradient.join(', ')})` }} />
             </div>
-            <div className="flex justify-between mt-1 px-1">
-              <span className="text-[10px] text-slate-400 font-mono">{metric.format(valueRange.min)}</span>
-              <span className="text-[10px] text-slate-400 font-mono">{metric.format(valueRange.max)}</span>
+            <div className="flex justify-between mt-1 px-0.5">
+              <span className="text-[10px] text-slate-500 font-mono">{metric.format(valueRange.min)}</span>
+              <span className="text-[10px] text-slate-500 font-mono">{metric.format(valueRange.max)}</span>
+            </div>
+          </div>
+
+          {/* Volume legend - bubble sizing */}
+          <div className="absolute top-4 left-4 bg-white/95 backdrop-blur-sm rounded-lg shadow-lg border border-slate-200 px-3 py-2 z-[400]">
+            <div className="text-[10px] text-slate-600 font-medium uppercase tracking-wide mb-2">Bubble size = volume</div>
+            <div className="flex items-end gap-3">
+              {[Math.max(1, Math.round(sizeRange.max * 0.1)), Math.round(sizeRange.max * 0.4), sizeRange.max].map((vol, i) => {
+                const r = radiusFor(vol);
+                return (
+                  <div key={i} className="flex flex-col items-center gap-1">
+                    <div
+                      style={{
+                        width: r * 2,
+                        height: r * 2,
+                        maxWidth: 40,
+                        maxHeight: 40,
+                        borderRadius: '50%',
+                        background: 'rgba(139, 92, 246, 0.3)',
+                        border: '1.5px solid rgba(139, 92, 246, 0.6)',
+                      }}
+                    />
+                    <span className="text-[9px] text-slate-500 font-mono">{vol.toLocaleString()}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
 
         {/* Ranking sidebar */}
-        <div className="flex flex-col gap-3 max-h-[480px]">
+        <div className="flex flex-col gap-2 max-h-[560px]">
           <div className="text-xs font-medium uppercase tracking-wide text-slate-500 px-1">
             Ranked by {metric.label.toLowerCase()}
           </div>
           <div className="flex-1 overflow-y-auto pr-1 space-y-1">
-            {[...postcodes]
+            {[...ngPostcodes]
               .map(p => ({ ...p, metricValue: metric.getValue(p.data) }))
               .sort((a, b) => (b.metricValue ?? -Infinity) - (a.metricValue ?? -Infinity))
               .map((p, i) => {
-                const isActive = p.key === hoveredKey || p.key === selectedKey;
+                const isActive = p.key === selectedKey;
                 const t = (p.metricValue - valueRange.min) / (valueRange.max - valueRange.min);
-                const color = interpolateColor(t || 0, metric.gradient);
+                const color = interpolateColor(isNaN(t) ? 0 : t, metric.gradient);
                 return (
-                  <div
+                  <button
                     key={p.key}
-                    onMouseEnter={() => setHoveredKey(p.key)}
-                    onMouseLeave={() => setHoveredKey(null)}
                     onClick={() => setSelectedKey(selectedKey === p.key ? null : p.key)}
-                    className={`flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors text-sm ${
+                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md transition-colors text-sm text-left ${
                       isActive ? 'bg-slate-100' : 'hover:bg-slate-50'
                     }`}
                   >
                     <span className="text-[10px] text-slate-400 w-5 text-right font-mono">{i + 1}</span>
-                    <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
+                    <div className="w-3 h-3 rounded-full flex-shrink-0 border border-white shadow-sm" style={{ backgroundColor: color }} />
                     <span className="font-mono font-medium text-slate-700 flex-1">{p.key}</span>
                     <span className="text-xs text-slate-600 font-medium">{metric.format(p.metricValue)}</span>
-                  </div>
+                  </button>
                 );
               })}
           </div>
         </div>
       </div>
 
-      {/* Drilldown panel - appears below when a tile is clicked */}
+      {/* Drilldown panel */}
       {selected && (
         <div className="mt-4 rounded-xl border border-slate-200 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-300">
-          <div className="flex items-center justify-between px-4 py-3 bg-gradient-to-r" style={{ backgroundImage: `linear-gradient(to right, ${metric.accent}15, ${metric.accent}05)` }}>
+          <div className="flex items-center justify-between px-4 py-3" style={{ backgroundImage: `linear-gradient(to right, ${metric.accent}15, ${metric.accent}05)` }}>
             <div className="flex items-center gap-3">
               <div className="font-mono font-bold text-xl text-slate-800">{selected.key}</div>
-              <div className="text-sm text-slate-500">{selected.data.total.toLocaleString()} requests &middot; top reason: <span className="font-medium text-slate-700">{selected.data.topCategoryName || 'mixed'}</span></div>
+              <div className="text-sm text-slate-500">
+                {selected.data.total.toLocaleString()} requests &middot; top reason: <span className="font-medium text-slate-700">{selected.data.topCategoryName || 'mixed'}</span>
+              </div>
             </div>
-            <button
-              onClick={() => setSelectedKey(null)}
-              className="p-1.5 hover:bg-white rounded-md transition-colors"
-            >
+            <button onClick={() => setSelectedKey(null)} className="p-1.5 hover:bg-white rounded-md transition-colors">
               <X size={16} className="text-slate-500" />
             </button>
           </div>
@@ -520,27 +466,6 @@ const PostcodeHeatmap = ({ byPostcodeArea, totalRequests }) => {
             <div>
               <div className="text-xs text-slate-500">Most common reason</div>
               <div className="font-semibold text-slate-700 truncate" title={selected.data.topCategoryName}>{selected.data.topCategoryName || '-'}</div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {summaryStats && (
-        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-100">
-            <div className="text-emerald-600 font-semibold uppercase tracking-wide text-[10px]">Highest {metric.label.toLowerCase()}</div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="font-mono font-bold text-lg text-emerald-800">{summaryStats.highest.key}</span>
-              <span className="text-emerald-600">{metric.format(summaryStats.highest.metricValue)}</span>
-              <span className="text-emerald-500 text-[10px] ml-auto">{summaryStats.highest.data.total} requests</span>
-            </div>
-          </div>
-          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-            <div className="text-slate-500 font-semibold uppercase tracking-wide text-[10px]">Lowest {metric.label.toLowerCase()}</div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="font-mono font-bold text-lg text-slate-700">{summaryStats.lowest.key}</span>
-              <span className="text-slate-600">{metric.format(summaryStats.lowest.metricValue)}</span>
-              <span className="text-slate-400 text-[10px] ml-auto">{summaryStats.lowest.data.total} requests</span>
             </div>
           </div>
         </div>
