@@ -218,19 +218,38 @@ export const classifyAppointmentSubtype = (outcome) => {
 };
 
 /**
- * Truncate a UK postcode to its outward code (e.g. "NG2 7LQ" -> "NG2").
- * Strips inward code to protect anonymity when combined with demographics.
+ * Truncate a UK postcode to its SECTOR (e.g. "NG2 7LQ" -> "NG2 7").
+ *
+ * The sector is the outward code plus the first digit of the inward code.
+ * Sector granularity covers 500-3000 addresses - finer than the district
+ * (~10k addresses) but still coarse enough that re-identification combined
+ * with age/sex/ethnicity is statistically infeasible for everyday combinations.
+ *
+ * We intentionally drop the final two characters of the inward code (the
+ * "unit" portion) since unit-level postcodes can map to as few as 15 households.
  */
 export const truncatePostcode = (postcode) => {
   if (!postcode) return null;
   const cleaned = String(postcode).trim().toUpperCase();
   if (!cleaned) return null;
-  // Outward code = everything before the space, or first 2-4 chars if no space
   const parts = cleaned.split(/\s+/);
-  if (parts.length >= 2) return parts[0];
-  // No space - take first 2-4 alphanumeric chars (standard outward code length)
-  const match = cleaned.match(/^([A-Z]{1,2}\d{1,2}[A-Z]?)/);
-  return match ? match[1] : cleaned.substring(0, 4);
+  if (parts.length >= 2 && /^\d/.test(parts[1])) {
+    // "NG2 7LQ" -> "NG2 7"
+    return `${parts[0]} ${parts[1].charAt(0)}`;
+  }
+  // No inward code (rare) - return outward code only as a safe fallback
+  const outwardMatch = cleaned.match(/^([A-Z]{1,2}\d{1,2}[A-Z]?)/);
+  return outwardMatch ? outwardMatch[1] : cleaned.substring(0, 4);
+};
+
+/**
+ * Extract the postcode AREA (alphabetic prefix only) from a sector or postcode.
+ * "NG2 7" -> "NG", "DE21 7" -> "DE", "S6 4" -> "S".
+ */
+export const extractPostcodeArea = (sectorOrPostcode) => {
+  if (!sectorOrPostcode) return null;
+  const match = String(sectorOrPostcode).trim().toUpperCase().match(/^([A-Z]{1,2})/);
+  return match ? match[1] : null;
 };
 
 /**
@@ -1084,13 +1103,18 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
     if (r.isAppointment) byOccupation[o].appointments++;
   });
 
-  // Postcode area distribution - rich aggregation drives the heatmap
+  // Postcode aggregation - two levels:
+  //   bySector: keyed by sector (e.g. "NG2 7"). Rich per-sector data drives the map bubbles.
+  //   byPostcodeArea: keyed by area prefix (e.g. "NG"). Powers the area-toggle filter chips.
+  const bySector = {};
   const byPostcodeArea = {};
   rows.forEach(r => {
-    const p = r.postcodeArea;
-    if (!p) return;
-    if (!byPostcodeArea[p]) {
-      byPostcodeArea[p] = {
+    const sector = r.postcodeArea;
+    if (!sector) return;
+    const areaPrefix = extractPostcodeArea(sector);
+
+    if (!bySector[sector]) {
+      bySector[sector] = {
         total: 0,
         appointments: 0,
         advice: 0,
@@ -1100,9 +1124,10 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
         timeToOutcomes: [],
         ages: [],
         topCategory: {},
+        areaPrefix,
       };
     }
-    const b = byPostcodeArea[p];
+    const b = bySector[sector];
     b.total++;
     if (r.isAppointment) b.appointments++;
     if (r.outcomeGroup === 'Advice / Self-care') b.advice++;
@@ -1114,9 +1139,17 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
     }
     if (r.age !== null && r.age !== undefined) b.ages.push(r.age);
     if (r.category) b.topCategory[r.category] = (b.topCategory[r.category] || 0) + 1;
+
+    if (areaPrefix) {
+      if (!byPostcodeArea[areaPrefix]) {
+        byPostcodeArea[areaPrefix] = { total: 0, sectors: new Set() };
+      }
+      byPostcodeArea[areaPrefix].total++;
+      byPostcodeArea[areaPrefix].sectors.add(sector);
+    }
   });
-  Object.keys(byPostcodeArea).forEach(p => {
-    const b = byPostcodeArea[p];
+  Object.keys(bySector).forEach(p => {
+    const b = bySector[p];
     const sorted = b.timeToOutcomes.sort((a, b) => a - b);
     b.medianTimeToOutcome = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
     delete b.timeToOutcomes;
@@ -1126,6 +1159,11 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
     b.topCategoryName = topCat ? topCat[0] : null;
     b.topCategoryCount = topCat ? topCat[1] : 0;
     delete b.topCategory;
+  });
+  // Convert sector Sets to counts for serialisation
+  Object.keys(byPostcodeArea).forEach(area => {
+    byPostcodeArea[area].sectorCount = byPostcodeArea[area].sectors.size;
+    delete byPostcodeArea[area].sectors;
   });
 
   // Per-patient repeat contact analysis
@@ -1265,6 +1303,7 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
     byOutcomeRecordedBy,
     byEthnicityGroup,
     byOccupation,
+    bySector,
     byPostcodeArea,
     patientStats,
   };

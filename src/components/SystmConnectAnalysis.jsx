@@ -2067,6 +2067,7 @@ const PatientEquityView = ({ filteredData }) => {
   const patientStats = filteredData.patientStats;
   const byEthnicityGroup = filteredData.byEthnicityGroup || {};
   const byOccupation = filteredData.byOccupation || {};
+  const bySector = filteredData.bySector || {};
   const byPostcodeArea = filteredData.byPostcodeArea || {};
 
   const ethnicityEntries = Object.entries(byEthnicityGroup).sort((a, b) => b[1].total - a[1].total);
@@ -2157,8 +2158,9 @@ const PatientEquityView = ({ filteredData }) => {
         </Card>
       )}
 
-      {Object.keys(byPostcodeArea).length > 0 && (
+      {Object.keys(bySector).length > 0 && (
         <PostcodeHeatmap
+          bySector={bySector}
           byPostcodeArea={byPostcodeArea}
           totalRequests={filteredData.totalRequests}
         />
