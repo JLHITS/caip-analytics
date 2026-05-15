@@ -13,6 +13,7 @@ import { Line, Bar, Doughnut } from 'react-chartjs-2';
 import Card from './ui/Card';
 import { DEFAULT_OUTCOME_GROUPS, AGE_BANDS, PRIORITY_ORDER, PRIORITY_COLORS, analyzeSystmConnectData } from '../utils/systmConnectParser';
 import { trackEvent, trackTabView, trackExport } from '../firebase/config';
+import PostcodeHeatmap from './systmconnect/PostcodeHeatmap';
 
 // Days order for consistent display
 const DAYS_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -2071,10 +2072,7 @@ const PatientEquityView = ({ filteredData }) => {
   const ethnicityEntries = Object.entries(byEthnicityGroup).sort((a, b) => b[1].total - a[1].total);
   const occupationEntries = Object.entries(byOccupation)
     .sort((a, b) => b[1].total - a[1].total)
-    .slice(0, 15);
-  const postcodeEntries = Object.entries(byPostcodeArea)
-    .sort((a, b) => b[1].total - a[1].total)
-    .slice(0, 15);
+    .slice(0, 20);
 
   return (
     <div className="space-y-6">
@@ -2159,49 +2157,30 @@ const PatientEquityView = ({ filteredData }) => {
         </Card>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {postcodeEntries.length > 0 && (
-          <Card>
-            <h3 className="font-bold text-slate-700 mb-3 flex items-center gap-2">
-              <Calendar size={18} className="text-cyan-600" />
-              Top postcode areas
-            </h3>
-            <p className="text-xs text-slate-500 mb-3">Outward codes only (e.g. NG2) to preserve anonymity.</p>
-            <div className="max-h-72 overflow-y-auto space-y-1">
-              {postcodeEntries.map(([pc, d]) => {
-                const pct = filteredData.totalRequests > 0 ? (d.total / filteredData.totalRequests) * 100 : 0;
-                return (
-                  <div key={pc} className="flex items-center justify-between p-2 bg-slate-50 rounded text-sm">
-                    <span className="font-mono font-medium text-slate-700">{pc}</span>
-                    <div className="flex items-center gap-4">
-                      <span className="text-slate-500">{formatNumber(d.total)}</span>
-                      <span className="text-slate-400 w-14 text-right">{formatPercent(pct)}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        )}
+      {Object.keys(byPostcodeArea).length > 0 && (
+        <PostcodeHeatmap
+          byPostcodeArea={byPostcodeArea}
+          totalRequests={filteredData.totalRequests}
+        />
+      )}
 
-        {occupationEntries.length > 0 && (
-          <Card>
-            <h3 className="font-bold text-slate-700 mb-3 flex items-center gap-2">
-              <Briefcase size={18} className="text-amber-600" />
-              Top occupations
-            </h3>
-            <p className="text-xs text-slate-500 mb-3">Partial coverage - shown for those with recorded occupations.</p>
-            <div className="max-h-72 overflow-y-auto space-y-1">
-              {occupationEntries.map(([occ, d]) => (
-                <div key={occ} className="flex items-center justify-between p-2 bg-slate-50 rounded text-sm">
-                  <span className="text-slate-700 truncate flex-1 mr-2">{occ}</span>
-                  <span className="text-slate-500">{formatNumber(d.total)}</span>
-                </div>
-              ))}
-            </div>
-          </Card>
-        )}
-      </div>
+      {occupationEntries.length > 0 && (
+        <Card>
+          <h3 className="font-bold text-slate-700 mb-3 flex items-center gap-2">
+            <Briefcase size={18} className="text-amber-600" />
+            Top occupations
+          </h3>
+          <p className="text-xs text-slate-500 mb-3">Partial coverage - shown for those with recorded occupations.</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-72 overflow-y-auto">
+            {occupationEntries.map(([occ, d]) => (
+              <div key={occ} className="flex items-center justify-between p-2 bg-slate-50 rounded text-sm">
+                <span className="text-slate-700 truncate flex-1 mr-2">{occ}</span>
+                <span className="text-slate-500 text-xs">{formatNumber(d.total)}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
     </div>
   );
 };

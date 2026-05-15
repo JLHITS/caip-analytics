@@ -1084,14 +1084,48 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
     if (r.isAppointment) byOccupation[o].appointments++;
   });
 
-  // Postcode area distribution
+  // Postcode area distribution - rich aggregation drives the heatmap
   const byPostcodeArea = {};
   rows.forEach(r => {
     const p = r.postcodeArea;
     if (!p) return;
-    if (!byPostcodeArea[p]) byPostcodeArea[p] = { total: 0, appointments: 0 };
-    byPostcodeArea[p].total++;
-    if (r.isAppointment) byPostcodeArea[p].appointments++;
+    if (!byPostcodeArea[p]) {
+      byPostcodeArea[p] = {
+        total: 0,
+        appointments: 0,
+        advice: 0,
+        prescription: 0,
+        timedOut: 0,
+        highPriority: 0,
+        timeToOutcomes: [],
+        ages: [],
+        topCategory: {},
+      };
+    }
+    const b = byPostcodeArea[p];
+    b.total++;
+    if (r.isAppointment) b.appointments++;
+    if (r.outcomeGroup === 'Advice / Self-care') b.advice++;
+    if (r.outcomeGroup === 'Prescription / Meds') b.prescription++;
+    if (r.outcomeGroup === 'Timed out / No response') b.timedOut++;
+    if (r.priority === 'High' || r.priority === 'Very High') b.highPriority++;
+    if (r.timeToOutcomeMinutes !== null && r.timeToOutcomeMinutes >= 0) {
+      b.timeToOutcomes.push(r.timeToOutcomeMinutes);
+    }
+    if (r.age !== null && r.age !== undefined) b.ages.push(r.age);
+    if (r.category) b.topCategory[r.category] = (b.topCategory[r.category] || 0) + 1;
+  });
+  Object.keys(byPostcodeArea).forEach(p => {
+    const b = byPostcodeArea[p];
+    const sorted = b.timeToOutcomes.sort((a, b) => a - b);
+    b.medianTimeToOutcome = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
+    delete b.timeToOutcomes;
+    b.avgAge = b.ages.length > 0 ? b.ages.reduce((s, a) => s + a, 0) / b.ages.length : null;
+    delete b.ages;
+    const topCat = Object.entries(b.topCategory).sort((a, b) => b[1] - a[1])[0];
+    b.topCategoryName = topCat ? topCat[0] : null;
+    b.topCategoryCount = topCat ? topCat[1] : 0;
+    delete b.topCategory;
   });
 
   // Per-patient repeat contact analysis
