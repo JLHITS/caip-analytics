@@ -1,15 +1,27 @@
 /**
  * SystmConnect Data Parser
  * Parses TPP SystmOne SystmConnect extract files
+ *
+ * Supports two export formats:
+ *   - Legacy (per-submission): ID, ODS Code, Submitted, Access method, Patient name, Age, Sex,
+ *     Submission started/completed, Type (Clinical/Admin), Clinical/Admin type, Outcome, Outcome recorded
+ *   - Reporting (longer time windows): Category, Latest priority, Outcome, Submitted by, Submitted date,
+ *     Time from submitted to outcome (mins), Type, Submitted to site, Sex, Patient ID,
+ *     Outcome recorded by, Age in years, Ethnicity, Occupation, Postcode
  */
 import * as XLSX from 'xlsx';
 
-// Expected columns for SystmConnect extracts
-const EXPECTED_COLUMNS = [
+// Expected columns for legacy format
+const LEGACY_EXPECTED_COLUMNS = [
   'ID', 'ODS Code', 'Submitted', 'Access method', 'Submission source',
   'Patient name', 'Age', 'Sex', 'Submission started', 'Submission completed',
   'Type', 'Clinical problem type', 'Admin activity type', 'Response preference',
   'Outcome', 'Outcome recorded'
+];
+
+// Signature columns for the new reporting format (must all be present)
+const NEW_FORMAT_SIGNATURE = [
+  'category', 'latest priority', 'time from submitted to outcome recorded'
 ];
 
 // Default outcome grouping rules
@@ -83,6 +95,16 @@ export const AGE_BANDS = [
   { label: '65-74', min: 65, max: 74 },
   { label: '75+', min: 75, max: 999 },
 ];
+
+// Priority order for the new format
+export const PRIORITY_ORDER = ['Low', 'Medium', 'High', 'Very High'];
+export const PRIORITY_COLORS = {
+  'Low': '#22c55e',
+  'Medium': '#f59e0b',
+  'High': '#ef4444',
+  'Very High': '#dc2626',
+  'Unknown': '#94a3b8',
+};
 
 /**
  * Parse mixed date formats (e.g., "15/01/2026 07:40" and "20 Jan 2026 11:02")
@@ -196,11 +218,88 @@ export const classifyAppointmentSubtype = (outcome) => {
 };
 
 /**
- * Validate SystmConnect file headers
+ * Truncate a UK postcode to its outward code (e.g. "NG2 7LQ" -> "NG2").
+ * Strips inward code to protect anonymity when combined with demographics.
+ */
+export const truncatePostcode = (postcode) => {
+  if (!postcode) return null;
+  const cleaned = String(postcode).trim().toUpperCase();
+  if (!cleaned) return null;
+  // Outward code = everything before the space, or first 2-4 chars if no space
+  const parts = cleaned.split(/\s+/);
+  if (parts.length >= 2) return parts[0];
+  // No space - take first 2-4 alphanumeric chars (standard outward code length)
+  const match = cleaned.match(/^([A-Z]{1,2}\d{1,2}[A-Z]?)/);
+  return match ? match[1] : cleaned.substring(0, 4);
+};
+
+/**
+ * Simplify SNOMED-coded ethnicity into a human-readable label.
+ * "(XactH) White:Eng/Welsh/Scot/NI/Brit - England and Wales 2011 census" -> "White: English/Welsh/Scottish/N.Irish/British"
+ */
+export const simplifyEthnicity = (raw) => {
+  if (!raw) return null;
+  const str = String(raw).trim();
+  if (!str) return null;
+
+  // Strip leading SNOMED code: "(XactH) "
+  let cleaned = str.replace(/^\([A-Za-z0-9.]+\)\s*/, '');
+  // Strip trailing "- England and Wales 2011 census" / "- ethnic category 2001 census"
+  cleaned = cleaned.replace(/\s*-\s*(England and Wales|Eng\+Wales)\s*(ethnic\s*cat(egory)?\s*)?(20\d\d)?\s*census\s*$/i, '');
+  cleaned = cleaned.replace(/\s*-\s*ethnic\s*category\s*(20\d\d)?\s*census\s*$/i, '');
+  // Collapse known abbreviations
+  cleaned = cleaned.replace(/Eng\/Welsh\/Scot\/NI\/Brit/, 'English/Welsh/Scottish/N.Irish/British');
+  cleaned = cleaned.replace(/Asian\/Asian Brit(ish)?:?/, 'Asian / Asian British:');
+  return cleaned.trim() || null;
+};
+
+/**
+ * Collapse simplified ethnicity into a top-level group (ONS broad categories).
+ */
+export const ethnicityGroup = (simplified) => {
+  if (!simplified) return 'Unknown';
+  const lower = simplified.toLowerCase();
+  if (lower.includes('white')) return 'White';
+  if (lower.includes('asian') || lower.includes('indian') || lower.includes('pakistani') || lower.includes('bangladesh') || lower.includes('chinese')) return 'Asian / Asian British';
+  if (lower.includes('black') || lower.includes('african') || lower.includes('caribbean')) return 'Black / Black British';
+  if (lower.includes('mixed')) return 'Mixed';
+  if (lower.includes('arab')) return 'Other ethnic group';
+  if (lower.includes('other')) return 'Other ethnic group';
+  return 'Other / Not stated';
+};
+
+/**
+ * Simplify SNOMED-coded occupation - strip leading "(code) " wrapper.
+ */
+export const simplifyOccupation = (raw) => {
+  if (!raw) return null;
+  const str = String(raw).trim();
+  if (!str) return null;
+  let cleaned = str.replace(/^\([A-Za-z0-9.]+\)\s*/, '').trim();
+  // Some entries are just "Occupations" (placeholder) - treat as Unknown
+  if (/^occupations?$/i.test(cleaned)) return null;
+  if (/^patient occupation unknown$/i.test(cleaned)) return null;
+  return cleaned || null;
+};
+
+/**
+ * Detect which export format a workbook represents.
+ * Returns 'new' (reporting format) or 'legacy' (per-submission format).
+ */
+export const detectExportFormat = (headers) => {
+  const normalized = headers.map(h => String(h || '').trim().toLowerCase());
+  const newMatch = NEW_FORMAT_SIGNATURE.every(sig =>
+    normalized.some(h => h.includes(sig))
+  );
+  return newMatch ? 'new' : 'legacy';
+};
+
+/**
+ * Validate SystmConnect file headers (legacy format)
  */
 export const validateSystmConnectHeaders = (headers) => {
   const normalizedHeaders = headers.map(h => String(h || '').trim().toLowerCase());
-  const expectedNormalized = EXPECTED_COLUMNS.map(h => h.toLowerCase());
+  const expectedNormalized = LEGACY_EXPECTED_COLUMNS.map(h => h.toLowerCase());
 
   // Check if at least 60% of expected headers are present
   let matchCount = 0;
@@ -214,7 +313,9 @@ export const validateSystmConnectHeaders = (headers) => {
 };
 
 /**
- * Parse SystmConnect data from workbook
+ * Parse SystmConnect data from workbook. Auto-detects format and routes to the
+ * correct parser. Both formats produce the same row schema with new fields
+ * populated when available.
  */
 export const parseSystmConnectData = (workbook, customOutcomeMapping = {}) => {
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
@@ -225,23 +326,33 @@ export const parseSystmConnectData = (workbook, customOutcomeMapping = {}) => {
   }
 
   const headers = data[0];
-  if (!validateSystmConnectHeaders(headers)) {
-    throw new Error('File format does not match SystmConnect extract. Please ensure you are uploading the correct file.');
+  const format = detectExportFormat(headers);
+
+  if (format === 'new') {
+    return parseNewFormatRows(data, headers);
   }
 
+  if (!validateSystmConnectHeaders(headers)) {
+    throw new Error('File format does not match a known SystmConnect extract. Please ensure you are uploading either the per-submission export (with ID, Patient name, Submission started/completed columns) or the reporting export (with Category, Latest priority, Time from submitted to outcome columns).');
+  }
+
+  return parseLegacyRows(data, headers, customOutcomeMapping);
+};
+
+/**
+ * Parse rows from the legacy per-submission export format.
+ */
+const parseLegacyRows = (data, headers, customOutcomeMapping) => {
   // Find column indices - try exact match first, then partial match
   const findCol = (name, excludePatterns = []) => {
     const lowerName = name.toLowerCase();
     const normalizedHeaders = headers.map(h => String(h || '').toLowerCase().trim());
 
-    // Try exact match first
     let idx = normalizedHeaders.findIndex(h => h === lowerName);
     if (idx !== -1) return idx;
 
-    // Try partial match, excluding certain patterns
     idx = normalizedHeaders.findIndex(h => {
       if (!h.includes(lowerName)) return false;
-      // Check exclusions
       for (const exclude of excludePatterns) {
         if (h.includes(exclude.toLowerCase())) return false;
       }
@@ -250,7 +361,6 @@ export const parseSystmConnectData = (workbook, customOutcomeMapping = {}) => {
     return idx;
   };
 
-  // Find column with multiple possible names
   const findColMultiple = (names, excludePatterns = []) => {
     for (const name of names) {
       const idx = findCol(name, excludePatterns);
@@ -258,9 +368,6 @@ export const parseSystmConnectData = (workbook, customOutcomeMapping = {}) => {
     }
     return -1;
   };
-
-  // Log headers for debugging
-  console.log('SystmConnect Parser - Found headers:', headers);
 
   const cols = {
     id: findCol('id'),
@@ -270,7 +377,6 @@ export const parseSystmConnectData = (workbook, customOutcomeMapping = {}) => {
     patientName: findColMultiple(['patient name', 'patientname', 'name']),
     age: findCol('age'),
     sex: findColMultiple(['sex', 'gender']),
-    // Primary date - 'Submission started' is the main timestamp
     submissionStarted: findColMultiple(['submission started', 'started']),
     submissionCompleted: findColMultiple(['submission completed', 'completed'], ['outcome']),
     type: findCol('type'),
@@ -281,10 +387,7 @@ export const parseSystmConnectData = (workbook, customOutcomeMapping = {}) => {
     outcomeRecorded: findColMultiple(['outcome recorded', 'outcome date']),
   };
 
-  // Use 'Submission started' as the primary submitted date
   cols.submitted = cols.submissionStarted;
-
-  console.log('SystmConnect Parser - Column indices:', cols);
 
   const rows = [];
   const dataQuality = {
@@ -318,7 +421,6 @@ export const parseSystmConnectData = (workbook, customOutcomeMapping = {}) => {
     const age = parseInt(row[cols.age]);
     const ageBand = getAgeBand(age);
 
-    // Calculate durations
     let leadTimeMinutes = null;
     if (startedDt && completedDt) {
       leadTimeMinutes = (completedDt - startedDt) / (1000 * 60);
@@ -337,18 +439,15 @@ export const parseSystmConnectData = (workbook, customOutcomeMapping = {}) => {
       }
     }
 
-    // Classify outcome
     const outcomeGroup = classifyOutcome(outcome, customOutcomeMapping);
     const isAppointment = outcomeGroup === 'Appointment';
     const appointmentSubtype = isAppointment ? classifyAppointmentSubtype(outcome) : null;
 
-    // Day of week and hour
     const dow = submittedDt ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][submittedDt.getDay()] : null;
     const hourOfDay = submittedDt ? submittedDt.getHours() : null;
     const isWeekend = dow === 'Saturday' || dow === 'Sunday';
 
     rows.push({
-      // Don't store ID or patient name for privacy
       odsCode: String(row[cols.odsCode] || '').trim(),
       submittedDt,
       startedDt,
@@ -375,10 +474,206 @@ export const parseSystmConnectData = (workbook, customOutcomeMapping = {}) => {
       isWeekend,
       isCompleted: !!completedDt,
       hasOutcomeRecorded: !!outcomeRecordedDt,
+      // New format fields - null for legacy
+      category: null,
+      priority: null,
+      submittedBy: null,
+      outcomeRecordedBy: null,
+      requestSubtype: null,
+      ethnicity: null,
+      ethnicityGroup: null,
+      occupation: null,
+      postcodeArea: null,
+      patientId: null,
+      siteName: null,
     });
   }
 
-  return { rows, dataQuality };
+  return { rows, dataQuality, format: 'legacy' };
+};
+
+/**
+ * Parse rows from the new reporting export format.
+ * Maps onto the shared row schema so the analyzer/UI work unchanged.
+ */
+const parseNewFormatRows = (data, headers) => {
+  const normalized = headers.map(h => String(h || '').toLowerCase().trim());
+
+  // First-occurrence finder (handles duplicate "Sex"/"Age in years" columns gracefully)
+  const findFirst = (...needles) => {
+    for (const needle of needles) {
+      const n = needle.toLowerCase();
+      const idx = normalized.findIndex(h => h === n);
+      if (idx !== -1) return idx;
+    }
+    for (const needle of needles) {
+      const n = needle.toLowerCase();
+      const idx = normalized.findIndex(h => h.includes(n));
+      if (idx !== -1) return idx;
+    }
+    return -1;
+  };
+
+  const cols = {
+    category: findFirst('category'),
+    priority: findFirst('latest priority', 'priority'),
+    outcome: findFirst('outcome'),
+    submittedBy: findFirst('submitted by'),
+    submittedDate: findFirst('submitted date'),
+    timeMins: findFirst('time from submitted to outcome recorded (mins)', 'time from submitted to outcome'),
+    type: findFirst('type'),
+    site: findFirst('submitted to site'),
+    sex: findFirst('sex'),
+    patientId: findFirst('patient id'),
+    outcomeRecordedBy: findFirst('outcome recorded by'),
+    age: findFirst('age in years'),
+    ethnicity: findFirst('ethnicity'),
+    occupation: findFirst('occupation'),
+    postcode: findFirst('postcode'),
+    org: findFirst('organisation name'),
+  };
+
+  const rows = [];
+  const dataQuality = {
+    totalRows: 0,
+    missingDates: 0,
+    invalidDurations: 0,
+    missingOutcomes: 0,
+    missingType: 0,
+    unparsedDates: 0,
+  };
+
+  // Categorise raw "Type" values - all of these are clinical requests in the new format
+  // We retain the original as `requestSubtype` for filtering, and map to Clinical/Admin
+  // so existing analyzer code keeps working.
+  const typeToClinical = (raw) => {
+    if (!raw) return 'Clinical';
+    const lower = raw.toLowerCase();
+    // Medication-only queries are admin-ish but still clinical-related; treat as Clinical
+    // since this export is exclusively clinical contacts.
+    if (lower.includes('clinical') || lower.includes('condition') || lower.includes('follow') || lower.includes('medication') || lower.includes('non-urgent') || lower.includes('urgent')) {
+      return 'Clinical';
+    }
+    return 'Clinical';
+  };
+
+  for (let i = 1; i < data.length; i++) {
+    const row = data[i];
+    if (!row || row.length === 0 || row.every(cell => !cell)) continue;
+
+    dataQuality.totalRows++;
+
+    const submittedDt = parseFlexibleDate(row[cols.submittedDate]);
+    if (!submittedDt) dataQuality.missingDates++;
+
+    // Pre-calculated time to outcome (already in minutes)
+    const rawTime = row[cols.timeMins];
+    let timeToOutcomeMinutes = null;
+    if (rawTime !== undefined && rawTime !== null && rawTime !== '') {
+      const num = Number(rawTime);
+      if (!isNaN(num) && num >= 0) {
+        timeToOutcomeMinutes = num;
+      } else if (!isNaN(num)) {
+        dataQuality.invalidDurations++;
+      }
+    }
+
+    // Derive outcomeRecordedDt by adding minutes to submitted timestamp
+    let outcomeRecordedDt = null;
+    if (submittedDt && timeToOutcomeMinutes !== null) {
+      outcomeRecordedDt = new Date(submittedDt.getTime() + timeToOutcomeMinutes * 60000);
+    }
+
+    const rawType = String(row[cols.type] || '').trim();
+    if (!rawType) dataQuality.missingType++;
+
+    const outcome = row[cols.outcome] ? String(row[cols.outcome]).trim() : null;
+    if (!outcome) dataQuality.missingOutcomes++;
+
+    const ageRaw = parseInt(row[cols.age]);
+    const age = isNaN(ageRaw) ? null : ageRaw;
+    const ageBand = getAgeBand(age);
+
+    const outcomeGroup = classifyOutcome(outcome);
+    const isAppointment = outcomeGroup === 'Appointment';
+    const appointmentSubtype = isAppointment ? classifyAppointmentSubtype(outcome) : null;
+
+    const dow = submittedDt ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][submittedDt.getDay()] : null;
+    const hourOfDay = submittedDt ? submittedDt.getHours() : null;
+    const isWeekend = dow === 'Saturday' || dow === 'Sunday';
+
+    const ethnicityRaw = row[cols.ethnicity] ? String(row[cols.ethnicity]).trim() : null;
+    const ethnicitySimple = simplifyEthnicity(ethnicityRaw);
+    const ethnicityCategory = ethnicityGroup(ethnicitySimple);
+
+    const occupationRaw = row[cols.occupation] ? String(row[cols.occupation]).trim() : null;
+    const occupationSimple = simplifyOccupation(occupationRaw);
+
+    const postcodeRaw = row[cols.postcode] ? String(row[cols.postcode]).trim() : null;
+    const postcodeArea = truncatePostcode(postcodeRaw);
+
+    const priority = row[cols.priority] ? String(row[cols.priority]).trim() : null;
+    const submittedBy = row[cols.submittedBy] ? String(row[cols.submittedBy]).trim() : null;
+    const outcomeRecordedBy = row[cols.outcomeRecordedBy] ? String(row[cols.outcomeRecordedBy]).trim() : null;
+    const category = row[cols.category] ? String(row[cols.category]).trim() : null;
+    const siteName = row[cols.site] ? String(row[cols.site]).trim() : null;
+    const patientId = row[cols.patientId] !== undefined && row[cols.patientId] !== null && row[cols.patientId] !== ''
+      ? String(row[cols.patientId]).trim()
+      : null;
+
+    rows.push({
+      odsCode: '',
+      submittedDt,
+      startedDt: submittedDt,
+      completedDt: submittedDt,
+      outcomeRecordedDt,
+      accessMethod: null,
+      submissionSource: submittedBy,
+      age,
+      ageBand,
+      sex: row[cols.sex] ? String(row[cols.sex]).trim() : null,
+      type: typeToClinical(rawType),
+      clinicalProblemType: category,
+      adminActivityType: null,
+      responsePreference: null,
+      outcome,
+      outcomeGroup,
+      isAppointment,
+      appointmentSubtype,
+      hasOutcome: !!outcome,
+      leadTimeMinutes: null,
+      timeToOutcomeMinutes,
+      dow,
+      hourOfDay,
+      isWeekend,
+      isCompleted: !!submittedDt,
+      hasOutcomeRecorded: timeToOutcomeMinutes !== null,
+
+      // New format fields
+      category,
+      priority,
+      submittedBy,
+      outcomeRecordedBy,
+      requestSubtype: rawType || null,
+      ethnicity: ethnicitySimple,
+      ethnicityGroup: ethnicityCategory,
+      occupation: occupationSimple,
+      postcodeArea,
+      patientId,
+      siteName,
+    });
+  }
+
+  return { rows, dataQuality, format: 'new' };
+};
+
+/**
+ * Percentile helper
+ */
+const percentile = (sorted, p) => {
+  if (!sorted || sorted.length === 0) return null;
+  const idx = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
+  return sorted[idx];
 };
 
 /**
@@ -401,9 +696,37 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
   const uniqueAdminActivityTypes = [...new Set(rows.map(r => r.adminActivityType).filter(Boolean))];
   const uniqueOutcomes = [...new Set(rows.map(r => r.outcome).filter(Boolean))];
   const uniqueOutcomeGroups = [...new Set(rows.map(r => r.outcomeGroup).filter(Boolean))];
+  const uniqueCategories = [...new Set(rows.map(r => r.category).filter(Boolean))];
+  const uniquePriorities = [...new Set(rows.map(r => r.priority).filter(Boolean))];
+  const uniqueSubmittedBy = [...new Set(rows.map(r => r.submittedBy).filter(Boolean))];
+  const uniqueRequestSubtypes = [...new Set(rows.map(r => r.requestSubtype).filter(Boolean))];
+  const uniqueOutcomeRecorders = [...new Set(rows.map(r => r.outcomeRecordedBy).filter(Boolean))];
+  const uniqueEthnicityGroups = [...new Set(rows.map(r => r.ethnicityGroup).filter(Boolean))];
+  const uniquePostcodeAreas = [...new Set(rows.map(r => r.postcodeArea).filter(Boolean))];
+  const uniqueSites = [...new Set(rows.map(r => r.siteName).filter(Boolean))];
 
-  // Check if admin data exists
-  const hasAdminData = rows.some(r => r.type === 'Admin');
+  // Data availability flags - drive UI tab/section visibility
+  const dataAvailability = {
+    hasAdmin: rows.some(r => r.type === 'Admin'),
+    hasAccessMethod: uniqueAccessMethods.length > 0,
+    hasSubmissionSource: rows.some(r => r.submissionSource),
+    hasResponsePreference: uniqueResponsePreferences.length > 0,
+    hasAge: rows.some(r => r.age !== null && r.age !== undefined),
+    hasSex: rows.some(r => r.sex && r.sex !== 'Unknown'),
+    hasPriority: uniquePriorities.length > 0,
+    hasCategory: uniqueCategories.length > 0,
+    hasSubmittedBy: uniqueSubmittedBy.length > 0,
+    hasRequestSubtype: uniqueRequestSubtypes.length > 0,
+    hasOutcomeRecordedBy: uniqueOutcomeRecorders.length > 0,
+    hasEthnicity: rows.some(r => r.ethnicity),
+    hasOccupation: rows.some(r => r.occupation),
+    hasPostcode: uniquePostcodeAreas.length > 0,
+    hasPatientId: rows.some(r => r.patientId),
+    hasLeadTime: rows.some(r => r.leadTimeMinutes !== null),
+  };
+
+  // Check if admin data exists (kept for backwards-compat)
+  const hasAdminData = dataAvailability.hasAdmin;
 
   // Basic counts
   const totalRequests = rows.length;
@@ -456,6 +779,7 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
   const timeToOutcomes = rows.map(r => r.timeToOutcomeMinutes).filter(v => v !== null && v >= 0);
   timeToOutcomes.sort((a, b) => a - b);
   const medianTimeToOutcome = timeToOutcomes.length > 0 ? timeToOutcomes[Math.floor(timeToOutcomes.length / 2)] : null;
+  const p90TimeToOutcome = percentile(timeToOutcomes, 90);
 
   // By day of week
   const byDayOfWeek = { Monday: 0, Tuesday: 0, Wednesday: 0, Thursday: 0, Friday: 0, Saturday: 0, Sunday: 0 };
@@ -616,6 +940,213 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
     byAdminActivityType[type] = (byAdminActivityType[type] || 0) + 1;
   });
 
+  // =====================================================================
+  // NEW reporting-format aggregations
+  // =====================================================================
+
+  // Priority distribution (with outcome mix and time-to-outcome per priority)
+  const byPriority = {};
+  rows.forEach(r => {
+    const p = r.priority || 'Unknown';
+    if (!byPriority[p]) {
+      byPriority[p] = { total: 0, appointments: 0, timedOut: 0, timeToOutcomes: [], outcomeGroupCounts: {} };
+    }
+    byPriority[p].total++;
+    if (r.isAppointment) byPriority[p].appointments++;
+    if (r.outcomeGroup === 'Timed out / No response') byPriority[p].timedOut++;
+    if (r.timeToOutcomeMinutes !== null && r.timeToOutcomeMinutes >= 0) {
+      byPriority[p].timeToOutcomes.push(r.timeToOutcomeMinutes);
+    }
+    const g = r.outcomeGroup || 'Other / Unknown';
+    byPriority[p].outcomeGroupCounts[g] = (byPriority[p].outcomeGroupCounts[g] || 0) + 1;
+  });
+  // Compute median time-to-outcome per priority and tidy
+  Object.keys(byPriority).forEach(p => {
+    const sorted = byPriority[p].timeToOutcomes.sort((a, b) => a - b);
+    byPriority[p].medianTimeToOutcome = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
+    byPriority[p].p90TimeToOutcome = percentile(sorted, 90);
+    delete byPriority[p].timeToOutcomes;
+  });
+
+  // Category distribution (e.g. "UTI / Cystitis", "Cough / Cold") with outcome mix
+  const byCategory = {};
+  rows.forEach(r => {
+    const c = r.category;
+    if (!c) return;
+    if (!byCategory[c]) {
+      byCategory[c] = { total: 0, appointments: 0, advice: 0, prescription: 0, timeToOutcomes: [], topOutcome: {}, byPriority: { Low: 0, Medium: 0, High: 0, 'Very High': 0 } };
+    }
+    byCategory[c].total++;
+    if (r.isAppointment) byCategory[c].appointments++;
+    if (r.outcomeGroup === 'Advice / Self-care') byCategory[c].advice++;
+    if (r.outcomeGroup === 'Prescription / Meds') byCategory[c].prescription++;
+    if (r.timeToOutcomeMinutes !== null && r.timeToOutcomeMinutes >= 0) {
+      byCategory[c].timeToOutcomes.push(r.timeToOutcomeMinutes);
+    }
+    if (r.outcome) {
+      byCategory[c].topOutcome[r.outcome] = (byCategory[c].topOutcome[r.outcome] || 0) + 1;
+    }
+    if (r.priority && byCategory[c].byPriority[r.priority] !== undefined) {
+      byCategory[c].byPriority[r.priority]++;
+    }
+  });
+  Object.keys(byCategory).forEach(c => {
+    const sorted = byCategory[c].timeToOutcomes.sort((a, b) => a - b);
+    byCategory[c].medianTimeToOutcome = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
+    delete byCategory[c].timeToOutcomes;
+    const topEntry = Object.entries(byCategory[c].topOutcome).sort((a, b) => b[1] - a[1])[0];
+    byCategory[c].topOutcomeName = topEntry ? topEntry[0] : null;
+    delete byCategory[c].topOutcome;
+  });
+
+  // Submitted-by distribution (Patient / Someone else / HCP / Initiated by staff member)
+  const bySubmittedBy = {};
+  rows.forEach(r => {
+    const s = r.submittedBy || 'Unknown';
+    if (!bySubmittedBy[s]) {
+      bySubmittedBy[s] = { total: 0, appointments: 0, timedOut: 0, timeToOutcomes: [] };
+    }
+    bySubmittedBy[s].total++;
+    if (r.isAppointment) bySubmittedBy[s].appointments++;
+    if (r.outcomeGroup === 'Timed out / No response') bySubmittedBy[s].timedOut++;
+    if (r.timeToOutcomeMinutes !== null && r.timeToOutcomeMinutes >= 0) {
+      bySubmittedBy[s].timeToOutcomes.push(r.timeToOutcomeMinutes);
+    }
+  });
+  Object.keys(bySubmittedBy).forEach(s => {
+    const sorted = bySubmittedBy[s].timeToOutcomes.sort((a, b) => a - b);
+    bySubmittedBy[s].medianTimeToOutcome = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
+    delete bySubmittedBy[s].timeToOutcomes;
+  });
+
+  // Request subtype (New Condition, Existing Condition, Follow Up, Medication Query, etc.)
+  const byRequestSubtype = {};
+  rows.forEach(r => {
+    const s = r.requestSubtype;
+    if (!s) return;
+    if (!byRequestSubtype[s]) byRequestSubtype[s] = { total: 0, appointments: 0 };
+    byRequestSubtype[s].total++;
+    if (r.isAppointment) byRequestSubtype[s].appointments++;
+  });
+
+  // Outcome recorded by (staff workload) - top 30 staff
+  const byOutcomeRecordedBy = {};
+  rows.forEach(r => {
+    const s = r.outcomeRecordedBy;
+    if (!s) return;
+    if (!byOutcomeRecordedBy[s]) {
+      byOutcomeRecordedBy[s] = { total: 0, appointments: 0, advice: 0, prescription: 0, timeToOutcomes: [], outcomeGroupCounts: {} };
+    }
+    byOutcomeRecordedBy[s].total++;
+    if (r.isAppointment) byOutcomeRecordedBy[s].appointments++;
+    if (r.outcomeGroup === 'Advice / Self-care') byOutcomeRecordedBy[s].advice++;
+    if (r.outcomeGroup === 'Prescription / Meds') byOutcomeRecordedBy[s].prescription++;
+    if (r.timeToOutcomeMinutes !== null && r.timeToOutcomeMinutes >= 0) {
+      byOutcomeRecordedBy[s].timeToOutcomes.push(r.timeToOutcomeMinutes);
+    }
+    const g = r.outcomeGroup || 'Other / Unknown';
+    byOutcomeRecordedBy[s].outcomeGroupCounts[g] = (byOutcomeRecordedBy[s].outcomeGroupCounts[g] || 0) + 1;
+  });
+  Object.keys(byOutcomeRecordedBy).forEach(s => {
+    const sorted = byOutcomeRecordedBy[s].timeToOutcomes.sort((a, b) => a - b);
+    byOutcomeRecordedBy[s].medianTimeToOutcome = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
+    delete byOutcomeRecordedBy[s].timeToOutcomes;
+  });
+
+  // Ethnicity group distribution with appointment & time-to-outcome
+  const byEthnicityGroup = {};
+  rows.forEach(r => {
+    const e = r.ethnicityGroup;
+    if (!e || e === 'Unknown') return;
+    if (!byEthnicityGroup[e]) {
+      byEthnicityGroup[e] = { total: 0, appointments: 0, timedOut: 0, timeToOutcomes: [] };
+    }
+    byEthnicityGroup[e].total++;
+    if (r.isAppointment) byEthnicityGroup[e].appointments++;
+    if (r.outcomeGroup === 'Timed out / No response') byEthnicityGroup[e].timedOut++;
+    if (r.timeToOutcomeMinutes !== null && r.timeToOutcomeMinutes >= 0) {
+      byEthnicityGroup[e].timeToOutcomes.push(r.timeToOutcomeMinutes);
+    }
+  });
+  Object.keys(byEthnicityGroup).forEach(e => {
+    const sorted = byEthnicityGroup[e].timeToOutcomes.sort((a, b) => a - b);
+    byEthnicityGroup[e].medianTimeToOutcome = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
+    delete byEthnicityGroup[e].timeToOutcomes;
+  });
+
+  // Occupation distribution (top 20)
+  const byOccupation = {};
+  rows.forEach(r => {
+    const o = r.occupation;
+    if (!o) return;
+    if (!byOccupation[o]) byOccupation[o] = { total: 0, appointments: 0 };
+    byOccupation[o].total++;
+    if (r.isAppointment) byOccupation[o].appointments++;
+  });
+
+  // Postcode area distribution
+  const byPostcodeArea = {};
+  rows.forEach(r => {
+    const p = r.postcodeArea;
+    if (!p) return;
+    if (!byPostcodeArea[p]) byPostcodeArea[p] = { total: 0, appointments: 0 };
+    byPostcodeArea[p].total++;
+    if (r.isAppointment) byPostcodeArea[p].appointments++;
+  });
+
+  // Per-patient repeat contact analysis
+  let patientStats = null;
+  if (dataAvailability.hasPatientId) {
+    const byPatient = {};
+    rows.forEach(r => {
+      if (!r.patientId) return;
+      if (!byPatient[r.patientId]) byPatient[r.patientId] = 0;
+      byPatient[r.patientId]++;
+    });
+    const contactCounts = Object.values(byPatient);
+    const uniquePatients = contactCounts.length;
+    const totalContacts = contactCounts.reduce((a, b) => a + b, 0);
+    const avgContactsPerPatient = uniquePatients > 0 ? totalContacts / uniquePatients : 0;
+    const oneTimeContacts = contactCounts.filter(c => c === 1).length;
+    const repeatContacts = contactCounts.filter(c => c >= 2).length;
+    const highUtilizers = contactCounts.filter(c => c >= 5).length;
+    const superUtilizers = contactCounts.filter(c => c >= 10).length;
+
+    // Distribution buckets
+    const distribution = { '1': 0, '2-4': 0, '5-9': 0, '10-19': 0, '20+': 0 };
+    contactCounts.forEach(c => {
+      if (c === 1) distribution['1']++;
+      else if (c <= 4) distribution['2-4']++;
+      else if (c <= 9) distribution['5-9']++;
+      else if (c <= 19) distribution['10-19']++;
+      else distribution['20+']++;
+    });
+
+    // Top 20 frequent attenders (by patient id with contact count)
+    const topAttenders = Object.entries(byPatient)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 20)
+      .map(([id, count]) => ({ patientId: id, contacts: count }));
+
+    // % of demand from top decile of patients
+    const sortedCounts = [...contactCounts].sort((a, b) => b - a);
+    const topDecileCutoff = Math.max(1, Math.floor(uniquePatients * 0.1));
+    const topDecileContacts = sortedCounts.slice(0, topDecileCutoff).reduce((a, b) => a + b, 0);
+    const topDecileShare = totalContacts > 0 ? (topDecileContacts / totalContacts) * 100 : 0;
+
+    patientStats = {
+      uniquePatients,
+      avgContactsPerPatient,
+      oneTimeContacts,
+      repeatContacts,
+      highUtilizers,
+      superUtilizers,
+      distribution,
+      topAttenders,
+      topDecileShare,
+    };
+  }
+
   return {
     dateRange: { min: minDate, max: maxDate },
     uniqueOdsCodes,
@@ -626,7 +1157,16 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
     uniqueAdminActivityTypes,
     uniqueOutcomes,
     uniqueOutcomeGroups,
+    uniqueCategories,
+    uniquePriorities,
+    uniqueSubmittedBy,
+    uniqueRequestSubtypes,
+    uniqueOutcomeRecorders,
+    uniqueEthnicityGroups,
+    uniquePostcodeAreas,
+    uniqueSites,
     hasAdminData,
+    dataAvailability,
 
     // Core counts
     totalRequests,
@@ -651,6 +1191,7 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
     // Timing stats
     medianLeadTime,
     medianTimeToOutcome,
+    p90TimeToOutcome,
     slaMetrics,
 
     // Time distributions
@@ -681,5 +1222,16 @@ export const analyzeSystmConnectData = (rows, listSize = null) => {
     byResponsePreference,
     byClinicalProblemType,
     byAdminActivityType,
+
+    // New format aggregations
+    byPriority,
+    byCategory,
+    bySubmittedBy,
+    byRequestSubtype,
+    byOutcomeRecordedBy,
+    byEthnicityGroup,
+    byOccupation,
+    byPostcodeArea,
+    patientStats,
   };
 };

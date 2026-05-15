@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SystmConnect Analysis Dashboard
  * Comprehensive analytics for TPP SystmOne SystmConnect extracts
  */
@@ -11,26 +11,25 @@ import {
 } from 'lucide-react';
 import { Line, Bar, Doughnut } from 'react-chartjs-2';
 import Card from './ui/Card';
-import { DEFAULT_OUTCOME_GROUPS, AGE_BANDS } from '../utils/systmConnectParser';
+import { DEFAULT_OUTCOME_GROUPS, AGE_BANDS, PRIORITY_ORDER, PRIORITY_COLORS, analyzeSystmConnectData } from '../utils/systmConnectParser';
 import { trackEvent, trackTabView, trackExport } from '../firebase/config';
 
 // Days order for consistent display
 const DAYS_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-// Tab configuration with data requirements
+// Consolidated tab configuration. Previously 14 tabs - now grouped into 10 logical
+// sections. `requiresPriority`, `requiresPatientId`, `requiresStaff` are honoured
+// when computing tab availability so that tabs that depend on the new reporting
+// format are auto-hidden when their data isn't present.
 const TABS = [
   { id: 'overview', label: 'Overview', icon: <BarChart3 size={16} /> },
-  { id: 'demand-clinical', label: 'Demand (Clinical)', icon: <Stethoscope size={16} /> },
-  { id: 'demand-admin', label: 'Demand (Admin)', icon: <Briefcase size={16} />, requiresAdmin: true },
-  { id: 'outcomes', label: 'Outcomes & Conversion', icon: <Target size={16} /> },
+  { id: 'demand', label: 'Demand & Priority', icon: <Stethoscope size={16} /> },
+  { id: 'outcomes', label: 'Outcomes & Quality', icon: <Target size={16} /> },
   { id: 'timeliness', label: 'Timeliness & SLA', icon: <Clock size={16} /> },
-  { id: 'trends', label: 'Trends & Anomalies', icon: <TrendingUp size={16} />, minDays: 14 },
-  { id: 'efficiency', label: 'Channel Efficiency', icon: <Activity size={16} /> },
-  { id: 'demographics', label: 'Demographics & Equity', icon: <Users size={16} /> },
-  { id: 'quality', label: 'Quality & Outcomes', icon: <CheckCircle size={16} /> },
-  { id: 'capacity', label: 'Capacity Planning', icon: <Target size={16} />, minDays: 28 },
-  { id: 'forecasting', label: 'Forecasting', icon: <TrendingUp size={16} />, minDays: 14 },
-  { id: 'operations', label: 'Operational Insights', icon: <Activity size={16} /> },
+  { id: 'trends', label: 'Trends & Operations', icon: <TrendingUp size={16} />, minDays: 14 },
+  { id: 'equity', label: 'Patients & Equity', icon: <Users size={16} /> },
+  { id: 'staff', label: 'Staff & Channel', icon: <UserCheck size={16} /> },
+  { id: 'capacity', label: 'Capacity & Forecasting', icon: <Target size={16} />, minDays: 14 },
   { id: 'data-quality', label: 'Data Quality', icon: <AlertTriangle size={16} /> },
   { id: 'exports', label: 'Exports', icon: <Download size={16} /> },
 ];
@@ -286,6 +285,91 @@ const FilterPanel = ({ data, filters, setFilters, listSize, setListSize }) => {
               className="w-full px-2 py-1.5 text-sm border border-slate-200 rounded-lg"
             />
           </div>
+
+          {/* Priority (new reporting format only) */}
+          {data.uniquePriorities && data.uniquePriorities.length > 0 && (
+            <div>
+              <label className="text-xs text-slate-500 block mb-1">Priority</label>
+              <select
+                value={filters.priority || 'All'}
+                onChange={(e) => setFilters(f => ({ ...f, priority: e.target.value }))}
+                className="w-full px-2 py-1.5 text-sm border border-slate-200 rounded-lg"
+              >
+                <option value="All">All</option>
+                {data.uniquePriorities.map(p => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Submitted by (new format) */}
+          {data.uniqueSubmittedBy && data.uniqueSubmittedBy.length > 0 && (
+            <div>
+              <label className="text-xs text-slate-500 block mb-1">Submitted by</label>
+              <select
+                value={filters.submittedBy || 'All'}
+                onChange={(e) => setFilters(f => ({ ...f, submittedBy: e.target.value }))}
+                className="w-full px-2 py-1.5 text-sm border border-slate-200 rounded-lg"
+              >
+                <option value="All">All</option>
+                {data.uniqueSubmittedBy.map(s => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Category (new format) */}
+          {data.uniqueCategories && data.uniqueCategories.length > 0 && (
+            <div className="col-span-2 md:col-span-2">
+              <label className="text-xs text-slate-500 block mb-1">Category</label>
+              <select
+                value={filters.category || 'All'}
+                onChange={(e) => setFilters(f => ({ ...f, category: e.target.value }))}
+                className="w-full px-2 py-1.5 text-sm border border-slate-200 rounded-lg"
+              >
+                <option value="All">All</option>
+                {[...data.uniqueCategories].sort().map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Outcome recorded by (new format) */}
+          {data.uniqueOutcomeRecorders && data.uniqueOutcomeRecorders.length > 0 && (
+            <div className="col-span-2 md:col-span-2">
+              <label className="text-xs text-slate-500 block mb-1">Outcome recorded by</label>
+              <select
+                value={filters.outcomeRecordedBy || 'All'}
+                onChange={(e) => setFilters(f => ({ ...f, outcomeRecordedBy: e.target.value }))}
+                className="w-full px-2 py-1.5 text-sm border border-slate-200 rounded-lg"
+              >
+                <option value="All">All</option>
+                {[...data.uniqueOutcomeRecorders].sort().map(s => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Ethnicity group (new format) */}
+          {data.uniqueEthnicityGroups && data.uniqueEthnicityGroups.length > 0 && (
+            <div>
+              <label className="text-xs text-slate-500 block mb-1">Ethnicity</label>
+              <select
+                value={filters.ethnicityGroup || 'All'}
+                onChange={(e) => setFilters(f => ({ ...f, ethnicityGroup: e.target.value }))}
+                className="w-full px-2 py-1.5 text-sm border border-slate-200 rounded-lg"
+              >
+                <option value="All">All</option>
+                {data.uniqueEthnicityGroups.map(e => (
+                  <option key={e} value={e}>{e}</option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Clear Filters */}
           <div className="flex items-end">
@@ -784,7 +868,7 @@ const OutcomesTab = ({ filteredData }) => {
                 )}
               </div>
               {i < funnelData.length - 1 && (
-                <div className="mx-4 text-slate-300">→</div>
+                <div className="mx-4 text-slate-300">â†’</div>
               )}
             </div>
           ))}
@@ -862,14 +946,14 @@ const TimelinessTab = ({ filteredData }) => {
         <KPICard
           label="Median Lead Time"
           value={formatDuration(filteredData.medianLeadTime)}
-          subValue="Submission start → complete"
+          subValue="Submission start â†’ complete"
           icon={Clock}
           color="cyan"
         />
         <KPICard
           label="Median Time to Outcome"
           value={formatDuration(filteredData.medianTimeToOutcome)}
-          subValue="Complete → outcome recorded"
+          subValue="Complete â†’ outcome recorded"
           icon={Clock}
           color="indigo"
         />
@@ -891,11 +975,11 @@ const TimelinessTab = ({ filteredData }) => {
         <h3 className="font-bold text-slate-700 mb-4">SLA Performance (Time to Outcome)</h3>
         <div className="grid grid-cols-5 gap-4 text-center">
           {[
-            { label: '≤2h', key: 'within2h', color: '#22c55e' },
-            { label: '≤4h', key: 'within4h', color: '#84cc16' },
-            { label: '≤8h', key: 'within8h', color: '#f59e0b' },
-            { label: '≤24h', key: 'within24h', color: '#3b82f6' },
-            { label: '≤48h', key: 'within48h', color: '#8b5cf6' },
+            { label: 'â‰¤2h', key: 'within2h', color: '#22c55e' },
+            { label: 'â‰¤4h', key: 'within4h', color: '#84cc16' },
+            { label: 'â‰¤8h', key: 'within8h', color: '#f59e0b' },
+            { label: 'â‰¤24h', key: 'within24h', color: '#3b82f6' },
+            { label: 'â‰¤48h', key: 'within48h', color: '#8b5cf6' },
           ].map(sla => (
             <div key={sla.key} className="p-4 bg-slate-50 rounded-lg">
               <p className="text-xs text-slate-500 mb-1">{sla.label}</p>
@@ -1314,7 +1398,7 @@ const TrendsTab = ({ data, filteredData }) => {
             <AlertTriangle size={18} />
             Detected Anomalies ({trendsData.anomalies.length})
           </h3>
-          <p className="text-xs text-amber-700 mb-4">Days with unusual request volumes (±2 standard deviations from mean)</p>
+          <p className="text-xs text-amber-700 mb-4">Days with unusual request volumes (Â±2 standard deviations from mean)</p>
           <div className="space-y-2">
             {trendsData.anomalies.map((a, idx) => (
               <div key={idx} className="flex justify-between items-center p-2 bg-white rounded border border-amber-100">
@@ -1510,10 +1594,10 @@ const CapacityPlanningTab = ({ data, filteredData }) => {
             At current throughput of <strong>{capacityData.last7Days} requests/day</strong>, your practice will handle:
           </p>
           <ul className="text-sm text-blue-800 space-y-1 ml-4 mt-3">
-            <li>• <strong>{Math.round(capacityData.projectedMonthly)}  requests</strong> per month</li>
-            <li>• <strong>{Math.round(capacityData.projectedAnnual)}</strong> requests annually</li>
+            <li>â€¢ <strong>{Math.round(capacityData.projectedMonthly)}  requests</strong> per month</li>
+            <li>â€¢ <strong>{Math.round(capacityData.projectedAnnual)}</strong> requests annually</li>
             {capacityData.trendDirection === 'increasing' && (
-              <li className="text-red-700 font-semibold mt-2">⚠ Demand is {capacityData.weeklyChange}% higher than 2 weeks ago - consider capacity planning</li>
+              <li className="text-red-700 font-semibold mt-2">âš  Demand is {capacityData.weeklyChange}% higher than 2 weeks ago - consider capacity planning</li>
             )}
           </ul>
         </div>
@@ -1770,6 +1854,484 @@ const ForecastingTab = ({ filteredData }) => {
   );
 };
 
+// =====================================================================
+// Reporting-format-specific views (Priority, Category, Staff, Patients, Equity)
+// These render only when their underlying data is available (driven by
+// `filteredData.dataAvailability` and the parent component's tab visibility).
+// =====================================================================
+
+// Priority & Category section - folded into the Demand tab when the new
+// reporting export is in use.
+const PriorityCategoryView = ({ filteredData }) => {
+  const byPriority = filteredData.byPriority || {};
+  const priorityKeys = PRIORITY_ORDER.filter(p => byPriority[p]);
+
+  const byCategory = filteredData.byCategory || {};
+  const topCategories = Object.entries(byCategory)
+    .sort((a, b) => b[1].total - a[1].total)
+    .slice(0, 15);
+
+  const bySubmittedBy = filteredData.bySubmittedBy || {};
+  const submitterEntries = Object.entries(bySubmittedBy).sort((a, b) => b[1].total - a[1].total);
+
+  const byRequestSubtype = filteredData.byRequestSubtype || {};
+  const subtypeEntries = Object.entries(byRequestSubtype).sort((a, b) => b[1].total - a[1].total);
+
+  return (
+    <div className="space-y-6">
+      {priorityKeys.length > 0 && (
+        <Card>
+          <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
+            <AlertTriangle size={18} className="text-amber-600" />
+            Priority Mix
+          </h3>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+            {priorityKeys.map(p => {
+              const d = byPriority[p];
+              const pct = filteredData.totalRequests > 0 ? (d.total / filteredData.totalRequests) * 100 : 0;
+              return (
+                <div key={p} className="p-3 rounded-lg border-2" style={{ borderColor: PRIORITY_COLORS[p], backgroundColor: PRIORITY_COLORS[p] + '15' }}>
+                  <p className="text-xs uppercase font-medium tracking-wide" style={{ color: PRIORITY_COLORS[p] }}>{p}</p>
+                  <p className="text-2xl font-bold mt-1" style={{ color: PRIORITY_COLORS[p] }}>{formatNumber(d.total)}</p>
+                  <p className="text-xs text-slate-600 mt-1">{formatPercent(pct)} of demand</p>
+                  <p className="text-xs text-slate-500 mt-2">Median time to outcome: {formatDuration(d.medianTimeToOutcome)}</p>
+                  <p className="text-xs text-slate-500">Appt conversion: {formatPercent(d.total > 0 ? (d.appointments / d.total) * 100 : 0)}</p>
+                </div>
+              );
+            })}
+          </div>
+          <div className="h-48">
+            <Bar
+              data={{
+                labels: priorityKeys,
+                datasets: [
+                  {
+                    label: 'Median time to outcome (mins)',
+                    data: priorityKeys.map(p => byPriority[p].medianTimeToOutcome || 0),
+                    backgroundColor: priorityKeys.map(p => PRIORITY_COLORS[p]),
+                    borderRadius: 4,
+                  },
+                ],
+              }}
+              options={{
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false }, title: { display: true, text: 'Median time-to-outcome by priority' } },
+                scales: { y: { beginAtZero: true, title: { display: true, text: 'Minutes' } } },
+              }}
+            />
+          </div>
+        </Card>
+      )}
+
+      {topCategories.length > 0 && (
+        <Card>
+          <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
+            <ClipboardList size={18} className="text-purple-600" />
+            Top Categories (symptom questionnaire choices)
+          </h3>
+          <div className="max-h-96 overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-white">
+                <tr className="border-b border-slate-200">
+                  <th className="text-left py-2 px-3 font-medium text-slate-600">Category</th>
+                  <th className="text-right py-2 px-3 font-medium text-slate-600">Total</th>
+                  <th className="text-right py-2 px-3 font-medium text-slate-600">Appt %</th>
+                  <th className="text-right py-2 px-3 font-medium text-slate-600">Advice %</th>
+                  <th className="text-right py-2 px-3 font-medium text-slate-600">Rx %</th>
+                  <th className="text-right py-2 px-3 font-medium text-slate-600">Median time</th>
+                  <th className="text-left py-2 px-3 font-medium text-slate-600">Most common outcome</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topCategories.map(([cat, d], i) => (
+                  <tr key={cat} className={i % 2 === 0 ? 'bg-slate-50' : ''}>
+                    <td className="py-2 px-3 text-slate-700 font-medium">{cat}</td>
+                    <td className="py-2 px-3 text-right text-slate-600">{formatNumber(d.total)}</td>
+                    <td className="py-2 px-3 text-right text-slate-600">{formatPercent(d.total > 0 ? (d.appointments / d.total) * 100 : 0)}</td>
+                    <td className="py-2 px-3 text-right text-slate-600">{formatPercent(d.total > 0 ? (d.advice / d.total) * 100 : 0)}</td>
+                    <td className="py-2 px-3 text-right text-slate-600">{formatPercent(d.total > 0 ? (d.prescription / d.total) * 100 : 0)}</td>
+                    <td className="py-2 px-3 text-right text-slate-500">{formatDuration(d.medianTimeToOutcome)}</td>
+                    <td className="py-2 px-3 text-slate-500 text-xs">{d.topOutcomeName || '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {submitterEntries.length > 0 && (
+        <Card>
+          <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
+            <UserCheck size={18} className="text-blue-600" />
+            Who initiated the request
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {submitterEntries.map(([source, d]) => {
+              const pct = filteredData.totalRequests > 0 ? (d.total / filteredData.totalRequests) * 100 : 0;
+              return (
+                <div key={source} className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                  <div className="flex justify-between items-start mb-1">
+                    <span className="font-medium text-slate-700 text-sm">{source}</span>
+                    <span className="text-sm font-bold text-blue-600">{formatPercent(pct)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs text-slate-500">
+                    <span>{formatNumber(d.total)} requests</span>
+                    <span>Appt conv: {formatPercent(d.total > 0 ? (d.appointments / d.total) * 100 : 0)}</span>
+                    <span>Median: {formatDuration(d.medianTimeToOutcome)}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      {subtypeEntries.length > 0 && (
+        <Card>
+          <h3 className="font-bold text-slate-700 mb-4">Request type breakdown</h3>
+          <div className="space-y-2">
+            {subtypeEntries.map(([sub, d]) => {
+              const pct = filteredData.totalRequests > 0 ? (d.total / filteredData.totalRequests) * 100 : 0;
+              return (
+                <div key={sub} className="flex items-center justify-between p-2 bg-slate-50 rounded">
+                  <span className="text-sm text-slate-700">{sub}</span>
+                  <div className="flex items-center gap-4 text-sm">
+                    <span className="text-slate-500">{formatNumber(d.total)}</span>
+                    <span className="text-slate-400 w-16 text-right">{formatPercent(pct)}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+};
+
+// Staff Workload section - shown in Staff & Channel tab when the new export
+// includes "Outcome recorded by".
+const StaffWorkloadView = ({ filteredData }) => {
+  const byStaff = filteredData.byOutcomeRecordedBy || {};
+  const topStaff = Object.entries(byStaff)
+    .sort((a, b) => b[1].total - a[1].total)
+    .slice(0, 25);
+
+  if (topStaff.length === 0) return null;
+
+  return (
+    <Card>
+      <h3 className="font-bold text-slate-700 mb-2 flex items-center gap-2">
+        <UserCheck size={18} className="text-purple-600" />
+        Staff workload (top 25 by outcomes recorded)
+      </h3>
+      <p className="text-xs text-slate-500 mb-4">
+        Shows who recorded each outcome. Useful for workload balancing, audit, and identifying staff specialisms.
+      </p>
+      <div className="max-h-[480px] overflow-y-auto">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-white">
+            <tr className="border-b border-slate-200">
+              <th className="text-left py-2 px-3 font-medium text-slate-600">Staff member</th>
+              <th className="text-right py-2 px-3 font-medium text-slate-600">Outcomes</th>
+              <th className="text-right py-2 px-3 font-medium text-slate-600">Appts</th>
+              <th className="text-right py-2 px-3 font-medium text-slate-600">Advice</th>
+              <th className="text-right py-2 px-3 font-medium text-slate-600">Rx</th>
+              <th className="text-right py-2 px-3 font-medium text-slate-600">Median time</th>
+            </tr>
+          </thead>
+          <tbody>
+            {topStaff.map(([staff, d], i) => (
+              <tr key={staff} className={i % 2 === 0 ? 'bg-slate-50' : ''}>
+                <td className="py-2 px-3 text-slate-700 font-medium">{staff}</td>
+                <td className="py-2 px-3 text-right text-slate-700 font-semibold">{formatNumber(d.total)}</td>
+                <td className="py-2 px-3 text-right text-slate-600">{formatNumber(d.appointments)}</td>
+                <td className="py-2 px-3 text-right text-slate-600">{formatNumber(d.advice)}</td>
+                <td className="py-2 px-3 text-right text-slate-600">{formatNumber(d.prescription)}</td>
+                <td className="py-2 px-3 text-right text-slate-500">{formatDuration(d.medianTimeToOutcome)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+};
+
+// Patient repeat-contact + equity (ethnicity/occupation/postcode) section
+// folded into the Patients & Equity tab.
+const PatientEquityView = ({ filteredData }) => {
+  const patientStats = filteredData.patientStats;
+  const byEthnicityGroup = filteredData.byEthnicityGroup || {};
+  const byOccupation = filteredData.byOccupation || {};
+  const byPostcodeArea = filteredData.byPostcodeArea || {};
+
+  const ethnicityEntries = Object.entries(byEthnicityGroup).sort((a, b) => b[1].total - a[1].total);
+  const occupationEntries = Object.entries(byOccupation)
+    .sort((a, b) => b[1].total - a[1].total)
+    .slice(0, 15);
+  const postcodeEntries = Object.entries(byPostcodeArea)
+    .sort((a, b) => b[1].total - a[1].total)
+    .slice(0, 15);
+
+  return (
+    <div className="space-y-6">
+      {patientStats && (
+        <Card>
+          <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
+            <Users size={18} className="text-indigo-600" />
+            Patient repeat-contact analysis
+          </h3>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+            <div className="p-3 bg-indigo-50 rounded-lg">
+              <p className="text-xs text-indigo-600 uppercase">Unique patients</p>
+              <p className="text-2xl font-bold text-indigo-800 mt-1">{formatNumber(patientStats.uniquePatients)}</p>
+              <p className="text-xs text-indigo-500 mt-1">{formatNumber(patientStats.avgContactsPerPatient, 1)} avg contacts each</p>
+            </div>
+            <div className="p-3 bg-slate-50 rounded-lg">
+              <p className="text-xs text-slate-500 uppercase">One-time only</p>
+              <p className="text-2xl font-bold text-slate-700 mt-1">{formatNumber(patientStats.oneTimeContacts)}</p>
+              <p className="text-xs text-slate-500 mt-1">{formatPercent(patientStats.uniquePatients > 0 ? (patientStats.oneTimeContacts / patientStats.uniquePatients) * 100 : 0)} of patients</p>
+            </div>
+            <div className="p-3 bg-amber-50 rounded-lg">
+              <p className="text-xs text-amber-600 uppercase">High utilisers (5+)</p>
+              <p className="text-2xl font-bold text-amber-700 mt-1">{formatNumber(patientStats.highUtilizers)}</p>
+              <p className="text-xs text-amber-500 mt-1">{formatNumber(patientStats.superUtilizers)} with 10+ contacts</p>
+            </div>
+            <div className="p-3 bg-purple-50 rounded-lg">
+              <p className="text-xs text-purple-600 uppercase">Top decile share</p>
+              <p className="text-2xl font-bold text-purple-700 mt-1">{formatPercent(patientStats.topDecileShare)}</p>
+              <p className="text-xs text-purple-500 mt-1">of all demand from top 10% of patients</p>
+            </div>
+          </div>
+          <h4 className="text-sm font-semibold text-slate-700 mb-2">Contacts per patient distribution</h4>
+          <div className="h-40">
+            <Bar
+              data={{
+                labels: Object.keys(patientStats.distribution),
+                datasets: [{
+                  label: 'Patients',
+                  data: Object.values(patientStats.distribution),
+                  backgroundColor: ['#22c55e', '#3b82f6', '#f59e0b', '#ef4444', '#7c3aed'],
+                  borderRadius: 4,
+                }],
+              }}
+              options={{
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, title: { display: true, text: 'Patients' } } },
+              }}
+            />
+          </div>
+          <p className="text-xs text-slate-500 mt-2 text-center">Number of contacts per unique patient</p>
+        </Card>
+      )}
+
+      {ethnicityEntries.length > 0 && (
+        <Card>
+          <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
+            <Users size={18} className="text-emerald-600" />
+            Ethnicity (equity-of-access signal)
+          </h3>
+          <p className="text-xs text-slate-500 mb-3">Median time-to-outcome by ethnicity highlights any disparities in responsiveness.</p>
+          <div className="space-y-2">
+            {ethnicityEntries.map(([eth, d]) => {
+              const pct = filteredData.totalRequests > 0 ? (d.total / filteredData.totalRequests) * 100 : 0;
+              return (
+                <div key={eth} className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                  <div className="flex justify-between items-start mb-1">
+                    <span className="font-medium text-slate-700 text-sm">{eth}</span>
+                    <span className="text-sm font-bold text-emerald-600">{formatPercent(pct)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs text-slate-500">
+                    <span>{formatNumber(d.total)} requests</span>
+                    <span>Appt conv: {formatPercent(d.total > 0 ? (d.appointments / d.total) * 100 : 0)}</span>
+                    <span>Timed out: {formatPercent(d.total > 0 ? (d.timedOut / d.total) * 100 : 0)}</span>
+                    <span>Median time: {formatDuration(d.medianTimeToOutcome)}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {postcodeEntries.length > 0 && (
+          <Card>
+            <h3 className="font-bold text-slate-700 mb-3 flex items-center gap-2">
+              <Calendar size={18} className="text-cyan-600" />
+              Top postcode areas
+            </h3>
+            <p className="text-xs text-slate-500 mb-3">Outward codes only (e.g. NG2) to preserve anonymity.</p>
+            <div className="max-h-72 overflow-y-auto space-y-1">
+              {postcodeEntries.map(([pc, d]) => {
+                const pct = filteredData.totalRequests > 0 ? (d.total / filteredData.totalRequests) * 100 : 0;
+                return (
+                  <div key={pc} className="flex items-center justify-between p-2 bg-slate-50 rounded text-sm">
+                    <span className="font-mono font-medium text-slate-700">{pc}</span>
+                    <div className="flex items-center gap-4">
+                      <span className="text-slate-500">{formatNumber(d.total)}</span>
+                      <span className="text-slate-400 w-14 text-right">{formatPercent(pct)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        )}
+
+        {occupationEntries.length > 0 && (
+          <Card>
+            <h3 className="font-bold text-slate-700 mb-3 flex items-center gap-2">
+              <Briefcase size={18} className="text-amber-600" />
+              Top occupations
+            </h3>
+            <p className="text-xs text-slate-500 mb-3">Partial coverage - shown for those with recorded occupations.</p>
+            <div className="max-h-72 overflow-y-auto space-y-1">
+              {occupationEntries.map(([occ, d]) => (
+                <div key={occ} className="flex items-center justify-between p-2 bg-slate-50 rounded text-sm">
+                  <span className="text-slate-700 truncate flex-1 mr-2">{occ}</span>
+                  <span className="text-slate-500">{formatNumber(d.total)}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// =====================================================================
+// Composed tab wrappers - merge multiple original tab sections under a
+// single tab heading. Sub-sections appear stacked vertically.
+// =====================================================================
+
+const SectionDivider = ({ title }) => (
+  <div className="flex items-center gap-3 mt-8 mb-3">
+    <div className="h-px bg-slate-200 flex-1" />
+    <span className="text-xs uppercase tracking-wide text-slate-500 font-semibold">{title}</span>
+    <div className="h-px bg-slate-200 flex-1" />
+  </div>
+);
+
+const DemandTab = ({ filteredData }) => {
+  const availability = filteredData.dataAvailability || {};
+  const hasPriorityOrCategory = availability.hasPriority || availability.hasCategory || availability.hasSubmittedBy || availability.hasRequestSubtype;
+  return (
+    <div className="space-y-6">
+      <SectionDivider title="Clinical demand" />
+      <ClinicalDemandTab filteredData={filteredData} />
+      {filteredData.adminRequests > 0 && (
+        <>
+          <SectionDivider title="Admin demand" />
+          <AdminDemandTab filteredData={filteredData} />
+        </>
+      )}
+      {hasPriorityOrCategory && (
+        <>
+          <SectionDivider title="Priority, category & submitter" />
+          <PriorityCategoryView filteredData={filteredData} />
+        </>
+      )}
+    </div>
+  );
+};
+
+const OutcomesAndQualityTab = ({ filteredData, data }) => (
+  <div className="space-y-6">
+    <SectionDivider title="Outcomes & conversion" />
+    <OutcomesTab filteredData={filteredData} />
+    <SectionDivider title="Quality" />
+    <QualityOutcomesTab filteredData={filteredData} data={data} />
+  </div>
+);
+
+const TrendsAndOperationsTab = ({ data, filteredData }) => (
+  <div className="space-y-6">
+    <SectionDivider title="Trends & anomalies" />
+    <TrendsTab data={data} filteredData={filteredData} />
+    <SectionDivider title="Operational insights" />
+    <OperationsTab filteredData={filteredData} />
+  </div>
+);
+
+const EquityTab = ({ filteredData }) => {
+  const availability = filteredData.dataAvailability || {};
+  const hasExtras = availability.hasPatientId || availability.hasEthnicity || availability.hasPostcode || availability.hasOccupation;
+  return (
+    <div className="space-y-6">
+      {availability.hasAge && (
+        <>
+          <SectionDivider title="Age & sex" />
+          <DemographicsTab filteredData={filteredData} />
+        </>
+      )}
+      {hasExtras && (
+        <>
+          <SectionDivider title="Patients, ethnicity & geography" />
+          <PatientEquityView filteredData={filteredData} />
+        </>
+      )}
+      {!availability.hasAge && !hasExtras && (
+        <Card className="bg-slate-50 border-2 border-dashed border-slate-300">
+          <div className="flex flex-col items-center justify-center py-16 gap-4">
+            <AlertCircle size={48} className="text-slate-300" />
+            <div className="text-center">
+              <h3 className="font-semibold text-slate-600 mb-2">No equity data in this export</h3>
+              <p className="text-sm text-slate-500">Age, ethnicity, postcode and patient identifier columns aren't present in the uploaded file.</p>
+            </div>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+};
+
+const StaffAndChannelTab = ({ filteredData }) => {
+  const availability = filteredData.dataAvailability || {};
+  return (
+    <div className="space-y-6">
+      {availability.hasOutcomeRecordedBy && (
+        <>
+          <SectionDivider title="Staff workload" />
+          <StaffWorkloadView filteredData={filteredData} />
+        </>
+      )}
+      {(availability.hasAccessMethod || availability.hasSubmissionSource) && (
+        <>
+          <SectionDivider title="Channel & source" />
+          <ChannelEfficiencyTab filteredData={filteredData} />
+        </>
+      )}
+      {!availability.hasOutcomeRecordedBy && !availability.hasAccessMethod && !availability.hasSubmissionSource && (
+        <Card className="bg-slate-50 border-2 border-dashed border-slate-300">
+          <div className="flex flex-col items-center justify-center py-16 gap-4">
+            <AlertCircle size={48} className="text-slate-300" />
+            <div className="text-center">
+              <h3 className="font-semibold text-slate-600 mb-2">No staff or channel data available</h3>
+              <p className="text-sm text-slate-500">Staff names and submission channel columns aren't present in this export.</p>
+            </div>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+};
+
+const CapacityAndForecastingTab = ({ data, filteredData }) => (
+  <div className="space-y-6">
+    <SectionDivider title="Capacity planning" />
+    <CapacityPlanningTab data={data} filteredData={filteredData} />
+    <SectionDivider title="Forecasting" />
+    <ForecastingTab filteredData={filteredData} />
+  </div>
+);
+
 // Exports Tab
 const ExportsTab = ({ data, filteredData }) => {
   const downloadCSV = useCallback((filename, headers, rows) => {
@@ -1835,7 +2397,7 @@ const ExportsTab = ({ data, filteredData }) => {
       'sla-summary.csv',
       ['SLA Threshold', 'Percentage Within'],
       Object.entries(filteredData.slaMetrics).map(([key, value]) => [
-        key.replace('within', '≤').replace('h', ' hours'),
+        key.replace('within', 'â‰¤').replace('h', ' hours'),
         value.toFixed(2),
       ])
     );
@@ -1903,7 +2465,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- OVERVIEW SECTION -->
     <div class="section">
-      <h2>📊 Executive Summary</h2>
+      <h2>ðŸ“Š Executive Summary</h2>
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-label">Total Requests</div>
@@ -1936,7 +2498,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- PERFORMANCE METRICS -->
     <div class="section">
-      <h2>⏱️ Performance Metrics</h2>
+      <h2>â±ï¸ Performance Metrics</h2>
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-label">Median Lead Time</div>
@@ -1969,7 +2531,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- SLA COMPLIANCE -->
     <div class="section">
-      <h2>✅ SLA Compliance</h2>
+      <h2>âœ… SLA Compliance</h2>
       <table>
         <thead>
           <tr>
@@ -1981,8 +2543,8 @@ const ExportsTab = ({ data, filteredData }) => {
         <tbody>
           ${Object.entries(filteredData.slaMetrics).map(([key, value]) => {
             const threshold = key.replace('within', '').replace('h', '');
-            const status = value >= 80 ? '✓ Good' : value >= 60 ? '⚠ Fair' : '✗ Poor';
-            return `<tr><td>≤ ${threshold} hours</td><td><strong>${formatPercent(value)}</strong></td><td>${status}</td></tr>`;
+            const status = value >= 80 ? 'âœ“ Good' : value >= 60 ? 'âš  Fair' : 'âœ— Poor';
+            return `<tr><td>â‰¤ ${threshold} hours</td><td><strong>${formatPercent(value)}</strong></td><td>${status}</td></tr>`;
           }).join('')}
         </tbody>
       </table>
@@ -1990,7 +2552,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- OUTCOME DISTRIBUTION -->
     <div class="section">
-      <h2>📋 Outcome Distribution</h2>
+      <h2>ðŸ“‹ Outcome Distribution</h2>
       <table>
         <thead>
           <tr>
@@ -2012,7 +2574,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- QUALITY METRICS -->
     <div class="section">
-      <h2>📊 Outcome Quality & Incompleteness</h2>
+      <h2>ðŸ“Š Outcome Quality & Incompleteness</h2>
       <div class="card">
         <div class="metric-row">
           <span class="metric-label">Timed Out / No Response Rate</span>
@@ -2039,7 +2601,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- CHANNEL EFFICIENCY -->
     <div class="section">
-      <h2>🔄 Channel Efficiency</h2>
+      <h2>ðŸ”„ Channel Efficiency</h2>
       <h3>By Access Method</h3>
       <table>
         <thead>
@@ -2086,7 +2648,7 @@ const ExportsTab = ({ data, filteredData }) => {
     <!-- TOP OUTCOMES -->
     ${filteredData.topOutcomes.length > 0 ? `
     <div class="section">
-      <h2>🎯 Top Outcomes</h2>
+      <h2>ðŸŽ¯ Top Outcomes</h2>
       <table>
         <thead>
           <tr>
@@ -2107,7 +2669,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- DEMOGRAPHICS -->
     <div class="section">
-      <h2>👥 Demographics Analysis</h2>
+      <h2>ðŸ‘¥ Demographics Analysis</h2>
       <h3>By Age Band</h3>
       <table>
         <thead>
@@ -2426,228 +2988,28 @@ export default function SystmConnectAnalysis({ data, dataQuality, onReset }) {
       if (filters.dayType === 'Weekday' && row.isWeekend) return false;
       if (filters.dayType === 'Weekend' && !row.isWeekend) return false;
 
+      // New reporting-format filters
+      if (filters.priority && filters.priority !== 'All' && row.priority !== filters.priority) return false;
+      if (filters.category && filters.category !== 'All' && row.category !== filters.category) return false;
+      if (filters.submittedBy && filters.submittedBy !== 'All' && row.submittedBy !== filters.submittedBy) return false;
+      if (filters.requestSubtype && filters.requestSubtype !== 'All' && row.requestSubtype !== filters.requestSubtype) return false;
+      if (filters.outcomeRecordedBy && filters.outcomeRecordedBy !== 'All' && row.outcomeRecordedBy !== filters.outcomeRecordedBy) return false;
+      if (filters.ethnicityGroup && filters.ethnicityGroup !== 'All' && row.ethnicityGroup !== filters.ethnicityGroup) return false;
+
       return true;
     });
   }, [data?.rows, filters]);
 
-  // Recompute analytics for filtered rows
+  // Recompute analytics for filtered rows. Delegate to the analyzer so all
+  // new format aggregations (priority, category, staff, patient stats, equity)
+  // are included automatically when the underlying data supports them.
   const filteredData = useMemo(() => {
     if (!filteredRows.length) return data?.analyzed || {};
-
-    // Recalculate all metrics for filtered data
-    const totalRequests = filteredRows.length;
-    const clinicalRequests = filteredRows.filter(r => r.type === 'Clinical').length;
-    const adminRequests = filteredRows.filter(r => r.type === 'Admin').length;
-    const completedRequests = filteredRows.filter(r => r.isCompleted).length;
-    const outcomeRecordedRequests = filteredRows.filter(r => r.hasOutcomeRecorded).length;
-    const appointmentRequests = filteredRows.filter(r => r.isAppointment).length;
-
-    // Rates
-    const completionRate = totalRequests > 0 ? (completedRequests / totalRequests) * 100 : 0;
-    const outcomeRate = totalRequests > 0 ? (outcomeRecordedRequests / totalRequests) * 100 : 0;
-    const appointmentConversionRate = totalRequests > 0 ? (appointmentRequests / totalRequests) * 100 : 0;
-    const avoidedAppointmentRate = totalRequests > 0 ? ((totalRequests - appointmentRequests) / totalRequests) * 100 : 0;
-    const requestsPer1000 = listSize ? (totalRequests / listSize) * 1000 : null;
-
-    // Outcome groups
-    const outcomeGroupCounts = {};
-    filteredRows.forEach(r => {
-      const group = r.outcomeGroup || 'Other / Unknown';
-      outcomeGroupCounts[group] = (outcomeGroupCounts[group] || 0) + 1;
-    });
-
-    // Top outcomes
-    const outcomeCounts = {};
-    filteredRows.forEach(r => {
-      if (r.outcome) outcomeCounts[r.outcome] = (outcomeCounts[r.outcome] || 0) + 1;
-    });
-    const topOutcomes = Object.entries(outcomeCounts).sort((a, b) => b[1] - a[1]).slice(0, 10);
-
-    // Appointment subtypes
-    const appointmentSubtypeCounts = {};
-    filteredRows.filter(r => r.isAppointment).forEach(r => {
-      const subtype = r.appointmentSubtype || 'Other Appointment';
-      appointmentSubtypeCounts[subtype] = (appointmentSubtypeCounts[subtype] || 0) + 1;
-    });
-
-    // Timing
-    const leadTimes = filteredRows.map(r => r.leadTimeMinutes).filter(v => v !== null && v >= 0).sort((a, b) => a - b);
-    const medianLeadTime = leadTimes.length > 0 ? leadTimes[Math.floor(leadTimes.length / 2)] : null;
-
-    const timeToOutcomes = filteredRows.map(r => r.timeToOutcomeMinutes).filter(v => v !== null && v >= 0).sort((a, b) => a - b);
-    const medianTimeToOutcome = timeToOutcomes.length > 0 ? timeToOutcomes[Math.floor(timeToOutcomes.length / 2)] : null;
-
-    // SLA metrics
-    const slaMetrics = {};
-    [2, 4, 8, 24, 48].forEach(hours => {
-      const threshold = hours * 60;
-      const withinSla = timeToOutcomes.filter(t => t <= threshold).length;
-      slaMetrics[`within${hours}h`] = timeToOutcomes.length > 0 ? (withinSla / timeToOutcomes.length) * 100 : 0;
-    });
-
-    // By day of week
-    const byDayOfWeek = { Monday: 0, Tuesday: 0, Wednesday: 0, Thursday: 0, Friday: 0, Saturday: 0, Sunday: 0 };
-    filteredRows.forEach(r => { if (r.dow) byDayOfWeek[r.dow]++; });
-
-    // By hour
-    const byHour = {};
-    for (let h = 0; h < 24; h++) byHour[h] = 0;
-    filteredRows.forEach(r => { if (r.hourOfDay !== null) byHour[r.hourOfDay]++; });
-
-    // Peak
-    const peakHour = Object.entries(byHour).sort((a, b) => b[1] - a[1])[0];
-    const peakDay = Object.entries(byDayOfWeek).sort((a, b) => b[1] - a[1])[0];
-
-    // Weekend share
-    const weekendRequests = filteredRows.filter(r => r.isWeekend).length;
-    const weekendShare = totalRequests > 0 ? (weekendRequests / totalRequests) * 100 : 0;
-
-    // Heatmap
-    const heatmapData = {};
-    Object.keys(byDayOfWeek).forEach(day => {
-      heatmapData[day] = {};
-      for (let h = 0; h < 24; h++) heatmapData[day][h] = 0;
-    });
-    filteredRows.forEach(r => {
-      if (r.dow && r.hourOfDay !== null) heatmapData[r.dow][r.hourOfDay]++;
-    });
-
-    // By date
-    const byDate = {};
-    filteredRows.forEach(r => {
-      if (r.submittedDt) {
-        const dateKey = r.submittedDt.toISOString().split('T')[0];
-        if (!byDate[dateKey]) byDate[dateKey] = { total: 0, clinical: 0, admin: 0, appointments: 0 };
-        byDate[dateKey].total++;
-        if (r.type === 'Clinical') byDate[dateKey].clinical++;
-        if (r.type === 'Admin') byDate[dateKey].admin++;
-        if (r.isAppointment) byDate[dateKey].appointments++;
-      }
-    });
-
-    // Rolling 7-day
-    const sortedDates = Object.keys(byDate).sort();
-    const rolling7Day = [];
-    for (let i = 6; i < sortedDates.length; i++) {
-      const window = sortedDates.slice(i - 6, i + 1);
-      const avg = window.reduce((sum, d) => sum + byDate[d].total, 0) / 7;
-      rolling7Day.push({ date: sortedDates[i], value: Math.round(avg * 10) / 10 });
-    }
-
-    // Demographics
-    const byAgeBand = {};
-    AGE_BANDS.forEach(b => byAgeBand[b.label] = { total: 0, appointments: 0, timedOut: 0 });
-    byAgeBand['Unknown'] = { total: 0, appointments: 0, timedOut: 0 };
-    filteredRows.forEach(r => {
-      const band = r.ageBand || 'Unknown';
-      if (byAgeBand[band]) {
-        byAgeBand[band].total++;
-        if (r.isAppointment) byAgeBand[band].appointments++;
-        if (r.outcomeGroup === 'Timed out / No response') byAgeBand[band].timedOut++;
-      }
-    });
-
-    const bySex = {};
-    filteredRows.forEach(r => {
-      const sex = r.sex || 'Unknown';
-      if (!bySex[sex]) bySex[sex] = { total: 0, appointments: 0 };
-      bySex[sex].total++;
-      if (r.isAppointment) bySex[sex].appointments++;
-    });
-
-    // Specific rates
-    const timedOutCount = filteredRows.filter(r => r.outcomeGroup === 'Timed out / No response').length;
-    const timedOutRate = totalRequests > 0 ? (timedOutCount / totalRequests) * 100 : 0;
-    const inappropriateCount = filteredRows.filter(r => r.outcomeGroup === 'Inappropriate / Rejected').length;
-    const inappropriateRate = totalRequests > 0 ? (inappropriateCount / totalRequests) * 100 : 0;
-    const signpostingCount = filteredRows.filter(r => r.outcomeGroup === 'Signposting / Redirect').length;
-    const signpostingRate = totalRequests > 0 ? (signpostingCount / totalRequests) * 100 : 0;
-    const prescriptionCount = filteredRows.filter(r => r.outcomeGroup === 'Prescription / Meds').length;
-    const prescriptionRate = totalRequests > 0 ? (prescriptionCount / totalRequests) * 100 : 0;
-    const adviceCount = filteredRows.filter(r => r.outcomeGroup === 'Advice / Self-care').length;
-    const adviceRate = totalRequests > 0 ? (adviceCount / totalRequests) * 100 : 0;
-
-    // Channel analysis
-    const byAccessMethod = {};
-    filteredRows.forEach(r => {
-      const method = r.accessMethod || 'Unknown';
-      if (!byAccessMethod[method]) byAccessMethod[method] = { total: 0, appointments: 0 };
-      byAccessMethod[method].total++;
-      if (r.isAppointment) byAccessMethod[method].appointments++;
-    });
-
-    const bySubmissionSource = {};
-    filteredRows.forEach(r => {
-      const source = r.submissionSource || 'Unknown';
-      if (!bySubmissionSource[source]) bySubmissionSource[source] = { total: 0, appointments: 0 };
-      bySubmissionSource[source].total++;
-      if (r.isAppointment) bySubmissionSource[source].appointments++;
-    });
-
-    const byResponsePreference = {};
-    filteredRows.forEach(r => {
-      const pref = r.responsePreference || 'Unknown';
-      if (!byResponsePreference[pref]) byResponsePreference[pref] = { total: 0, appointments: 0 };
-      byResponsePreference[pref].total++;
-      if (r.isAppointment) byResponsePreference[pref].appointments++;
-    });
-
-    const byClinicalProblemType = {};
-    filteredRows.filter(r => r.type === 'Clinical').forEach(r => {
-      const type = r.clinicalProblemType || 'Unknown';
-      byClinicalProblemType[type] = (byClinicalProblemType[type] || 0) + 1;
-    });
-
-    const byAdminActivityType = {};
-    filteredRows.filter(r => r.type === 'Admin').forEach(r => {
-      const type = r.adminActivityType || 'Unknown';
-      byAdminActivityType[type] = (byAdminActivityType[type] || 0) + 1;
-    });
-
-    return {
-      ...data?.analyzed,
-      totalRequests,
-      clinicalRequests,
-      adminRequests,
-      completedRequests,
-      outcomeRecordedRequests,
-      appointmentRequests,
-      completionRate,
-      outcomeRate,
-      appointmentConversionRate,
-      avoidedAppointmentRate,
-      requestsPer1000,
-      outcomeGroupCounts,
-      topOutcomes,
-      appointmentSubtypeCounts,
-      medianLeadTime,
-      medianTimeToOutcome,
-      slaMetrics,
-      byDayOfWeek,
-      byHour,
-      peakHour: peakHour ? { hour: parseInt(peakHour[0]), count: peakHour[1] } : null,
-      peakDay: peakDay ? { day: peakDay[0], count: peakDay[1] } : null,
-      weekendShare,
-      heatmapData,
-      byDate,
-      rolling7Day,
-      byAgeBand,
-      bySex,
-      timedOutRate,
-      inappropriateRate,
-      signpostingRate,
-      prescriptionRate,
-      adviceRate,
-      byAccessMethod,
-      bySubmissionSource,
-      byResponsePreference,
-      byClinicalProblemType,
-      byAdminActivityType,
-    };
+    const analyzed = analyzeSystmConnectData(filteredRows, listSize);
+    return analyzed || data?.analyzed || {};
   }, [filteredRows, data?.analyzed, listSize]);
 
-  // Available tabs (hide Admin if no admin data)
-  // Calculate data span
+  // Calculate data span (used to gate min-days-dependent tabs)
   const dataSpanDays = useMemo(() => {
     const dateKeys = Object.keys(filteredData.byDate || {});
     if (dateKeys.length < 2) return 0;
@@ -2658,23 +3020,18 @@ export default function SystmConnectAnalysis({ data, dataQuality, onReset }) {
 
   const availableTabs = useMemo(() => {
     return TABS.map(tab => {
-      const disabled = {
-        requiresAdmin: tab.requiresAdmin && !data?.analyzed?.hasAdminData,
-        insufficientData: tab.minDays && dataSpanDays < tab.minDays,
-      };
-      const disabledReason = disabled.requiresAdmin
-        ? 'No admin data in this dataset'
-        : disabled.insufficientData
+      const insufficientData = tab.minDays && dataSpanDays < tab.minDays;
+      const disabledReason = insufficientData
         ? `Requires ${tab.minDays} days of data (you have ${dataSpanDays})`
         : null;
 
       return {
         ...tab,
-        disabled: disabled.requiresAdmin || disabled.insufficientData,
+        disabled: !!insufficientData,
         disabledReason,
       };
     });
-  }, [data?.analyzed?.hasAdminData, dataSpanDays]);
+  }, [dataSpanDays]);
 
   // Date range text
   const dateRangeText = useMemo(() => {
@@ -2736,19 +3093,15 @@ export default function SystmConnectAnalysis({ data, dataQuality, onReset }) {
         ))}
       </div>
 
-      {/* Tab Content */}
+      {/* Tab Content - consolidated 10-tab layout */}
       {activeTab === 'overview' && <OverviewTab data={data} filteredData={filteredData} />}
-      {activeTab === 'demand-clinical' && <ClinicalDemandTab filteredData={filteredData} />}
-      {activeTab === 'demand-admin' && <AdminDemandTab filteredData={filteredData} />}
-      {activeTab === 'outcomes' && <OutcomesTab filteredData={filteredData} />}
+      {activeTab === 'demand' && <DemandTab filteredData={filteredData} />}
+      {activeTab === 'outcomes' && <OutcomesAndQualityTab filteredData={filteredData} data={data} />}
       {activeTab === 'timeliness' && <TimelinessTab filteredData={filteredData} />}
-      {activeTab === 'trends' && <TrendsTab data={data} filteredData={filteredData} />}
-      {activeTab === 'efficiency' && <ChannelEfficiencyTab filteredData={filteredData} />}
-      {activeTab === 'quality' && <QualityOutcomesTab filteredData={filteredData} data={data} />}
-      {activeTab === 'capacity' && <CapacityPlanningTab data={data} filteredData={filteredData} />}
-      {activeTab === 'forecasting' && <ForecastingTab filteredData={filteredData} />}
-      {activeTab === 'demographics' && <DemographicsTab filteredData={filteredData} />}
-      {activeTab === 'operations' && <OperationsTab filteredData={filteredData} />}
+      {activeTab === 'trends' && <TrendsAndOperationsTab data={data} filteredData={filteredData} />}
+      {activeTab === 'equity' && <EquityTab filteredData={filteredData} />}
+      {activeTab === 'staff' && <StaffAndChannelTab filteredData={filteredData} />}
+      {activeTab === 'capacity' && <CapacityAndForecastingTab data={data} filteredData={filteredData} />}
       {activeTab === 'data-quality' && <DataQualityTab dataQuality={dataQuality} filteredData={filteredData} />}
       {activeTab === 'exports' && <ExportsTab data={data} filteredData={filteredData} />}
     </div>

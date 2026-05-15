@@ -953,10 +953,14 @@ export default function TriageSlotAnalysis() {
           throw new Error('No valid data found in uploaded files');
         }
 
-        // Deduplicate rows based on key fields (submittedDt + odsCode + age + type + outcome)
+        // Deduplicate rows. For the new reporting format we have a Patient ID
+        // and a precise submitted timestamp - those plus outcome uniquely identify
+        // a contact. For the legacy format we fall back to the previous key.
         const seen = new Set();
         const deduplicatedRows = allRows.filter(row => {
-          const key = `${row.submittedDt?.getTime() || ''}-${row.odsCode}-${row.age}-${row.type}-${row.clinicalProblemType || row.adminActivityType || ''}-${row.outcome || ''}`;
+          const key = row.patientId
+            ? `${row.submittedDt?.getTime() || ''}-${row.patientId}-${row.outcome || ''}-${row.category || ''}`
+            : `${row.submittedDt?.getTime() || ''}-${row.odsCode}-${row.age}-${row.type}-${row.clinicalProblemType || row.adminActivityType || ''}-${row.outcome || ''}`;
           if (seen.has(key)) return false;
           seen.add(key);
           return true;
