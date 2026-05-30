@@ -40,6 +40,7 @@ import dec25 from './GPAD_Annex1_Practice_Level_Breakdown_Summary_December_2025.
 import jan26 from './GPAD_Annex1_Practice_Level_Breakdown_Summary_January_2026.xlsx?url';
 import feb26 from './GPAD_Annex1_Practice_Level_Breakdown_Summary_February_2026.xlsx?url';
 import mar26 from './GPAD_Annex1_Practice_Level_Breakdown_Summary_March_2026.xlsx?url';
+import apr26 from './GPAD_Annex1_Practice_Level_Breakdown_Summary_April_2026.xlsx?url';
 
 /**
  * Map of month strings to file URLs
@@ -81,6 +82,7 @@ export const APPOINTMENT_FILES = {
   'January 2026': jan26,
   'February 2026': feb26,
   'March 2026': mar26,
+  'April 2026': apr26,
 };
 
 /**
@@ -123,6 +125,7 @@ export const MONTHS_ORDERED = [
   'January 2026',
   'February 2026',
   'March 2026',
+  'April 2026',
 ];
 
 /**
@@ -134,7 +137,7 @@ export const MONTHS_NEWEST_FIRST = [...MONTHS_ORDERED].reverse();
  * Priority months for initial loading (just the most recent for fast startup)
  */
 export const PRIORITY_MONTHS = [
-  'March 2026',
+  'April 2026',
   // Additional months loaded on demand when user selects a practice
 ];
 
@@ -174,7 +177,7 @@ export function getLatestMonths(count = 3) {
 
 /**
  * Get months where all data sources overlap (appointments, telephony, OC)
- * Telephony: Oct 2025-Mar 2026
+ * Telephony: Oct 2025-Apr 2026
  * OC: Apr 2024 onwards
  */
 export const FULL_DATA_MONTHS = [
@@ -184,6 +187,7 @@ export const FULL_DATA_MONTHS = [
   'January 2026',
   'February 2026',
   'March 2026',
+  'April 2026',
 ];
 
 /**
