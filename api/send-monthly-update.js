@@ -8,6 +8,7 @@ import {
 import { sendBatch, getAppUrl } from './_lib/sendEmail.js';
 import { monthlyUpdateEmail } from './_lib/emailTemplates.js';
 import { listActiveNewsAdmin } from './_lib/newsStoreAdmin.js';
+import { loadPracticeNameMap, resolvePracticeName } from './_lib/practiceNames.js';
 
 const FAILURE_LOG_CAP = 50;
 
@@ -43,6 +44,9 @@ export default async function handler(req, res) {
 
     const newsItems = await listActiveNewsAdmin();
     const appUrl = getAppUrl();
+    // Resolve real practice names from published data so emails never fall back
+    // to a bare ODS code for subscriptions missing a stored practiceName.
+    const nameMap = await loadPracticeNameMap();
 
     if (targeted === 0) {
       const dispatchId = await logDispatch({
@@ -76,7 +80,7 @@ export default async function handler(req, res) {
       const tpl = monthlyUpdateEmail({
         appUrl,
         month,
-        practiceName: sub.practiceName || sub.odsCode,
+        practiceName: resolvePracticeName(sub, nameMap),
         odsCode: sub.odsCode,
         newsItems,
         unsubscribeToken: sub.unsubscribeToken,
