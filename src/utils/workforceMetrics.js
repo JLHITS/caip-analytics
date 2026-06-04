@@ -10,6 +10,7 @@
 import { getDaysInMonth } from './demandCapacityMetrics.js';
 
 export const DEFAULT_WORKING_DAYS = 21;
+export const PATIENTS_PER_WTE_NEUTRAL_TOLERANCE = 0.1;
 
 export const defaultCapacityAssumptions = {
   workingDaysPerMonth: DEFAULT_WORKING_DAYS,
@@ -90,6 +91,81 @@ export function calculateDerivedWorkforceMetrics(totals, listSize) {
     adminToClinicalRatio: clinicalWte > 0 ? nonClinicalWte / clinicalWte : null,
     arrsPctClinical: clinicalWte > 0 ? (arrsWte / clinicalWte) * 100 : null,
     skillMixIndex: clinicalWte > 0 ? (clinicalWte - gpWte) / clinicalWte : null,
+  };
+}
+
+export function calculateWorkforceBenchmark(practices = []) {
+  const validPractices = practices.filter(Boolean);
+  const practiceCount = validPractices.length;
+  const roleWteTotals = Object.fromEntries(ROLE_GROUP_ORDER.map((roleGroup) => [roleGroup, 0]));
+  const workforceTotals = {
+    totalWte: 0,
+    totalWteGP: 0,
+    totalWteClinical: 0,
+    totalWteNonClinical: 0,
+  };
+  let listSize = 0;
+
+  validPractices.forEach((practice) => {
+    listSize += practice?.listSize || 0;
+
+    const totals = practice?.workforce?.totals || {};
+    workforceTotals.totalWte += totals.totalWte || 0;
+    workforceTotals.totalWteGP += totals.totalWteGP || 0;
+    workforceTotals.totalWteClinical += totals.totalWteClinical || 0;
+    workforceTotals.totalWteNonClinical += totals.totalWteNonClinical || 0;
+
+    (practice?.workforce?.records || []).forEach((record) => {
+      if (!Object.prototype.hasOwnProperty.call(roleWteTotals, record.roleGroup)) return;
+      roleWteTotals[record.roleGroup] += record.wte || 0;
+    });
+  });
+
+  const average = (value) => (practiceCount > 0 ? value / practiceCount : null);
+  const patientsPerWte = (wte) => (listSize > 0 && wte > 0 ? listSize / wte : null);
+
+  return {
+    practiceCount,
+    listSize,
+    averageWte: {
+      gp: average(workforceTotals.totalWteGP),
+      clinical: average(workforceTotals.totalWteClinical),
+      admin: average(workforceTotals.totalWteNonClinical),
+      total: average(workforceTotals.totalWte),
+    },
+    patientsPerGpWte: patientsPerWte(workforceTotals.totalWteGP),
+    patientsPerClinicalWte: patientsPerWte(workforceTotals.totalWteClinical),
+    roleWteTotals,
+    rolePatientsPerWte: Object.fromEntries(
+      ROLE_GROUP_ORDER.map((roleGroup) => [roleGroup, patientsPerWte(roleWteTotals[roleGroup])])
+    ),
+  };
+}
+
+export function comparePatientsPerWte(
+  value,
+  benchmark,
+  tolerance = PATIENTS_PER_WTE_NEUTRAL_TOLERANCE
+) {
+  if (!(value > 0) || !(benchmark > 0)) {
+    return {
+      status: 'unavailable',
+      lowerBound: null,
+      upperBound: null,
+      differencePct: null,
+    };
+  }
+
+  const safeTolerance = Math.max(0, Number(tolerance) || 0);
+  const lowerBound = benchmark * (1 - safeTolerance);
+  const upperBound = benchmark * (1 + safeTolerance);
+  const differencePct = ((value - benchmark) / benchmark) * 100;
+
+  return {
+    status: value < lowerBound ? 'good' : value > upperBound ? 'bad' : 'neutral',
+    lowerBound,
+    upperBound,
+    differencePct,
   };
 }
 

@@ -10,6 +10,8 @@ import {
   calculateWorkforceTotals,
   calculateDerivedWorkforceMetrics,
   calculateCapacityModel,
+  calculateWorkforceBenchmark,
+  comparePatientsPerWte,
 } from '../src/utils/workforceMetrics.js';
 
 const fixturePath = path.join(process.cwd(), 'tests', 'fixtures', 'workforce-sample.csv');
@@ -90,4 +92,23 @@ test('calculateCapacityModel builds role capacities', () => {
   assert.ok(capacity.totalTheoretical > 3000);
   assert.ok(Math.abs(capacity.totalTheoretical - 3974) < 5);
   assert.ok(capacity.roleCapacity.GP_PARTNER.theoretical > 900);
+});
+
+test('calculateWorkforceBenchmark builds weighted overall and role benchmarks', () => {
+  const rows = loadFixture();
+  const dataset = buildWorkforceDataset(rows, 'November 2025');
+  const benchmark = calculateWorkforceBenchmark(dataset.practices);
+
+  assert.equal(benchmark.practiceCount, 2);
+  assert.equal(benchmark.listSize, 18000);
+  assert.ok(Math.abs(benchmark.averageWte.gp - 2.6) < 0.01);
+  assert.ok(Math.abs(benchmark.patientsPerGpWte - (18000 / 5.2)) < 0.01);
+  assert.ok(Math.abs(benchmark.rolePatientsPerWte.GP_PARTNER - 6000) < 0.01);
+});
+
+test('comparePatientsPerWte applies lower-good neutral benchmark bands', () => {
+  assert.equal(comparePatientsPerWte(850, 1000).status, 'good');
+  assert.equal(comparePatientsPerWte(1050, 1000).status, 'neutral');
+  assert.equal(comparePatientsPerWte(1200, 1000).status, 'bad');
+  assert.equal(comparePatientsPerWte(null, 1000).status, 'unavailable');
 });

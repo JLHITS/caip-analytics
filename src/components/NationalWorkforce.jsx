@@ -1,15 +1,30 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import { Bar, Doughnut } from 'react-chartjs-2';
-import { AlertTriangle, BarChart3, ChevronDown, ChevronUp, Info, SlidersHorizontal, Table2, TrendingUp, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  Info,
+  Minus,
+  SlidersHorizontal,
+  Table2,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 
 import Card from './ui/Card';
 import MetricCard from './ui/MetricCard';
+import WorkforceComparisonTable from './workforce/WorkforceComparisonTable';
 
 import {
   ROLE_GROUPS,
   ROLE_LABELS,
+  ROLE_GROUP_ORDER,
   CLINICAL_ROLE_GROUPS,
   GP_ROLE_GROUPS,
   DEFAULT_APPOINTMENTS_PER_WTE_DAY,
@@ -28,7 +43,10 @@ import {
   calculateWorkforceDemandMetrics,
   calculateCapacityModel,
   calculateCapacityPressureScore,
+  calculateWorkforceBenchmark,
+  comparePatientsPerWte,
   defaultCapacityAssumptions,
+  PATIENTS_PER_WTE_NEUTRAL_TOLERANCE,
 } from '../utils/workforceMetrics';
 import { loadWorkforceData, loadWorkforceDefinitions } from '../data/dataLoader';
 import { commonOptions, donutOptions } from '../constants/chartConfigs';
@@ -42,6 +60,7 @@ const TAB_OPTIONS = [
   { id: 'overview', label: 'Overview', icon: BarChart3 },
   { id: 'capacity', label: 'Capacity & Utilisation', icon: SlidersHorizontal },
   { id: 'breakdown', label: 'Breakdown', icon: Table2 },
+  { id: 'compare', label: 'Compare', icon: Users },
   { id: 'demand', label: 'Workforce vs Demand', icon: TrendingUp },
   { id: 'risk', label: 'Risk & Planning', icon: AlertTriangle },
 ];
@@ -61,6 +80,57 @@ const formatRatio = (value) => {
   if (value === null || value === undefined || Number.isNaN(value)) return 'N/A';
   return `${value.toFixed(2)}:1`;
 };
+
+const normalisePcnIdentity = (value) => {
+  const normalised = String(value || '').trim().toLowerCase();
+  return ['', 'na', 'n/a', 'unaligned', 'unmapped'].includes(normalised) ? '' : normalised;
+};
+
+const PatientsPerWteIndicator = ({ comparison }) => {
+  if (comparison.status === 'unavailable') {
+    return <span className="text-[11px] text-slate-400">Not comparable</span>;
+  }
+
+  const config = {
+    good: {
+      Icon: ArrowDown,
+      className: 'border-green-200 bg-green-50 text-green-700',
+      label: `${Math.abs(comparison.differencePct).toFixed(0)}% lower (good)`,
+    },
+    neutral: {
+      Icon: Minus,
+      className: 'border-slate-400 bg-white text-slate-950',
+      label: `Within ±${PATIENTS_PER_WTE_NEUTRAL_TOLERANCE * 100}%`,
+    },
+    bad: {
+      Icon: ArrowUp,
+      className: 'border-red-200 bg-red-50 text-red-700',
+      label: `${Math.abs(comparison.differencePct).toFixed(0)}% higher (bad)`,
+    },
+  }[comparison.status];
+  const Icon = config.Icon;
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${config.className}`}
+      title={`Neutral range: ${formatNumber(comparison.lowerBound, 0)} to ${formatNumber(comparison.upperBound, 0)} patients per WTE`}
+    >
+      <Icon size={12} />
+      {config.label}
+    </span>
+  );
+};
+
+const BenchmarkComparisonCell = ({ benchmark, comparison }) => (
+  <div className="flex flex-col items-end gap-1">
+    <span className="font-mono text-slate-700">
+      {benchmark !== null && benchmark !== undefined ? formatNumber(benchmark, 0) : 'N/A'}
+    </span>
+    {benchmark !== null && benchmark !== undefined && (
+      <PatientsPerWteIndicator comparison={comparison} />
+    )}
+  </div>
+);
 
 /**
  * National Spectrum Visualizer - Shows where a practice sits on the national workforce spectrum
@@ -237,6 +307,7 @@ const NationalWorkforce = ({
   const [workforceData, setWorkforceData] = useState(null);
   const [definitions, setDefinitions] = useState(null);
   const [showDictionary, setShowDictionary] = useState(false);
+  const [showComparisonAverages, setShowComparisonAverages] = useState(false);
   const [dictionaryFilter, setDictionaryFilter] = useState('');
   const [breakdownSort, setBreakdownSort] = useState({ field: 'wte', direction: 'desc' });
   const [breakdownFilter, setBreakdownFilter] = useState('');
@@ -372,6 +443,113 @@ const NationalWorkforce = ({
   const derivedMetrics = useMemo(() => (
     calculateDerivedWorkforceMetrics(totals, practiceData?.listSize || 0)
   ), [totals, practiceData]);
+
+  const pcnPractices = useMemo(() => {
+    if (!monthData?.practices || !practiceData) return [];
+
+    const pcnCode = normalisePcnIdentity(practiceData.pcnCode || selectedPractice?.pcnCode);
+    const pcnName = normalisePcnIdentity(practiceData.pcnName || selectedPractice?.pcnName);
+
+    if (pcnCode) {
+      return monthData.practices.filter(
+        (practice) => normalisePcnIdentity(practice.pcnCode) === pcnCode
+      );
+    }
+
+    if (pcnName) {
+      return monthData.practices.filter(
+        (practice) => normalisePcnIdentity(practice.pcnName) === pcnName
+      );
+    }
+
+    return [];
+  }, [monthData, practiceData, selectedPractice]);
+
+  const nationalBenchmark = useMemo(
+    () => calculateWorkforceBenchmark(monthData?.practices || []),
+    [monthData]
+  );
+
+  const pcnBenchmark = useMemo(
+    () => calculateWorkforceBenchmark(pcnPractices),
+    [pcnPractices]
+  );
+
+  const pcnDisplayName = normalisePcnIdentity(practiceData?.pcnName || selectedPractice?.pcnName)
+    ? practiceData?.pcnName || selectedPractice?.pcnName
+    : 'Your PCN';
+
+  const overallComparisonRows = useMemo(() => {
+    const rows = [
+      {
+        practice: {
+          odsCode: practiceData?.odsCode,
+          gpName: practiceData?.gpName || selectedPractice?.gpName || 'Selected practice',
+        },
+        workforce: {
+          gpWte: totals.totalWteGP,
+          clinicalWte: totals.totalWteClinical,
+          adminWte: totals.totalWteNonClinical,
+          totalWte: totals.totalWte,
+          patientsPerGpWte: derivedMetrics.patientsPerGpWte,
+          patientsPerClinicalWte: derivedMetrics.patientsPerClinicalWte,
+          hasData: true,
+        },
+        color: NHS_BLUE,
+      },
+    ];
+
+    const addBenchmarkRow = (key, label, color, benchmark) => {
+      if (!benchmark?.practiceCount) return;
+      rows.push({
+        practice: { odsCode: key, gpName: label },
+        workforce: {
+          gpWte: benchmark.averageWte.gp,
+          clinicalWte: benchmark.averageWte.clinical,
+          adminWte: benchmark.averageWte.admin,
+          totalWte: benchmark.averageWte.total,
+          patientsPerGpWte: benchmark.patientsPerGpWte,
+          patientsPerClinicalWte: benchmark.patientsPerClinicalWte,
+          hasData: true,
+        },
+        color,
+      });
+    };
+
+    addBenchmarkRow('__pcn_average__', `${pcnDisplayName} average`, '#7c3aed', pcnBenchmark);
+    addBenchmarkRow('__national_average__', 'National average', '#0f172a', nationalBenchmark);
+
+    return rows;
+  }, [derivedMetrics, nationalBenchmark, pcnBenchmark, pcnDisplayName, practiceData, selectedPractice, totals]);
+
+  const roleComparisonRows = useMemo(() => {
+    const availableRoles = new Set(
+      (practiceData?.workforce?.records || []).map((record) => record.roleGroup)
+    );
+    const listSize = practiceData?.listSize || 0;
+
+    return ROLE_GROUP_ORDER
+      .filter((roleGroup) => availableRoles.has(roleGroup))
+      .map((roleGroup) => {
+        const practiceWte = roleTotals?.[roleGroup]?.wte || 0;
+        const practicePatientsPerWte = practiceWte > 0 && listSize > 0
+          ? listSize / practiceWte
+          : null;
+        const pcnPatientsPerWte = pcnBenchmark.rolePatientsPerWte[roleGroup];
+        const nationalPatientsPerWte = nationalBenchmark.rolePatientsPerWte[roleGroup];
+
+        return {
+          roleGroup,
+          label: ROLE_LABELS[roleGroup] || roleGroup,
+          practiceWte,
+          practicePatientsPerWte,
+          pcnPatientsPerWte,
+          nationalPatientsPerWte,
+          pcnComparison: comparePatientsPerWte(practicePatientsPerWte, pcnPatientsPerWte),
+          nationalComparison: comparePatientsPerWte(practicePatientsPerWte, nationalPatientsPerWte),
+        };
+      });
+  }, [nationalBenchmark, pcnBenchmark, practiceData, roleTotals]);
 
   const appointmentMonthData = appointmentData?.[selectedMonth] || appointmentData?.[effectiveMonth];
   const telephonyMonthData = telephonyData?.[selectedMonth] || telephonyData?.[effectiveMonth];
@@ -1013,6 +1191,139 @@ const NationalWorkforce = ({
               </p>
             </Card>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'compare' && (
+        <div className="space-y-6">
+          <Card>
+            <button
+              type="button"
+              onClick={() => setShowComparisonAverages((prev) => !prev)}
+              aria-expanded={showComparisonAverages}
+              className="flex w-full items-center justify-between gap-4 text-left"
+            >
+              <div>
+                <h3 className="font-semibold text-slate-700">
+                  See national &amp; your PCN patients per WTE averages
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Weighted averages for every role, calculated as total registered patients divided by total recorded role WTE.
+                </p>
+              </div>
+              {showComparisonAverages ? (
+                <ChevronUp size={18} className="shrink-0 text-slate-500" />
+              ) : (
+                <ChevronDown size={18} className="shrink-0 text-slate-500" />
+              )}
+            </button>
+
+            {showComparisonAverages && (
+              <div className="mt-4 overflow-auto border border-slate-200 rounded-lg">
+                <table className="min-w-full text-sm">
+                  <thead className="bg-slate-50 text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3 text-left">Role</th>
+                      <th className="px-4 py-3 text-right">{pcnDisplayName} patients / WTE</th>
+                      <th className="px-4 py-3 text-right">National patients / WTE</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ROLE_GROUP_ORDER.map((roleGroup) => (
+                      <tr key={roleGroup} className="border-t border-slate-100">
+                        <td className="px-4 py-3 font-medium text-slate-700">
+                          {ROLE_LABELS[roleGroup] || roleGroup}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-slate-600">
+                          {formatNumber(pcnBenchmark.rolePatientsPerWte[roleGroup], 0)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-slate-600">
+                          {formatNumber(nationalBenchmark.rolePatientsPerWte[roleGroup], 0)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          <WorkforceComparisonTable
+            rows={overallComparisonRows}
+            title="Overall Workforce Comparison"
+            description="The same overall measures shown on the main Compare tab. PCN and national WTE values are averages per practice; patients-per-WTE values are weighted benchmarks."
+          />
+
+          <Card>
+            <div className="flex flex-col gap-3 mb-4 lg:flex-row lg:items-start lg:justify-between">
+              <div>
+                <h3 className="font-semibold text-slate-700">Patients per WTE by Role</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Compare each role from Breakdown with {pcnDisplayName} and national workforce benchmarks.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-1 text-green-700">
+                  <ArrowDown size={12} />
+                  Lower is good
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-slate-400 bg-white px-2 py-1 text-slate-950">
+                  <Minus size={12} />
+                  Within ±{PATIENTS_PER_WTE_NEUTRAL_TOLERANCE * 100}% is neutral
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-1 text-red-700">
+                  <ArrowUp size={12} />
+                  Higher is bad
+                </span>
+              </div>
+            </div>
+
+            <div className="overflow-auto border border-slate-200 rounded-lg">
+              <table className="min-w-[900px] w-full text-sm">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3 text-left">Role</th>
+                    <th className="px-4 py-3 text-right">Practice WTE</th>
+                    <th className="px-4 py-3 text-right">Practice patients / WTE</th>
+                    <th className="px-4 py-3 text-right">{pcnDisplayName} average</th>
+                    <th className="px-4 py-3 text-right">National average</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {roleComparisonRows.map((row) => (
+                    <tr key={row.roleGroup} className="border-t border-slate-100 hover:bg-slate-50">
+                      <td className="px-4 py-3 font-medium text-slate-700">{row.label}</td>
+                      <td className="px-4 py-3 text-right font-mono text-slate-600">
+                        {formatNumber(row.practiceWte, 2)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-slate-700">
+                        {row.practicePatientsPerWte !== null
+                          ? formatNumber(row.practicePatientsPerWte, 0)
+                          : <span className="font-sans text-xs text-slate-400">No WTE recorded</span>}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <BenchmarkComparisonCell
+                          benchmark={row.pcnPatientsPerWte}
+                          comparison={row.pcnComparison}
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <BenchmarkComparisonCell
+                          benchmark={row.nationalPatientsPerWte}
+                          comparison={row.nationalComparison}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="text-xs text-slate-500 mt-3">
+              Neutral indicators mark practice values within ±{PATIENTS_PER_WTE_NEUTRAL_TOLERANCE * 100}% of the relevant benchmark.
+              Roles with no recorded practice WTE cannot be compared.
+            </p>
+          </Card>
         </div>
       )}
 
