@@ -95,7 +95,7 @@ const PatientsPerWteIndicator = ({ comparison }) => {
     good: {
       Icon: ArrowDown,
       className: 'border-green-200 bg-green-50 text-green-700',
-      label: `${Math.abs(comparison.differencePct).toFixed(0)}% lower (good)`,
+      label: `${Math.abs(comparison.differencePct).toFixed(0)}% lower`,
     },
     neutral: {
       Icon: Minus,
@@ -105,7 +105,7 @@ const PatientsPerWteIndicator = ({ comparison }) => {
     bad: {
       Icon: ArrowUp,
       className: 'border-red-200 bg-red-50 text-red-700',
-      label: `${Math.abs(comparison.differencePct).toFixed(0)}% higher (bad)`,
+      label: `${Math.abs(comparison.differencePct).toFixed(0)}% higher`,
     },
   }[comparison.status];
   const Icon = config.Icon;
