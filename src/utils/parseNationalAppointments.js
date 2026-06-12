@@ -219,6 +219,13 @@ function parseTable2a(rawData) {
     waitData.total = total;
     waitData.sameDayPct = total > 0 ? (waitData.sameDay / total) * 100 : 0;
     waitData.withinWeekPct = total > 0 ? ((waitData.sameDay + waitData.oneDay + waitData.twoToSevenDays) / total) * 100 : 0;
+    // Bucket percentages - must stay in sync with scripts/preprocess-data.js
+    // so the XLSX fallback path produces the same fields as the JSON path
+    waitData.oneToSevenDaysPct = total > 0 ? ((waitData.oneDay + waitData.twoToSevenDays) / total) * 100 : 0;
+    waitData.eightToFourteenDaysPct = total > 0 ? (waitData.eightToFourteenDays / total) * 100 : 0;
+    waitData.fifteenToTwentyOneDaysPct = total > 0 ? (waitData.fifteenToTwentyOneDays / total) * 100 : 0;
+    waitData.twentyTwoToTwentyEightDaysPct = total > 0 ? (waitData.twentyTwoToTwentyEightDays / total) * 100 : 0;
+    waitData.twentyEightPlusDaysPct = total > 0 ? (waitData.moreThan28Days / total) * 100 : 0;
 
     // Check for National row
     if (String(row[0]).toLowerCase().includes('total') || String(row[0]).toLowerCase().includes('england')) {

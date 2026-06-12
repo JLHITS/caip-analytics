@@ -769,7 +769,7 @@ const NationalDemandCapacity = ({
         }
         const monthTelephony = telephonyData?.[month]?.practices?.find(p => p.odsCode === practice.odsCode) || null;
         const monthOc = ocData?.[month]?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-        const population = apptPractice.listSize || 10000;
+        const population = apptPractice.listSize || null;
         const metrics = calculatePracticeMetrics(apptPractice, monthTelephony, monthOc, population, month);
         seriesByMonth.set(month, { metrics, oc: monthOc });
       });
@@ -791,7 +791,7 @@ const NationalDemandCapacity = ({
       const oc = ocByOds.get(practice.odsCode) || null;
       const workforce = workforceByOds.get(practice.odsCode) || null;
       const metrics = data ? calculatePracticeMetrics(
-        data, telephony, oc, data.listSize || 10000, selectedMonth
+        data, telephony, oc, data.listSize || null, selectedMonth
       ) : null;
       const waitBuckets = [
         { label: 'Same Day', value: metrics?.sameDayPct },
@@ -902,8 +902,9 @@ const NationalDemandCapacity = ({
 
     if (!practice) return null;
 
-    // Get population from practice data or population file
-    const population = practice.listSize || populationData?.[practice.odsCode] || 10000;
+    // Get population from practice data or population file. No synthetic
+    // fallback - per-capita metrics stay null when list size is unknown.
+    const population = practice.listSize || populationData?.[practice.odsCode] || null;
 
     // Get telephony data for this practice (if available)
     const practiceTelephony = telephonyByOds.get(practice.odsCode) || null;
@@ -927,7 +928,7 @@ const NationalDemandCapacity = ({
     // Calculate rankings based on gpApptPerDayPct metric (higher = better access)
     const allPractices = currentData.practices;
     const allMetricsWithOds = allPractices.map(p => {
-      const population = p.listSize || 10000;
+      const population = p.listSize || null;
       const pTelephony = telephonyByOds.get(p.odsCode) || null;
       const pOC = ocByOds.get(p.odsCode) || null;
       const metrics = calculatePracticeMetrics(p, pTelephony, pOC, population, selectedMonth);
@@ -1001,28 +1002,29 @@ const NationalDemandCapacity = ({
     );
     if (pcnPractices.length === 0) return null;
 
+    // Average each metric over the practices that actually have it, so
+    // missing data (null) is excluded rather than counted as zero.
+    const metricKeys = ['gpApptPerDayPct', 'gpApptOrOCPerDayPct', 'gpApptsPer1000', 'dnaPct', 'sameDayPct'];
     const totals = pcnPractices.reduce((acc, practice) => {
-      const population = practice.listSize || 10000;
+      const population = practice.listSize || null;
       const practiceTelephony = telephonyByOds.get(practice.odsCode) || null;
       const practiceOC = ocByOds.get(practice.odsCode) || null;
       const metrics = calculatePracticeMetrics(practice, practiceTelephony, practiceOC, population, selectedMonth);
-      acc.gpApptPerDayPct += metrics.gpApptPerDayPct || 0;
-      acc.gpApptOrOCPerDayPct += metrics.gpApptOrOCPerDayPct || 0;
-      acc.gpApptsPer1000 += metrics.gpApptsPer1000 || 0;
-      acc.dnaPct += metrics.dnaPct || 0;
-      acc.sameDayPct += metrics.sameDayPct || 0;
-      acc.count += 1;
+      metricKeys.forEach(key => {
+        const value = metrics[key];
+        if (value != null && !Number.isNaN(value)) {
+          acc[key].sum += value;
+          acc[key].count += 1;
+        }
+      });
       return acc;
-    }, { gpApptPerDayPct: 0, gpApptOrOCPerDayPct: 0, gpApptsPer1000: 0, dnaPct: 0, sameDayPct: 0, count: 0 });
+    }, Object.fromEntries(metricKeys.map(key => [key, { sum: 0, count: 0 }])));
 
-    if (totals.count === 0) return null;
-    return {
-      gpApptPerDayPct: totals.gpApptPerDayPct / totals.count,
-      gpApptOrOCPerDayPct: totals.gpApptOrOCPerDayPct / totals.count,
-      gpApptsPer1000: totals.gpApptsPer1000 / totals.count,
-      dnaPct: totals.dnaPct / totals.count,
-      sameDayPct: totals.sameDayPct / totals.count,
-    };
+    if (metricKeys.every(key => totals[key].count === 0)) return null;
+    return Object.fromEntries(metricKeys.map(key => [
+      key,
+      totals[key].count > 0 ? totals[key].sum / totals[key].count : null,
+    ]));
   }, [appointmentData, selectedMonth, selectedPractice, telephonyByOds, ocByOds]);
 
   // Calculate network averages
@@ -1031,7 +1033,7 @@ const NationalDemandCapacity = ({
 
     const currentData = appointmentData[selectedMonth];
     const allMetrics = currentData.practices.map(practice => {
-      const population = practice.listSize || 10000;
+      const population = practice.listSize || null;
       const practiceTelephony = telephonyByOds.get(practice.odsCode) || null;
       const practiceOC = ocByOds.get(practice.odsCode) || null;
       return calculatePracticeMetrics(practice, practiceTelephony, practiceOC, population, selectedMonth);
@@ -1046,7 +1048,7 @@ const NationalDemandCapacity = ({
 
     const currentData = appointmentData[selectedMonth];
     const allMetrics = currentData.practices.map(practice => {
-      const population = practice.listSize || 10000;
+      const population = practice.listSize || null;
       const practiceTelephony = telephonyByOds.get(practice.odsCode) || null;
       const practiceOC = ocByOds.get(practice.odsCode) || null;
       const metrics = calculatePracticeMetrics(practice, practiceTelephony, practiceOC, population, selectedMonth);
@@ -1214,7 +1216,7 @@ const NationalDemandCapacity = ({
       const practice = monthData.practices.find(p => p.odsCode === selectedPractice.odsCode);
       if (!practice) continue;
 
-      const population = practice.listSize || 10000;
+      const population = practice.listSize || null;
       const telephonyMonth = telephonyData?.[month];
       const ocMonth = ocData?.[month];
       const practiceTelephony = telephonyMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
@@ -1286,7 +1288,7 @@ const NationalDemandCapacity = ({
         const practice = monthData.practices.find(p => p.odsCode === selectedPractice.odsCode);
         if (!practice) continue;
 
-        const population = practice.listSize || 10000;
+        const population = practice.listSize || null;
         const telephonyMonth = telephonyData?.[month];
         const ocMonth = ocData?.[month];
         const practiceTelephony = telephonyMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
@@ -1452,7 +1454,7 @@ const NationalDemandCapacity = ({
           if (monthData) {
             const practice = monthData.practices.find(p => p.odsCode === selectedPractice.odsCode);
             if (practice) {
-              const population = practice.listSize || 10000;
+              const population = practice.listSize || null;
               const telephonyMonth = telephonyData?.[month];
               const ocMonth = ocData?.[month];
               const practiceTelephony = telephonyMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
@@ -3524,7 +3526,7 @@ const NationalDemandCapacity = ({
         const earliest = historicalData[0];
 
         const calcChange = (curr, prev) => prev && prev !== 0 ? ((curr - prev) / Math.abs(prev) * 100) : null;
-        const calcAbsChange = (curr, prev) => curr - prev;
+        const calcAbsChange = (curr, prev) => (curr != null && prev != null ? curr - prev : null);
 
         // Build trend metrics
         const trendMetrics = [
@@ -3602,7 +3604,10 @@ const NationalDemandCapacity = ({
 
         // Add OC if available
         if (historicalData.some(d => d.hasOCData)) {
-          const ocRates = historicalData.map(d => d.hasOCData ? (d.ocSubmissions / (d.population || d.listSize || 10000)) * 1000 : null);
+          const ocRates = historicalData.map(d => {
+            const pop = d.population || d.listSize;
+            return d.hasOCData && pop ? (d.ocSubmissions / pop) * 1000 : null;
+          });
           const latestOcRate = ocRates[ocRates.length - 1];
           const prevOcRate = ocRates[ocRates.length - 2];
           const earliestOcRate = ocRates[0];
@@ -3978,17 +3983,23 @@ const NationalDemandCapacity = ({
           );
         }
 
-        // Build forecasts for each metric
-        const gpApptDayForecast = forecastValues(historicalData.map(d => d.gpApptPerDayPct));
-        const gpApptOcDayForecast = forecastValues(historicalData.map(d => d.gpApptOrOCPerDayPct || d.gpApptPerDayPct));
+        // Build forecasts for each metric (nulls excluded - metrics are null
+        // when the source table or list size is missing for a month)
+        const notNull = (v) => v != null && !Number.isNaN(v);
+        const gpApptDayForecast = forecastValues(historicalData.map(d => d.gpApptPerDayPct).filter(notNull));
+        const gpApptOcDayForecast = forecastValues(historicalData.map(d => d.gpApptOrOCPerDayPct ?? d.gpApptPerDayPct).filter(notNull));
         const missedCallForecast = historicalData.some(d => d.hasTelephonyData)
           ? forecastValues(historicalData.filter(d => d.missedCallPct != null).map(d => d.missedCallPct))
           : null;
         const ocRateForecast = historicalData.some(d => d.hasOCData)
-          ? forecastValues(historicalData.filter(d => d.ocSubmissions > 0).map(d => (d.ocSubmissions / (d.population || d.listSize || 10000)) * 1000))
+          ? forecastValues(
+              historicalData
+                .filter(d => d.ocSubmissions > 0 && (d.population || d.listSize))
+                .map(d => (d.ocSubmissions / (d.population || d.listSize)) * 1000)
+            )
           : null;
-        const dnaPctForecast = forecastValues(historicalData.map(d => d.dnaPct));
-        const sameDayPctForecast = forecastValues(historicalData.map(d => d.sameDayPct));
+        const dnaPctForecast = forecastValues(historicalData.map(d => d.dnaPct).filter(notNull));
+        const sameDayPctForecast = forecastValues(historicalData.map(d => d.sameDayPct).filter(notNull));
 
         // Generate future month labels
         const lastMonth = historicalData[historicalData.length - 1].month;
@@ -4227,7 +4238,7 @@ const NationalDemandCapacity = ({
                   <div style={{ height: '200px' }}>
                     <Line
                       data={buildSparkline(
-                        historicalData.filter(d => d.ocSubmissions > 0).map(d => (d.ocSubmissions / (d.population || d.listSize || 10000)) * 1000),
+                        historicalData.filter(d => d.ocSubmissions > 0 && (d.population || d.listSize)).map(d => (d.ocSubmissions / (d.population || d.listSize)) * 1000),
                         ocRateForecast,
                         '#059669',
                         'OC/1000'

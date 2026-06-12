@@ -3,8 +3,23 @@
  * Combines appointment, telephony, and online consultation data
  */
 
-// Working days in each month (approximate, excluding weekends)
-// GP practices typically operate Monday-Friday
+// England bank holidays by year (ISO dates), including substitute days.
+// Used to derive the exact working days for each data month.
+export const ENGLAND_BANK_HOLIDAYS = {
+  2023: ['2023-01-02', '2023-04-07', '2023-04-10', '2023-05-01', '2023-05-08', '2023-05-29', '2023-08-28', '2023-12-25', '2023-12-26'],
+  2024: ['2024-01-01', '2024-03-29', '2024-04-01', '2024-05-06', '2024-05-27', '2024-08-26', '2024-12-25', '2024-12-26'],
+  2025: ['2025-01-01', '2025-04-18', '2025-04-21', '2025-05-05', '2025-05-26', '2025-08-25', '2025-12-25', '2025-12-26'],
+  2026: ['2026-01-01', '2026-04-03', '2026-04-06', '2026-05-04', '2026-05-25', '2026-08-31', '2026-12-25', '2026-12-28'],
+  2027: ['2027-01-01', '2027-03-26', '2027-03-29', '2027-05-03', '2027-05-31', '2027-08-30', '2027-12-27', '2027-12-28'],
+};
+
+const MONTH_NAME_INDEX = {
+  January: 0, February: 1, March: 2, April: 3, May: 4, June: 5,
+  July: 6, August: 7, September: 8, October: 9, November: 10, December: 11,
+};
+
+// Approximate working days per month name. Only used as a fallback when the
+// month string has no year or the year is outside ENGLAND_BANK_HOLIDAYS.
 export const WORKING_DAYS_IN_MONTH = {
   'January': 22,    // ~22 working days
   'February': 20,   // ~20 working days
@@ -41,12 +56,32 @@ export const DAYS_IN_MONTH = WORKING_DAYS_IN_MONTH;
 
 /**
  * Get working days in a month from a month string like "November 2025"
- * Uses working days (~20-22) as GP practices operate Monday-Friday
+ * Counts actual weekdays in that month-year minus England bank holidays,
+ * since GP practices operate Monday-Friday. Falls back to the approximate
+ * per-month-name table when the year is missing or has no holiday data.
  */
 export function getDaysInMonth(monthString) {
   if (!monthString) return 21; // Default to ~21 working days
-  const monthName = monthString.split(' ')[0];
-  return WORKING_DAYS_IN_MONTH[monthName] || 21;
+  const [monthName, yearStr] = monthString.split(' ');
+  const monthIndex = MONTH_NAME_INDEX[monthName];
+  const year = Number(yearStr);
+  const holidays = ENGLAND_BANK_HOLIDAYS[year];
+
+  if (monthIndex === undefined || !Number.isFinite(year) || !holidays) {
+    return WORKING_DAYS_IN_MONTH[monthName] || 21;
+  }
+
+  const holidaySet = new Set(holidays);
+  const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  let workingDays = 0;
+  for (let day = 1; day <= daysInMonth; day++) {
+    const date = new Date(Date.UTC(year, monthIndex, day));
+    const dayOfWeek = date.getUTCDay();
+    if (dayOfWeek === 0 || dayOfWeek === 6) continue;
+    if (holidaySet.has(date.toISOString().slice(0, 10))) continue;
+    workingDays++;
+  }
+  return workingDays;
 }
 
 /**
@@ -138,27 +173,34 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
   const video = apptData?.appointmentModes?.video || 0;
   const homeVisit = apptData?.appointmentModes?.homeVisit || 0;
 
-  // Extract booking wait data
-  const sameDay = apptData?.bookingWait?.sameDay || 0;
-  const sameDayPct = apptData?.bookingWait?.sameDayPct || 0;
-  const withinWeekPct = apptData?.bookingWait?.withinWeekPct || 0;
-  const oneToSevenDaysPct = apptData?.bookingWait?.oneToSevenDaysPct || 0;
-  const eightToFourteenDaysPct = apptData?.bookingWait?.eightToFourteenDaysPct || 0;
-  const fifteenToTwentyOneDaysPct = apptData?.bookingWait?.fifteenToTwentyOneDaysPct || 0;
-  const twentyTwoToTwentyEightDaysPct = apptData?.bookingWait?.twentyTwoToTwentyEightDaysPct || 0;
-  const twentyEightPlusDaysPct = apptData?.bookingWait?.twentyEightPlusDaysPct || 0;
-  const fifteenPlusDaysPct = fifteenToTwentyOneDaysPct + twentyTwoToTwentyEightDaysPct + twentyEightPlusDaysPct;
+  // Extract booking wait data. When the source table has no row for this
+  // practice the percentages are null (not 0) so missing data is excluded
+  // from national distributions instead of polluting them with zeros.
+  const bookingWait = apptData?.bookingWait || null;
+  const sameDay = bookingWait?.sameDay || 0;
+  const sameDayPct = bookingWait ? (bookingWait.sameDayPct || 0) : null;
+  const withinWeekPct = bookingWait ? (bookingWait.withinWeekPct || 0) : null;
+  const oneToSevenDaysPct = bookingWait ? (bookingWait.oneToSevenDaysPct || 0) : null;
+  const eightToFourteenDaysPct = bookingWait ? (bookingWait.eightToFourteenDaysPct || 0) : null;
+  const fifteenToTwentyOneDaysPct = bookingWait ? (bookingWait.fifteenToTwentyOneDaysPct || 0) : null;
+  const twentyTwoToTwentyEightDaysPct = bookingWait ? (bookingWait.twentyTwoToTwentyEightDaysPct || 0) : null;
+  const twentyEightPlusDaysPct = bookingWait ? (bookingWait.twentyEightPlusDaysPct || 0) : null;
+  const fifteenPlusDaysPct = bookingWait
+    ? fifteenToTwentyOneDaysPct + twentyTwoToTwentyEightDaysPct + twentyEightPlusDaysPct
+    : null;
 
-  // Extract status data
-  const attended = apptData?.appointmentStatus?.attended || 0;
-  const dna = apptData?.appointmentStatus?.dna || 0;
-  const dnaPct = apptData?.appointmentStatus?.dnaPct || 0;
+  // Extract status data (null percentages when the table is missing)
+  const appointmentStatus = apptData?.appointmentStatus || null;
+  const attended = appointmentStatus?.attended || 0;
+  const dna = appointmentStatus?.dna || 0;
+  const dnaPct = appointmentStatus ? (appointmentStatus.dnaPct || 0) : null;
 
   // Extract telephony data (may be null if not available)
   const answeredCalls = telephonyData?.answered || 0;
   const inboundCalls = telephonyData?.inboundCalls || 0;
   const missedCalls = telephonyData?.missed || 0;
   const missedCallPct = telephonyData?.missedPct !== undefined ? telephonyData.missedPct * 100 : null;
+  const hasTelephonyData = Boolean(telephonyData && telephonyData.inboundCalls > 0);
 
   // Extract OC data (may be null if not available)
   const ocSubmissions = ocData?.submissions || ocData?.totalSubmissions || 0;
@@ -183,9 +225,15 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
     missedCallsPer1000: calculatePer1000(missedCalls, population),
 
     // Conversion/Efficiency Metrics
-    // gpApptsPerCall now uses (inbound calls + medical OC) to reflect total demand
-    gpApptsPerCall: calculateGPApptsPerDemandChannel(gpAppts, inboundCalls, ocClinicalSubmissions),
-    totalApptsPerCall: calculateGPApptsPerDemandChannel(totalAppts, inboundCalls, ocClinicalSubmissions),
+    // gpApptsPerCall uses (inbound calls + medical OC) to reflect total demand.
+    // Only computed when telephony data exists - otherwise the denominator is
+    // OC submissions alone, which produces wildly inflated ratios.
+    gpApptsPerCall: hasTelephonyData
+      ? calculateGPApptsPerDemandChannel(gpAppts, inboundCalls, ocClinicalSubmissions)
+      : null,
+    totalApptsPerCall: hasTelephonyData
+      ? calculateGPApptsPerDemandChannel(totalAppts, inboundCalls, ocClinicalSubmissions)
+      : null,
 
     // Rate Metrics
     dnaPct,
@@ -230,7 +278,7 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
     sameDay,
 
     // Data Availability Flags
-    hasTelephonyData: Boolean(telephonyData && telephonyData.inboundCalls > 0),
+    hasTelephonyData,
     hasOCData: Boolean(ocData && (ocData.submissions > 0 || ocData.totalSubmissions > 0)),
     hasAppointmentData: Boolean(apptData && totalAppts > 0),
 
@@ -445,7 +493,7 @@ export const DEMAND_CAPACITY_METRICS = [
     shortLabel: 'Appts/Call',
     format: 'decimal2',
     higherBetter: true,
-    description: 'Number of GP appointments generated per answered phone call',
+    description: 'GP appointments per inbound demand contact (inbound phone calls plus medical online consultations). Only shown for practices with cloud telephony data',
   },
   {
     id: 'dnaPct',
