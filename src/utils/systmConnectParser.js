@@ -338,7 +338,9 @@ export const validateSystmConnectHeaders = (headers) => {
  */
 export const parseSystmConnectData = (workbook, customOutcomeMapping = {}) => {
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const data = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+  // raw:true keeps original cell values (UK date strings stay as-is rather than
+  // being coerced via a US-format guess); parseFlexibleDate handles every variant.
+  const data = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true });
 
   if (data.length < 2) {
     throw new Error('File contains no data rows');
@@ -562,18 +564,25 @@ const parseNewFormatRows = (data, headers) => {
     unparsedDates: 0,
   };
 
-  // Categorise raw "Type" values - all of these are clinical requests in the new format
-  // We retain the original as `requestSubtype` for filtering, and map to Clinical/Admin
-  // so existing analyzer code keeps working.
-  const typeToClinical = (raw) => {
-    if (!raw) return 'Clinical';
-    const lower = raw.toLowerCase();
-    // Medication-only queries are admin-ish but still clinical-related; treat as Clinical
-    // since this export is exclusively clinical contacts.
-    if (lower.includes('clinical') || lower.includes('condition') || lower.includes('follow') || lower.includes('medication') || lower.includes('non-urgent') || lower.includes('urgent')) {
-      return 'Clinical';
-    }
-    return 'Clinical';
+  // Classify the raw "Type" column into Clinical vs Admin demand.
+  // Clinical = a genuine clinical assessment request. Per the TPP SystmConnect
+  // request taxonomy these are: New Condition, Existing Condition, Follow Up and
+  // Non-urgent Medical Condition. Everything else (Medication Query/Request,
+  // Fit Note, Test Result, Letter, Admin (Miscellaneous), Self-Referral, ...)
+  // is administrative workload. We retain the original value as `requestSubtype`
+  // for filtering, and map to Clinical/Admin so existing analyzer code keeps working.
+  const CLINICAL_TYPE_PATTERNS = [
+    'new condition', 'existing condition',
+    'follow up', 'follow-up', 'followup',
+    'non-urgent medical', 'non urgent medical',
+  ];
+  const classifyType = (raw) => {
+    if (!raw) return 'Admin';
+    const lower = raw.toLowerCase().trim();
+    // Legacy extracts already label rows Clinical/Admin directly.
+    if (lower === 'clinical') return 'Clinical';
+    if (lower === 'admin') return 'Admin';
+    return CLINICAL_TYPE_PATTERNS.some(p => lower.includes(p)) ? 'Clinical' : 'Admin';
   };
 
   for (let i = 1; i < data.length; i++) {
@@ -631,6 +640,7 @@ const parseNewFormatRows = (data, headers) => {
     const postcodeRaw = row[cols.postcode] ? String(row[cols.postcode]).trim() : null;
     const postcodeArea = truncatePostcode(postcodeRaw);
 
+    const rowType = classifyType(rawType);
     const priority = row[cols.priority] ? String(row[cols.priority]).trim() : null;
     const submittedBy = row[cols.submittedBy] ? String(row[cols.submittedBy]).trim() : null;
     const outcomeRecordedBy = row[cols.outcomeRecordedBy] ? String(row[cols.outcomeRecordedBy]).trim() : null;
@@ -651,9 +661,11 @@ const parseNewFormatRows = (data, headers) => {
       age,
       ageBand,
       sex: row[cols.sex] ? String(row[cols.sex]).trim() : null,
-      type: typeToClinical(rawType),
-      clinicalProblemType: category,
-      adminActivityType: null,
+      type: rowType,
+      // Clinical rows keep the richer Category as their problem type; admin rows
+      // surface the request Type as their activity so the Admin breakdown is populated.
+      clinicalProblemType: rowType === 'Clinical' ? category : null,
+      adminActivityType: rowType === 'Admin' ? (rawType || category || null) : null,
       responsePreference: null,
       outcome,
       outcomeGroup,

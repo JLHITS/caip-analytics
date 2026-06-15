@@ -869,7 +869,7 @@ const OutcomesTab = ({ filteredData }) => {
                 )}
               </div>
               {i < funnelData.length - 1 && (
-                <div className="mx-4 text-slate-300">â†’</div>
+                <div className="mx-4 text-slate-300">→</div>
               )}
             </div>
           ))}
@@ -947,14 +947,14 @@ const TimelinessTab = ({ filteredData }) => {
         <KPICard
           label="Median Lead Time"
           value={formatDuration(filteredData.medianLeadTime)}
-          subValue="Submission start â†’ complete"
+          subValue="Submission start → complete"
           icon={Clock}
           color="cyan"
         />
         <KPICard
           label="Median Time to Outcome"
           value={formatDuration(filteredData.medianTimeToOutcome)}
-          subValue="Complete â†’ outcome recorded"
+          subValue="Complete → outcome recorded"
           icon={Clock}
           color="indigo"
         />
@@ -976,11 +976,11 @@ const TimelinessTab = ({ filteredData }) => {
         <h3 className="font-bold text-slate-700 mb-4">SLA Performance (Time to Outcome)</h3>
         <div className="grid grid-cols-5 gap-4 text-center">
           {[
-            { label: 'â‰¤2h', key: 'within2h', color: '#22c55e' },
-            { label: 'â‰¤4h', key: 'within4h', color: '#84cc16' },
-            { label: 'â‰¤8h', key: 'within8h', color: '#f59e0b' },
-            { label: 'â‰¤24h', key: 'within24h', color: '#3b82f6' },
-            { label: 'â‰¤48h', key: 'within48h', color: '#8b5cf6' },
+            { label: '≤2h', key: 'within2h', color: '#22c55e' },
+            { label: '≤4h', key: 'within4h', color: '#84cc16' },
+            { label: '≤8h', key: 'within8h', color: '#f59e0b' },
+            { label: '≤24h', key: 'within24h', color: '#3b82f6' },
+            { label: '≤48h', key: 'within48h', color: '#8b5cf6' },
           ].map(sla => (
             <div key={sla.key} className="p-4 bg-slate-50 rounded-lg">
               <p className="text-xs text-slate-500 mb-1">{sla.label}</p>
@@ -1399,7 +1399,7 @@ const TrendsTab = ({ data, filteredData }) => {
             <AlertTriangle size={18} />
             Detected Anomalies ({trendsData.anomalies.length})
           </h3>
-          <p className="text-xs text-amber-700 mb-4">Days with unusual request volumes (Â±2 standard deviations from mean)</p>
+          <p className="text-xs text-amber-700 mb-4">Days with unusual request volumes (±2 standard deviations from mean)</p>
           <div className="space-y-2">
             {trendsData.anomalies.map((a, idx) => (
               <div key={idx} className="flex justify-between items-center p-2 bg-white rounded border border-amber-100">
@@ -1595,10 +1595,10 @@ const CapacityPlanningTab = ({ data, filteredData }) => {
             At current throughput of <strong>{capacityData.last7Days} requests/day</strong>, your practice will handle:
           </p>
           <ul className="text-sm text-blue-800 space-y-1 ml-4 mt-3">
-            <li>â€¢ <strong>{Math.round(capacityData.projectedMonthly)}  requests</strong> per month</li>
-            <li>â€¢ <strong>{Math.round(capacityData.projectedAnnual)}</strong> requests annually</li>
+            <li>• <strong>{Math.round(capacityData.projectedMonthly)}  requests</strong> per month</li>
+            <li>• <strong>{Math.round(capacityData.projectedAnnual)}</strong> requests annually</li>
             {capacityData.trendDirection === 'increasing' && (
-              <li className="text-red-700 font-semibold mt-2">âš  Demand is {capacityData.weeklyChange}% higher than 2 weeks ago - consider capacity planning</li>
+              <li className="text-red-700 font-semibold mt-2">⚠ Demand is {capacityData.weeklyChange}% higher than 2 weeks ago - consider capacity planning</li>
             )}
           </ul>
         </div>
@@ -2378,7 +2378,7 @@ const ExportsTab = ({ data, filteredData }) => {
       'sla-summary.csv',
       ['SLA Threshold', 'Percentage Within'],
       Object.entries(filteredData.slaMetrics).map(([key, value]) => [
-        key.replace('within', 'â‰¤').replace('h', ' hours'),
+        key.replace('within', '≤').replace('h', ' hours'),
         value.toFixed(2),
       ])
     );
@@ -2387,6 +2387,166 @@ const ExportsTab = ({ data, filteredData }) => {
 
   const generateComprehensiveHTMLReport = useCallback(() => {
     const baseDate = new Date().toISOString().split('T')[0];
+    const fd = filteredData;
+    const avail = fd.dataAvailability || {};
+    const total = fd.totalRequests || 0;
+    const pct = (n) => total > 0 ? formatPercent((n / total) * 100) : '0.0%';
+    const convPct = (d) => d && d.total > 0 ? `${((d.appointments / d.total) * 100).toFixed(1)}%` : '0.0%';
+
+    // A simple sortable table: rows is an array of <tr> strings.
+    const tableHtml = (headers, rowsHtml) => rowsHtml
+      ? `<table><thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table>`
+      : '<p class="text-small">No data available.</p>';
+
+    // ---- Demand patterns (always available) ----
+    const dayOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const demandSection = `
+    <div class="page-break"></div>
+    <div class="section">
+      <h2>📅 Demand Patterns</h2>
+      ${fd.requestsPer1000 != null ? `<div class="card"><div class="metric-row"><span class="metric-label">Requests per 1,000 patients</span><span class="metric-value">${formatNumber(fd.requestsPer1000, 1)}</span></div></div>` : ''}
+      <h3>By Day of Week</h3>
+      ${tableHtml(['Day', 'Requests', '% of Total'], dayOrder.map(d => { const c = fd.byDayOfWeek?.[d] || 0; return `<tr><td>${d}</td><td>${formatNumber(c)}</td><td>${pct(c)}</td></tr>`; }).join(''))}
+      <h3>By Hour of Day</h3>
+      ${tableHtml(['Hour', 'Requests', '% of Total'], Object.entries(fd.byHour || {}).filter(([, c]) => c > 0).map(([h, c]) => `<tr><td>${String(h).padStart(2, '0')}:00</td><td>${formatNumber(c)}</td><td>${pct(c)}</td></tr>`).join(''))}
+    </div>`;
+
+    // ---- Priority (new format) ----
+    const priorityKeys = Object.keys(fd.byPriority || {});
+    const prioritySection = (avail.hasPriority && priorityKeys.length) ? `
+    <div class="section">
+      <h2>🚦 Priority Breakdown</h2>
+      ${tableHtml(['Priority', 'Requests', '% of Total', 'Appointment %', 'Timed Out %', 'Median Time to Outcome'],
+        [...priorityKeys].sort((a, b) => (PRIORITY_ORDER.indexOf(a) - PRIORITY_ORDER.indexOf(b)))
+          .map(p => { const d = fd.byPriority[p]; return `<tr><td>${p}</td><td>${formatNumber(d.total)}</td><td>${pct(d.total)}</td><td>${convPct(d)}</td><td>${d.total > 0 ? ((d.timedOut / d.total) * 100).toFixed(1) : 0}%</td><td>${formatDuration(d.medianTimeToOutcome)}</td></tr>`; }).join(''))}
+    </div>` : '';
+
+    // ---- Request categories (new format) ----
+    const categoryEntries = Object.entries(fd.byCategory || {}).sort((a, b) => b[1].total - a[1].total);
+    const categorySection = (avail.hasCategory && categoryEntries.length) ? `
+    <div class="section">
+      <h2>🩺 Request Categories</h2>
+      ${tableHtml(['Category', 'Requests', 'Appointment %', 'Advice %', 'Prescription %', 'Median Time', 'Top Outcome'],
+        categoryEntries.slice(0, 25).map(([c, d]) => `<tr><td>${c}</td><td>${formatNumber(d.total)}</td><td>${convPct(d)}</td><td>${d.total > 0 ? ((d.advice / d.total) * 100).toFixed(1) : 0}%</td><td>${d.total > 0 ? ((d.prescription / d.total) * 100).toFixed(1) : 0}%</td><td>${formatDuration(d.medianTimeToOutcome)}</td><td>${d.topOutcomeName || '-'}</td></tr>`).join(''))}
+    </div>` : '';
+
+    // ---- Request subtypes (new format) ----
+    const subtypeEntries = Object.entries(fd.byRequestSubtype || {}).sort((a, b) => b[1].total - a[1].total);
+    const subtypeSection = (avail.hasRequestSubtype && subtypeEntries.length) ? `
+    <div class="section">
+      <h2>🗂️ Request Types</h2>
+      ${tableHtml(['Request Type', 'Requests', '% of Total', 'Appointment %'],
+        subtypeEntries.map(([s, d]) => `<tr><td>${s}</td><td>${formatNumber(d.total)}</td><td>${pct(d.total)}</td><td>${convPct(d)}</td></tr>`).join(''))}
+    </div>` : '';
+
+    // ---- Submitted by (new format) ----
+    const submittedByEntries = Object.entries(fd.bySubmittedBy || {}).sort((a, b) => b[1].total - a[1].total);
+    const submittedBySection = (avail.hasSubmittedBy && submittedByEntries.length) ? `
+    <div class="section">
+      <h2>🙋 Submitted By</h2>
+      ${tableHtml(['Submitted By', 'Requests', '% of Total', 'Appointment %', 'Median Time to Outcome'],
+        submittedByEntries.map(([s, d]) => `<tr><td>${s}</td><td>${formatNumber(d.total)}</td><td>${pct(d.total)}</td><td>${convPct(d)}</td><td>${formatDuration(d.medianTimeToOutcome)}</td></tr>`).join(''))}
+    </div>` : '';
+
+    // ---- Appointment subtypes ----
+    const apptSubtypeEntries = Object.entries(fd.appointmentSubtypeCounts || {}).sort((a, b) => b[1] - a[1]);
+    const apptSubtypeSection = apptSubtypeEntries.length ? `
+    <div class="section">
+      <h2>📆 Appointment Types</h2>
+      ${tableHtml(['Appointment Type', 'Count', '% of Appointments'],
+        apptSubtypeEntries.map(([s, c]) => `<tr><td>${s}</td><td>${formatNumber(c)}</td><td>${fd.appointmentRequests > 0 ? ((c / fd.appointmentRequests) * 100).toFixed(1) : 0}%</td></tr>`).join(''))}
+    </div>` : '';
+
+    // ---- Clinical problem types & admin activity types ----
+    const clinicalTypeEntries = Object.entries(fd.byClinicalProblemType || {}).sort((a, b) => b[1] - a[1]);
+    const adminTypeEntries = Object.entries(fd.byAdminActivityType || {}).sort((a, b) => b[1] - a[1]);
+    const requestMixSection = (clinicalTypeEntries.length || adminTypeEntries.length) ? `
+    <div class="section">
+      <h2>📚 Clinical vs Admin Mix</h2>
+      ${clinicalTypeEntries.length ? `<h3>Clinical Problem Types</h3>${tableHtml(['Type', 'Count'], clinicalTypeEntries.slice(0, 25).map(([t, c]) => `<tr><td>${t}</td><td>${formatNumber(c)}</td></tr>`).join(''))}` : ''}
+      ${adminTypeEntries.length ? `<h3>Admin Activity Types</h3>${tableHtml(['Type', 'Count'], adminTypeEntries.slice(0, 25).map(([t, c]) => `<tr><td>${t}</td><td>${formatNumber(c)}</td></tr>`).join(''))}` : ''}
+    </div>` : '';
+
+    // ---- Response preference ----
+    const responsePrefEntries = Object.entries(fd.byResponsePreference || {}).filter(([k]) => k !== 'Unknown').sort((a, b) => b[1].total - a[1].total);
+    const responsePrefSection = (avail.hasResponsePreference && responsePrefEntries.length) ? `
+    <div class="section">
+      <h2>📞 Response Preference</h2>
+      ${tableHtml(['Preference', 'Requests', '% of Total', 'Appointment %'],
+        responsePrefEntries.map(([s, d]) => `<tr><td>${s}</td><td>${formatNumber(d.total)}</td><td>${pct(d.total)}</td><td>${convPct(d)}</td></tr>`).join(''))}
+    </div>` : '';
+
+    // ---- Staff workload (new format) ----
+    const staffEntries = Object.entries(fd.byOutcomeRecordedBy || {}).sort((a, b) => b[1].total - a[1].total);
+    const staffSection = (avail.hasOutcomeRecordedBy && staffEntries.length) ? `
+    <div class="page-break"></div>
+    <div class="section">
+      <h2>👩‍⚕️ Staff Workload (Outcome Recorded By)</h2>
+      ${tableHtml(['Staff Member', 'Outcomes', 'Appointment %', 'Advice %', 'Prescription %', 'Median Time'],
+        staffEntries.slice(0, 30).map(([s, d]) => `<tr><td>${s}</td><td>${formatNumber(d.total)}</td><td>${convPct(d)}</td><td>${d.total > 0 ? ((d.advice / d.total) * 100).toFixed(1) : 0}%</td><td>${d.total > 0 ? ((d.prescription / d.total) * 100).toFixed(1) : 0}%</td><td>${formatDuration(d.medianTimeToOutcome)}</td></tr>`).join(''))}
+    </div>` : '';
+
+    // ---- Equity: ethnicity ----
+    const ethnicityEntries = Object.entries(fd.byEthnicityGroup || {}).sort((a, b) => b[1].total - a[1].total);
+    const ethnicitySection = (avail.hasEthnicity && ethnicityEntries.length) ? `
+    <div class="section">
+      <h2>🌍 Ethnicity</h2>
+      ${tableHtml(['Ethnicity Group', 'Requests', '% of Total', 'Appointment %', 'Timed Out %', 'Median Time'],
+        ethnicityEntries.map(([s, d]) => `<tr><td>${s}</td><td>${formatNumber(d.total)}</td><td>${pct(d.total)}</td><td>${convPct(d)}</td><td>${d.total > 0 ? ((d.timedOut / d.total) * 100).toFixed(1) : 0}%</td><td>${formatDuration(d.medianTimeToOutcome)}</td></tr>`).join(''))}
+    </div>` : '';
+
+    // ---- Equity: occupation ----
+    const occupationEntries = Object.entries(fd.byOccupation || {}).sort((a, b) => b[1].total - a[1].total);
+    const occupationSection = (avail.hasOccupation && occupationEntries.length) ? `
+    <div class="section">
+      <h2>💼 Occupation</h2>
+      ${tableHtml(['Occupation', 'Requests', 'Appointment %'],
+        occupationEntries.slice(0, 20).map(([s, d]) => `<tr><td>${s}</td><td>${formatNumber(d.total)}</td><td>${convPct(d)}</td></tr>`).join(''))}
+    </div>` : '';
+
+    // ---- Geography: postcode areas ----
+    const postcodeEntries = Object.entries(fd.byPostcodeArea || {}).sort((a, b) => b[1].total - a[1].total);
+    const postcodeSection = (avail.hasPostcode && postcodeEntries.length) ? `
+    <div class="section">
+      <h2>🗺️ Geographic Distribution</h2>
+      ${tableHtml(['Postcode Area', 'Requests', '% of Total', 'Sectors'],
+        postcodeEntries.map(([a, d]) => `<tr><td>${a}</td><td>${formatNumber(d.total)}</td><td>${pct(d.total)}</td><td>${formatNumber(d.sectorCount || 0)}</td></tr>`).join(''))}
+    </div>` : '';
+
+    // ---- Patient repeat contacts (new format) ----
+    const ps = fd.patientStats;
+    const patientSection = ps ? `
+    <div class="section">
+      <h2>🔁 Patient Repeat Contacts</h2>
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Unique Patients</div><div class="kpi-value">${formatNumber(ps.uniquePatients)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Avg Contacts / Patient</div><div class="kpi-value">${formatNumber(ps.avgContactsPerPatient, 1)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Repeat Contacts (2+)</div><div class="kpi-value">${formatNumber(ps.repeatContacts)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">High Utilisers (5+)</div><div class="kpi-value">${formatNumber(ps.highUtilizers)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Super Utilisers (10+)</div><div class="kpi-value">${formatNumber(ps.superUtilizers)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Demand from Top 10%</div><div class="kpi-value">${formatPercent(ps.topDecileShare)}</div></div>
+      </div>
+      <h3>Contact Frequency Distribution</h3>
+      ${tableHtml(['Contacts per Patient', 'Patients'], Object.entries(ps.distribution || {}).map(([b, c]) => `<tr><td>${b}</td><td>${formatNumber(c)}</td></tr>`).join(''))}
+    </div>` : '';
+
+    // ---- Timeliness detail ----
+    const timelinessSection = `
+    <div class="section">
+      <h2>⏳ Timeliness Detail</h2>
+      <div class="card">
+        <div class="metric-row"><span class="metric-label">Median Time to Outcome</span><span class="metric-value">${formatDuration(fd.medianTimeToOutcome)}</span></div>
+        <div class="metric-row"><span class="metric-label">90th Percentile Time to Outcome</span><span class="metric-value">${formatDuration(fd.p90TimeToOutcome)}</span></div>
+        <div class="metric-row"><span class="metric-label">Median Lead Time (submission)</span><span class="metric-value">${formatDuration(fd.medianLeadTime)}</span></div>
+      </div>
+    </div>`;
+
+    const extraSections = [
+      demandSection, timelinessSection, prioritySection, categorySection,
+      subtypeSection, submittedBySection, apptSubtypeSection, requestMixSection,
+      responsePrefSection, staffSection, ethnicitySection, occupationSection,
+      postcodeSection, patientSection,
+    ].join('');
 
     const htmlContent = `<!DOCTYPE html>
 <html lang="en">
@@ -2442,11 +2602,12 @@ const ExportsTab = ({ data, filteredData }) => {
     <div class="header">
       <h1>SystmConnect Analysis Report</h1>
       <div class="meta">Complete Dashboard Analysis | Generated ${new Date().toLocaleDateString('en-GB')} at ${new Date().toLocaleTimeString('en-GB')}</div>
+      ${fd.dateRange?.min && fd.dateRange?.max ? `<div class="meta">Data range: ${fd.dateRange.min.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} – ${fd.dateRange.max.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · ${formatNumber(total)} requests</div>` : ''}
     </div>
 
     <!-- OVERVIEW SECTION -->
     <div class="section">
-      <h2>ðŸ“Š Executive Summary</h2>
+      <h2>📊 Executive Summary</h2>
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-label">Total Requests</div>
@@ -2512,7 +2673,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- SLA COMPLIANCE -->
     <div class="section">
-      <h2>âœ… SLA Compliance</h2>
+      <h2>✅ SLA Compliance</h2>
       <table>
         <thead>
           <tr>
@@ -2524,8 +2685,8 @@ const ExportsTab = ({ data, filteredData }) => {
         <tbody>
           ${Object.entries(filteredData.slaMetrics).map(([key, value]) => {
             const threshold = key.replace('within', '').replace('h', '');
-            const status = value >= 80 ? 'âœ“ Good' : value >= 60 ? 'âš  Fair' : 'âœ— Poor';
-            return `<tr><td>â‰¤ ${threshold} hours</td><td><strong>${formatPercent(value)}</strong></td><td>${status}</td></tr>`;
+            const status = value >= 80 ? '✓ Good' : value >= 60 ? '⚠ Fair' : '✗ Poor';
+            return `<tr><td>≤ ${threshold} hours</td><td><strong>${formatPercent(value)}</strong></td><td>${status}</td></tr>`;
           }).join('')}
         </tbody>
       </table>
@@ -2533,7 +2694,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- OUTCOME DISTRIBUTION -->
     <div class="section">
-      <h2>ðŸ“‹ Outcome Distribution</h2>
+      <h2>📋 Outcome Distribution</h2>
       <table>
         <thead>
           <tr>
@@ -2555,7 +2716,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- QUALITY METRICS -->
     <div class="section">
-      <h2>ðŸ“Š Outcome Quality & Incompleteness</h2>
+      <h2>📊 Outcome Quality & Incompleteness</h2>
       <div class="card">
         <div class="metric-row">
           <span class="metric-label">Timed Out / No Response Rate</span>
@@ -2582,7 +2743,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- CHANNEL EFFICIENCY -->
     <div class="section">
-      <h2>ðŸ”„ Channel Efficiency</h2>
+      <h2>🔄 Channel Efficiency</h2>
       <h3>By Access Method</h3>
       <table>
         <thead>
@@ -2629,7 +2790,7 @@ const ExportsTab = ({ data, filteredData }) => {
     <!-- TOP OUTCOMES -->
     ${filteredData.topOutcomes.length > 0 ? `
     <div class="section">
-      <h2>ðŸŽ¯ Top Outcomes</h2>
+      <h2>🎯 Top Outcomes</h2>
       <table>
         <thead>
           <tr>
@@ -2650,7 +2811,7 @@ const ExportsTab = ({ data, filteredData }) => {
 
     <!-- DEMOGRAPHICS -->
     <div class="section">
-      <h2>ðŸ‘¥ Demographics Analysis</h2>
+      <h2>👥 Demographics Analysis</h2>
       <h3>By Age Band</h3>
       <table>
         <thead>
@@ -2688,6 +2849,7 @@ const ExportsTab = ({ data, filteredData }) => {
         </tbody>
       </table>
     </div>
+    ${extraSections}
 
     <!-- FOOTER -->
     <div class="footer">

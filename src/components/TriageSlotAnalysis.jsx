@@ -938,7 +938,18 @@ export default function TriageSlotAnalysis() {
 
         for (const file of uploadedFiles) {
           const arrayBuffer = await file.arrayBuffer();
-          const workbook = XLSX.read(arrayBuffer);
+          let workbook;
+          if (/\.csv$/i.test(file.name)) {
+            // TPP SystmConnect CSV exports are Windows-1252 encoded and use UK
+            // DD/MM/YYYY dates. Decode the bytes explicitly so special characters
+            // (en-dashes, etc.) survive, and parse with raw:true so dates are kept
+            // as their original strings rather than being mis-read as US MM/DD/YYYY
+            // (which previously swapped day/month and scattered data across the year).
+            const text = new TextDecoder('windows-1252').decode(arrayBuffer);
+            workbook = XLSX.read(text, { type: 'string', raw: true });
+          } else {
+            workbook = XLSX.read(arrayBuffer, { raw: true, cellDates: false });
+          }
           const { rows, dataQuality } = parseSystmConnectData(workbook);
           allRows = allRows.concat(rows);
           // Aggregate data quality
