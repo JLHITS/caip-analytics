@@ -68,6 +68,7 @@ import HomeNewsSubscribe from './components/ui/HomeNewsSubscribe';
 import NationalDemandCapacity from './components/NationalDemandCapacity';
 import TriageSlotAnalysis from './components/TriageSlotAnalysis';
 import FollowUpAnalysis from './components/FollowUpAnalysis';
+import GSFReport from './components/GSFReport';
 import { PracticeComparison, ComparisonBuilder } from './components/comparison';
 
 // Utility imports
@@ -3135,6 +3136,11 @@ export default function App() {
         {/* FOLLOW UP ANALYSIS CONTENT */}
         <div className={dataSource === 'local' && mainTab === 'followup' ? '' : 'hidden'}>
           <FollowUpAnalysis />
+        </div>
+
+        {/* GSF REPORT CONTENT */}
+        <div className={dataSource === 'local' && mainTab === 'gsf' ? '' : 'hidden'}>
+          <GSFReport />
         </div>
 
       </main>

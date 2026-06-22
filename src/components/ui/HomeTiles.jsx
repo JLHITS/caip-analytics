@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   ArrowRight, BarChart3, Activity, Users, Upload,
-  AlertTriangle, Sparkles, Info,
+  AlertTriangle, Sparkles, Info, FileSpreadsheet,
 } from 'lucide-react';
 
 /**
@@ -69,6 +69,15 @@ const HomeTiles = ({
           description="See clinician follow-up patterns and identify outliers in re-attendance and continuity."
           tag="Local upload"
           onClick={() => handleSelect('local', 'followup')}
+          disabled={!disclaimerAccepted}
+        />
+        <SecondaryTile
+          accent="amber"
+          icon={FileSpreadsheet}
+          title="GSF Report"
+          description="Analyse your Gold Standard Framework register for end of life patients — stage breakdowns and indicator completion rates."
+          tag="Local upload"
+          onClick={() => handleSelect('local', 'gsf')}
           disabled={!disclaimerAccepted}
         />
         <SecondaryTile
@@ -223,6 +232,13 @@ const ACCENTS = {
     border: 'hover:border-emerald-300',
     chip: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     arrow: 'text-emerald-600 group-hover:bg-emerald-50',
+  },
+  amber: {
+    iconBg: 'bg-amber-100 text-amber-700',
+    iconHover: 'group-hover:bg-amber-200',
+    border: 'hover:border-amber-300',
+    chip: 'bg-amber-50 text-amber-700 border-amber-200',
+    arrow: 'text-amber-600 group-hover:bg-amber-50',
   },
   slate: {
     iconBg: 'bg-slate-100 text-slate-600',
