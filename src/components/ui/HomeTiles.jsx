@@ -6,8 +6,8 @@ import {
 
 /**
  * Home page tile grid. One prominent "Demand & Capacity" hero tile (national
- * data), with three secondary tiles below for Triage, Follow Up Rates and the
- * legacy local-upload version.
+ * data), with a single row of four secondary tiles below for the local tools:
+ * Triage, Follow Up Rates, GSF Report and the legacy local-upload version.
  *
  * Props:
  *   onSelectTool({ dataSource, mainTab }) — invoked when a tile is clicked
@@ -51,8 +51,8 @@ const HomeTiles = ({
         disabled={!disclaimerAccepted}
       />
 
-      {/* Secondary tiles row */}
-      <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {/* Secondary tiles row — local tools, all four on one row from lg up */}
+      <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <SecondaryTile
           accent="purple"
           icon={Activity}
@@ -75,7 +75,7 @@ const HomeTiles = ({
           accent="amber"
           icon={FileSpreadsheet}
           title="GSF Report"
-          description="Analyse your Gold Standard Framework register for end of life patients — stage breakdowns and indicator completion rates."
+          description="Stage breakdowns and indicator completion rates for your Gold Standard Framework register."
           tag="Local upload"
           onClick={() => handleSelect('local', 'gsf')}
           disabled={!disclaimerAccepted}
