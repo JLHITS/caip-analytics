@@ -3,7 +3,7 @@ import {
   Upload, FileSpreadsheet, AlertCircle, AlertTriangle, Info, Shield,
   Users, UserCheck, UserX, Activity, BarChart3, Table2, Printer, Filter,
   Check, X, Minus, ChevronUp, ChevronDown, Play, RefreshCw, Loader2,
-  Download, HelpCircle,
+  Download, HelpCircle, Copy,
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -541,6 +541,13 @@ export default function GSFReport() {
                 Showing {filteredPatients.length} of {report.patients.length} patients
               </div>
             </div>
+            <div className="mt-3 pt-3 border-t border-slate-100 flex items-start gap-1.5 text-xs text-slate-500">
+              <Info size={13} className="text-amber-500 flex-shrink-0 mt-0.5" />
+              <span>
+                <strong className="text-slate-600">Open a record in SystmOne:</strong> click a patient's NHS number to copy it,
+                then paste it into SystmOne's patient search (Retrieve Patient) to open the record — no retyping needed.
+              </span>
+            </div>
           </Card>
 
           <PatientTable patients={filteredPatients} sortColumn={sortColumn} sortDirection={sortDirection} onSort={handleSort} />
@@ -788,6 +795,29 @@ function SortIcon({ column, sortColumn, sortDirection }) {
 }
 
 function PatientTable({ patients, sortColumn, sortDirection, onSort }) {
+  const [copiedNhs, setCopiedNhs] = useState(null);
+
+  const onCopyNhs = useCallback(async (nhs) => {
+    const digits = (nhs || '').replace(/\D/g, '');
+    if (!digits) return;
+    try {
+      await navigator.clipboard.writeText(digits);
+    } catch {
+      // Fallback for non-secure contexts / older browsers
+      const ta = document.createElement('textarea');
+      ta.value = digits;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch { /* ignore */ }
+      document.body.removeChild(ta);
+    }
+    setCopiedNhs(nhs);
+    trackEvent('gsf_nhs_copied');
+    setTimeout(() => setCopiedNhs((cur) => (cur === nhs ? null : cur)), 1800);
+  }, []);
+
   if (patients.length === 0) {
     return <Card className="text-center"><p className="text-slate-500 py-8">No patients match the current filters</p></Card>;
   }
@@ -800,47 +830,59 @@ function PatientTable({ patients, sortColumn, sortDirection, onSort }) {
         <table className="w-full text-sm">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
-              <th className="px-4 py-3 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" onClick={() => onSort('name')}>
+              <th className="px-3 py-3 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" onClick={() => onSort('name')}>
                 <div className="flex items-center gap-1">Patient Name <SortIcon column="name" sortColumn={sortColumn} sortDirection={sortDirection} /></div>
               </th>
-              <th className="px-4 py-3 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" onClick={() => onSort('nhsNumber')}>
+              <th className="px-3 py-3 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" onClick={() => onSort('nhsNumber')}>
                 <div className="flex items-center gap-1">NHS Number <SortIcon column="nhsNumber" sortColumn={sortColumn} sortDirection={sortDirection} /></div>
               </th>
-              <th className="px-4 py-3 text-center font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" onClick={() => onSort('gsfStage')}>
+              <th className="px-3 py-3 text-center font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" onClick={() => onSort('gsfStage')}>
                 <div className="flex items-center justify-center gap-1">Stage <SortIcon column="gsfStage" sortColumn={sortColumn} sortDirection={sortDirection} /></div>
               </th>
-              <th className="px-4 py-3 text-center font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" onClick={() => onSort('status')}>
+              <th className="px-3 py-3 text-center font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" onClick={() => onSort('status')}>
                 <div className="flex items-center justify-center gap-1">Status <SortIcon column="status" sortColumn={sortColumn} sortDirection={sortDirection} /></div>
               </th>
-              {headers.map((h) => <th key={h} className="px-4 py-3 text-center font-semibold text-slate-700">{h}</th>)}
+              {headers.map((h) => <th key={h} className="px-2 py-3 text-center text-xs font-semibold text-slate-700">{h}</th>)}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {patients.map((patient) => (
               <tr key={patient.nhsNumber} className={`hover:bg-slate-50 ${patient.registrationStatus === 'deceased' ? 'opacity-60' : ''}`}>
-                <td className="px-4 py-3 font-medium text-slate-700 whitespace-nowrap">{patient.name || <span className="text-slate-300">-</span>}</td>
-                <td className="px-4 py-3 font-mono text-slate-700">{formatNhsNumber(patient.nhsNumber)}</td>
-                <td className="px-4 py-3 text-center"><StageBadge stage={patient.gsfStage} /></td>
-                <td className="px-4 py-3 text-center">
+                <td className="px-3 py-3 font-medium text-slate-700 whitespace-nowrap">{patient.name || <span className="text-slate-300">-</span>}</td>
+                <td className="px-3 py-3">
+                  <button
+                    type="button"
+                    onClick={() => onCopyNhs(patient.nhsNumber)}
+                    title="Copy NHS number, then paste into SystmOne's patient search to open the record"
+                    className="inline-flex items-center gap-1.5 font-mono text-slate-700 hover:text-amber-700 transition-colors whitespace-nowrap"
+                  >
+                    {formatNhsNumber(patient.nhsNumber)}
+                    {copiedNhs === patient.nhsNumber
+                      ? <Check size={12} className="text-green-600 flex-shrink-0" />
+                      : <Copy size={12} className="text-slate-300 flex-shrink-0" />}
+                  </button>
+                </td>
+                <td className="px-2 py-3 text-center"><StageBadge stage={patient.gsfStage} /></td>
+                <td className="px-2 py-3 text-center">
                   {patient.registrationStatus === 'deceased'
                     ? <span className="text-xs px-2 py-1 bg-slate-100 text-slate-600 rounded">Deceased</span>
                     : <span className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded">Current</span>}
                 </td>
-                <td className="px-4 py-3 text-center"><BooleanCell value={patient.onQofRegister} /></td>
-                <td className="px-4 py-3 text-center"><BooleanCell value={patient.epaccsSharing} /></td>
-                <td className="px-4 py-3 text-center"><BooleanCell value={patient.lpa} /></td>
-                <td className="px-4 py-3 text-center"><BooleanCell value={patient.adrt} /></td>
-                <td className="px-4 py-3 text-center"><BooleanCell value={patient.respect || patient.respectScanned} /></td>
-                <td className="px-4 py-3 text-center">
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.onQofRegister} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.epaccsSharing} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.lpa} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.adrt} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.respect || patient.respectScanned} /></td>
+                <td className="px-2 py-3 text-center">
                   {patient.resuscitationStatus === 'for_resus' ? <Check size={16} className="text-green-600 mx-auto" />
                     : patient.resuscitationStatus === 'not_for_resus' ? <X size={16} className="text-red-600 mx-auto" />
                     : <Minus size={16} className="text-slate-300 mx-auto" />}
                 </td>
-                <td className="px-4 py-3 text-center text-xs text-slate-600">{patient.preferredPlaceCare ? (PLACE_OPTIONS[patient.preferredPlaceCare] || patient.preferredPlaceCare) : <Minus size={16} className="text-slate-300 mx-auto" />}</td>
-                <td className="px-4 py-3 text-center text-xs text-slate-600">{patient.preferredPlaceDeath1 ? (PLACE_OPTIONS[patient.preferredPlaceDeath1] || patient.preferredPlaceDeath1) : <Minus size={16} className="text-slate-300 mx-auto" />}</td>
-                <td className="px-4 py-3 text-center"><BooleanCell value={patient.anticipatoryPrescribing} /></td>
-                <td className="px-4 py-3 text-center"><BooleanCell value={patient.ds1500} /></td>
-                <td className="px-4 py-3 text-center">
+                <td className="px-2 py-3 text-center text-xs text-slate-600">{patient.preferredPlaceCare ? (PLACE_OPTIONS[patient.preferredPlaceCare] || patient.preferredPlaceCare) : <Minus size={16} className="text-slate-300 mx-auto" />}</td>
+                <td className="px-2 py-3 text-center text-xs text-slate-600">{patient.preferredPlaceDeath1 ? (PLACE_OPTIONS[patient.preferredPlaceDeath1] || patient.preferredPlaceDeath1) : <Minus size={16} className="text-slate-300 mx-auto" />}</td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.anticipatoryPrescribing} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.ds1500} /></td>
+                <td className="px-2 py-3 text-center">
                   {patient.fastTrack === 'granted' ? <span className="text-xs px-1.5 py-0.5 bg-green-100 text-green-700 rounded">Granted</span>
                     : patient.fastTrack === 'applied' ? <span className="text-xs px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded">Applied</span>
                     : patient.fastTrack === 'refused' ? <span className="text-xs px-1.5 py-0.5 bg-red-100 text-red-700 rounded">Refused</span>
@@ -858,8 +900,12 @@ function PatientTable({ patients, sortColumn, sortDirection, onSort }) {
   );
 }
 
-function BoolIcon({ value }) {
-  return value ? <Check size={12} className="text-green-600 mx-auto" /> : <span className="text-slate-300">-</span>;
+// Text-based yes/no for the printable report — html2canvas does not reliably
+// render inline SVG icons, so the PDF uses words instead of ticks/crosses.
+function BoolText({ value }) {
+  return value
+    ? <span className="font-semibold text-green-700">Yes</span>
+    : <span className="text-slate-400">No</span>;
 }
 
 function PrintableReport({ report, summary }) {
@@ -916,20 +962,20 @@ function PrintableReport({ report, summary }) {
                   {patients.map((p) => (
                     <tr key={p.nhsNumber}>
                       <td className="px-2 py-1 font-mono text-slate-700">{formatNhsNumber(p.nhsNumber)}</td>
-                      <td className="px-2 py-1 text-center"><BoolIcon value={p.onQofRegister} /></td>
-                      <td className="px-2 py-1 text-center"><BoolIcon value={p.epaccsSharing} /></td>
-                      <td className="px-2 py-1 text-center"><BoolIcon value={p.lpa} /></td>
-                      <td className="px-2 py-1 text-center"><BoolIcon value={p.adrt} /></td>
-                      <td className="px-2 py-1 text-center"><BoolIcon value={p.respect || p.respectScanned} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.onQofRegister} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.epaccsSharing} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.lpa} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.adrt} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.respect || p.respectScanned} /></td>
                       <td className="px-2 py-1 text-center">
-                        {p.resuscitationStatus === 'for_resus' ? <Check size={12} className="text-green-600 mx-auto" />
-                          : p.resuscitationStatus === 'not_for_resus' ? <X size={12} className="text-red-600 mx-auto" />
-                          : <span className="text-slate-300">-</span>}
+                        {p.resuscitationStatus === 'for_resus' ? <span className="font-semibold text-green-700">For CPR</span>
+                          : p.resuscitationStatus === 'not_for_resus' ? <span className="font-semibold text-red-700">DNACPR</span>
+                          : <span className="text-slate-400">-</span>}
                       </td>
                       <td className="px-2 py-1 text-center text-[10px]">{p.preferredPlaceCare ? (PLACE_OPTIONS[p.preferredPlaceCare] || '-').substring(0, 10) : '-'}</td>
                       <td className="px-2 py-1 text-center text-[10px]">{p.preferredPlaceDeath1 ? (PLACE_OPTIONS[p.preferredPlaceDeath1] || '-').substring(0, 10) : '-'}</td>
-                      <td className="px-2 py-1 text-center"><BoolIcon value={p.anticipatoryPrescribing} /></td>
-                      <td className="px-2 py-1 text-center"><BoolIcon value={p.ds1500} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.anticipatoryPrescribing} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.ds1500} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -970,12 +1016,12 @@ function PrintableReport({ report, summary }) {
                       <td className="px-2 py-1 text-center text-[10px]">{p.preferredPlaceDeath1 ? (PLACE_OPTIONS[p.preferredPlaceDeath1] || '-').substring(0, 10) : '-'}</td>
                       <td className="px-2 py-1 text-center text-[10px]">{p.actualPlaceDeath ? (PLACE_OPTIONS[p.actualPlaceDeath] || '-').substring(0, 10) : '-'}</td>
                       <td className="px-2 py-1 text-center">
-                        {ppdMatch === true ? <Check size={12} className="text-green-600 mx-auto" />
-                          : ppdMatch === false ? <X size={12} className="text-red-600 mx-auto" />
-                          : <span className="text-slate-300">-</span>}
+                        {ppdMatch === true ? <span className="font-semibold text-green-700">Yes</span>
+                          : ppdMatch === false ? <span className="font-semibold text-red-700">No</span>
+                          : <span className="text-slate-400">-</span>}
                       </td>
-                      <td className="px-2 py-1 text-center"><BoolIcon value={p.deathDiscussedAtGsf} /></td>
-                      <td className="px-2 py-1 text-center"><BoolIcon value={p.bereavementSupport} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.deathDiscussedAtGsf} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.bereavementSupport} /></td>
                     </tr>
                   );
                 })}
