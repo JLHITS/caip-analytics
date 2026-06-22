@@ -8,8 +8,10 @@ import {
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import Card from './ui/Card';
+import GSFGuideModal from './modals/GSFGuideModal';
 import { trackEvent } from '../firebase/config';
 import tppLogo from '../assets/tpp.webp';
+import rptFileUrl from '../assets/gsf.rpt?url';
 import {
   parseGSFReport,
   generateSampleReport,
@@ -45,6 +47,7 @@ export default function GSFReport() {
   const [isParsing, setIsParsing] = useState(false);
   const [fileName, setFileName] = useState('');
   const [dragActive, setDragActive] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
 
   // Dashboard state
   const [activeTab, setActiveTab] = useState('overview');
@@ -258,8 +261,8 @@ export default function GSFReport() {
               <h3 className="font-bold text-emerald-800 mb-1">Privacy first</h3>
               <p className="text-sm text-emerald-700">
                 All data is processed entirely in your browser. No patient information is uploaded, stored or
-                transmitted to any server. Only NHS numbers are shown in reports — all other patient identifiable
-                data is stripped automatically.
+                transmitted to any server. Patient names appear only in the on-screen patient list to help you
+                action your register; the printable summary uses NHS numbers only.
               </p>
             </div>
           </div>
@@ -332,25 +335,23 @@ export default function GSFReport() {
             </button>
           </div>
 
-          {/* SystmOne data helpers — both coming soon */}
+          {/* SystmOne data helpers */}
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              disabled
-              title="Coming soon"
-              className="relative flex items-center justify-center gap-2 px-4 py-3 bg-slate-100 border border-slate-200 rounded-xl text-sm font-semibold text-slate-400 cursor-not-allowed"
+            <a
+              href={rptFileUrl}
+              download="GSF Register All Patients.rpt"
+              onClick={() => trackEvent('gsf_rpt_downloaded')}
+              className="flex items-center justify-center gap-2 px-4 py-3 bg-amber-600 border border-amber-600 rounded-xl text-sm font-semibold text-white hover:bg-amber-700 transition-colors shadow-sm"
             >
               <Download size={18} />
               Download SystmOne Report (.rpt)
-              <span className="absolute -top-2 -right-2 text-[9px] uppercase tracking-wide px-2 py-0.5 rounded-full font-bold bg-slate-200 text-slate-500 border border-slate-300">Coming soon</span>
-            </button>
+            </a>
             <button
-              disabled
-              title="Coming soon"
-              className="relative flex items-center justify-center gap-2 px-4 py-3 bg-slate-100 border border-slate-200 rounded-xl text-sm font-medium text-slate-400 cursor-not-allowed"
+              onClick={() => { setShowGuide(true); trackEvent('gsf_guide_opened'); }}
+              className="flex items-center justify-center gap-2 px-4 py-3 bg-white border border-amber-300 rounded-xl text-sm font-medium text-amber-700 hover:bg-amber-50 transition-colors"
             >
               <HelpCircle size={18} />
               How do I get this data from SystmOne?
-              <span className="absolute -top-2 -right-2 text-[9px] uppercase tracking-wide px-2 py-0.5 rounded-full font-bold bg-slate-200 text-slate-500 border border-slate-300">Coming soon</span>
             </button>
           </div>
 
@@ -378,6 +379,8 @@ export default function GSFReport() {
             </div>
           </div>
         </Card>
+
+        <GSFGuideModal isOpen={showGuide} onClose={() => setShowGuide(false)} />
       </div>
     );
   }
@@ -797,6 +800,9 @@ function PatientTable({ patients, sortColumn, sortDirection, onSort }) {
         <table className="w-full text-sm">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
+              <th className="px-4 py-3 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" onClick={() => onSort('name')}>
+                <div className="flex items-center gap-1">Patient Name <SortIcon column="name" sortColumn={sortColumn} sortDirection={sortDirection} /></div>
+              </th>
               <th className="px-4 py-3 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" onClick={() => onSort('nhsNumber')}>
                 <div className="flex items-center gap-1">NHS Number <SortIcon column="nhsNumber" sortColumn={sortColumn} sortDirection={sortDirection} /></div>
               </th>
@@ -812,6 +818,7 @@ function PatientTable({ patients, sortColumn, sortDirection, onSort }) {
           <tbody className="divide-y divide-slate-100">
             {patients.map((patient) => (
               <tr key={patient.nhsNumber} className={`hover:bg-slate-50 ${patient.registrationStatus === 'deceased' ? 'opacity-60' : ''}`}>
+                <td className="px-4 py-3 font-medium text-slate-700 whitespace-nowrap">{patient.name || <span className="text-slate-300">-</span>}</td>
                 <td className="px-4 py-3 font-mono text-slate-700">{formatNhsNumber(patient.nhsNumber)}</td>
                 <td className="px-4 py-3 text-center"><StageBadge stage={patient.gsfStage} /></td>
                 <td className="px-4 py-3 text-center">

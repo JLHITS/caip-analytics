@@ -233,6 +233,7 @@ function detectFormat(headers) {
 function createEmptyPatient(nhsNumber) {
   return {
     nhsNumber,
+    name: null,
     registrationStatus: 'current',
     gsfStage: null,
     diagnosis: [],
@@ -343,6 +344,13 @@ function parseSystmOne(rows, headers) {
       patientMap.set(nhsNumber, patient);
     }
 
+    if (!patient.name) {
+      const firstName = cols.firstName !== -1 ? (values[cols.firstName] || '').toString().trim() : '';
+      const surname = cols.surname !== -1 ? (values[cols.surname] || '').toString().trim() : '';
+      const name = surname && firstName ? `${surname}, ${firstName}` : (surname || firstName);
+      if (name) patient.name = name;
+    }
+
     if (cols.dateOfBirth !== -1 && values[cols.dateOfBirth]) {
       patient.dateOfBirth = parseUKDate(values[cols.dateOfBirth]);
     }
@@ -433,6 +441,10 @@ function parseEmis(rows, headers) {
     if (!patient) {
       patient = createEmptyPatient(nhsNumber);
       patientMap.set(nhsNumber, patient);
+    }
+
+    if (!patient.name && cols.fullName !== -1 && values[cols.fullName]) {
+      patient.name = values[cols.fullName].toString().trim();
     }
 
     if (cols.dateOfBirth !== -1 && values[cols.dateOfBirth]) patient.dateOfBirth = parseUKDate(values[cols.dateOfBirth]);
@@ -660,6 +672,7 @@ export function sortPatients(patients, column, direction) {
     let aVal = '';
     let bVal = '';
     switch (column) {
+      case 'name': aVal = (a.name || '').toLowerCase(); bVal = (b.name || '').toLowerCase(); break;
       case 'nhsNumber': aVal = a.nhsNumber; bVal = b.nhsNumber; break;
       case 'gsfStage': aVal = a.gsfStage ? stageOrder[a.gsfStage] : 0; bVal = b.gsfStage ? stageOrder[b.gsfStage] : 0; break;
       case 'doctor': aVal = a.doctor || ''; bVal = b.doctor || ''; break;
@@ -686,6 +699,9 @@ export function groupByStage(patients) {
 
 /* --------------------------- Sample data ------------------------------ */
 
+const SAMPLE_FIRST_NAMES = ['John', 'Margaret', 'David', 'Susan', 'Robert', 'Patricia', 'James', 'Mary', 'William', 'Elizabeth', 'Thomas', 'Dorothy', 'George', 'Joan', 'Arthur', 'Edith', 'Frank', 'Brenda', 'Harold', 'Sheila'];
+const SAMPLE_SURNAMES = ['Smith', 'Jones', 'Taylor', 'Brown', 'Williams', 'Wilson', 'Johnson', 'Davies', 'Robinson', 'Wright', 'Thompson', 'Evans', 'Walker', 'Roberts', 'Green', 'Hall', 'Wood', 'Clarke', 'Patel', 'Hughes'];
+
 function randomFrom(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function randomBool(probability = 0.5) { return Math.random() < probability; }
 function randomDate(start, end) { return new Date(start.getTime() + Math.random() * (end.getTime() - start.getTime())); }
@@ -707,6 +723,7 @@ function generateSamplePatient(isDeceased = false) {
 
   const patient = {
     ...createEmptyPatient(generateNhsNumber()),
+    name: `${randomFrom(SAMPLE_SURNAMES)}, ${randomFrom(SAMPLE_FIRST_NAMES)}`,
     registrationStatus: isDeceased ? 'deceased' : 'current',
     gsfStage: stage,
     carerNeedsAssessed: randomBool(base * 0.7),
