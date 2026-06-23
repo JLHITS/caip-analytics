@@ -52,7 +52,7 @@ export default function GSFReport() {
   // Dashboard state
   const [activeTab, setActiveTab] = useState('overview');
   const [stageFilter, setStageFilter] = useState('all');
-  const [showDeceased, setShowDeceased] = useState(true);
+  const [deceasedFilter, setDeceasedFilter] = useState('included');
   const [sortColumn, setSortColumn] = useState('gsfStage');
   const [sortDirection, setSortDirection] = useState('desc');
   const [exporting, setExporting] = useState(false);
@@ -140,9 +140,9 @@ export default function GSFReport() {
   const summary = useMemo(() => (report ? generateSummary(report) : null), [report]);
   const filteredPatients = useMemo(() => {
     if (!report) return [];
-    const filtered = filterPatients(report.patients, stageFilter, 'all', showDeceased);
+    const filtered = filterPatients(report.patients, stageFilter, 'all', deceasedFilter);
     return sortPatients(filtered, sortColumn, sortDirection);
-  }, [report, stageFilter, showDeceased, sortColumn, sortDirection]);
+  }, [report, stageFilter, deceasedFilter, sortColumn, sortDirection]);
 
   const handleSort = (column) => {
     if (sortColumn === column) setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
@@ -533,10 +533,18 @@ export default function GSFReport() {
                   <option value="blue">Blue</option>
                 </select>
               </div>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={showDeceased} onChange={(e) => setShowDeceased(e.target.checked)} className="rounded border-slate-300 text-amber-600 focus:ring-amber-500" />
-                <span className="text-sm text-slate-500">Show deceased</span>
-              </label>
+              <div className="flex items-center gap-2">
+                <label className="text-sm text-slate-500">Deceased:</label>
+                <select
+                  value={deceasedFilter}
+                  onChange={(e) => setDeceasedFilter(e.target.value)}
+                  className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                >
+                  <option value="included">Included</option>
+                  <option value="excluded">Excluded</option>
+                  <option value="only">Only deceased</option>
+                </select>
+              </div>
               <div className="ml-auto text-sm text-slate-500">
                 Showing {filteredPatients.length} of {report.patients.length} patients
               </div>
