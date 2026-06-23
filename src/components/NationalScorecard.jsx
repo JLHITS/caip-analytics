@@ -220,6 +220,7 @@ const NationalScorecard = ({
   workforce = null,
   selectedMonth,
   onOpenLegacyTab,
+  entityLabel = 'practices',
 }) => {
   const [drilldownId, setDrilldownId] = useState(null);
 
@@ -343,6 +344,7 @@ const NationalScorecard = ({
           historicalData={historicalData}
           nationalValues={nationalMetricArrays[drilldown.percentileKey] || []}
           selectedMonth={selectedMonth}
+          entityLabel={entityLabel}
           onClose={() => setDrilldownId(null)}
           onOpenLegacyTab={onOpenLegacyTab}
         />
@@ -355,7 +357,7 @@ const NationalScorecard = ({
 // Drill-in panel: trend + forecast + national distribution for one KPI
 // ---------------------------------------------------------------------------
 
-const DrilldownPanel = ({ kpi, historicalData, nationalValues, selectedMonth, onClose, onOpenLegacyTab }) => {
+const DrilldownPanel = ({ kpi, historicalData, nationalValues, selectedMonth, onClose, onOpenLegacyTab, entityLabel = 'practices' }) => {
   const shortMonth = (month) => {
     const [name, year] = String(month).split(' ');
     return `${name.slice(0, 3)} ${String(year || '').slice(2)}`;
@@ -479,7 +481,7 @@ const DrilldownPanel = ({ kpi, historicalData, nationalValues, selectedMonth, on
           {distribution && (
             <div className="p-3 bg-slate-50 rounded-lg">
               <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide mb-2">
-                National distribution ({distribution.count.toLocaleString()} practices)
+                National distribution ({distribution.count.toLocaleString()} {entityLabel})
               </p>
               <div className="grid grid-cols-5 gap-1 text-center">
                 {[['Min', distribution.min], ['P25', distribution.p25], ['Med', distribution.median], ['P75', distribution.p75], ['Max', distribution.max]].map(([label, value]) => (

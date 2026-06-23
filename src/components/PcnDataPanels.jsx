@@ -54,6 +54,27 @@ function MemberTable({ title, columns, rows, emptyLabel }) {
   );
 }
 
+/**
+ * Member-practice breakdown for the appointments / overview view: shows each
+ * practice in the PCN with its core access metrics.
+ */
+export function PcnMemberBreakdown({ rows }) {
+  return (
+    <MemberTable
+      title="Member practices — appointments & access"
+      rows={rows}
+      columns={[
+        { key: 'gpName', header: 'Practice' },
+        { key: 'listSize', header: 'List size', align: 'right', render: (r) => (r.listSize || 0).toLocaleString() },
+        { key: 'gpApptPerDayPct', header: 'GP Appts/Day %', align: 'right', render: (r) => formatMetricValue(r.gpApptPerDayPct, 'percent2') },
+        { key: 'gpApptOrOCPerDayPct', header: 'GP+OC/Day %', align: 'right', render: (r) => formatMetricValue(r.gpApptOrOCPerDayPct, 'percent2') },
+        { key: 'dnaPct', header: 'DNA %', align: 'right', render: (r) => formatMetricValue(r.dnaPct, 'percent1') },
+        { key: 'sameDayPct', header: 'Same day %', align: 'right', render: (r) => formatMetricValue(r.sameDayPct, 'percent1') },
+      ]}
+    />
+  );
+}
+
 export function PcnTelephonyPanel({ record, memberRows, pcnListSize }) {
   if (!record || record.inboundCalls === 0) {
     return (
@@ -191,4 +212,4 @@ export function PcnWorkforcePanel({ record, memberRows, pcnListSize }) {
   );
 }
 
-export default { PcnTelephonyPanel, PcnOnlineConsultationsPanel, PcnWorkforcePanel };
+export default { PcnMemberBreakdown, PcnTelephonyPanel, PcnOnlineConsultationsPanel, PcnWorkforcePanel };

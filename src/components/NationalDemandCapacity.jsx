@@ -26,7 +26,7 @@ import NationalTelephony from './NationalTelephony';
 import NationalOnlineConsultations from './NationalOnlineConsultations';
 import NationalWorkforce from './NationalWorkforce';
 import WorkforceComparisonTable from './workforce/WorkforceComparisonTable';
-import { PcnTelephonyPanel, PcnOnlineConsultationsPanel, PcnWorkforcePanel } from './PcnDataPanels';
+import { PcnMemberBreakdown, PcnTelephonyPanel, PcnOnlineConsultationsPanel, PcnWorkforcePanel } from './PcnDataPanels';
 import CAIPConsentModal from './modals/CAIPConsentModal';
 import SimpleMarkdown from './markdown/SimpleMarkdown';
 
@@ -899,6 +899,24 @@ const NationalDemandCapacity = ({
       const seriesByMonth = new Map();
       compareTrendMonths.forEach(month => {
         const monthData = appointmentData[month] || preloadedJsonRef.current?.[month];
+
+        if (practice.isPcnAggregate) {
+          const members = monthData?.practices?.filter(p => (p.pcnCode || '') === practice.pcnCode) || [];
+          if (members.length === 0) {
+            seriesByMonth.set(month, null);
+            return;
+          }
+          const telByOds = new Map((telephonyData?.[month]?.practices || []).map(p => [p.odsCode, p]));
+          const ocByOdsMonth = new Map((ocData?.[month]?.practices || []).map(p => [p.odsCode, p]));
+          const meta = { pcnCode: practice.pcnCode, pcnName: practice.pcnName };
+          const apptRec = aggregateAppointmentRecord(members, meta);
+          const telRec = aggregateTelephonyRecord(members.map(m => telByOds.get(m.odsCode)), meta);
+          const ocRec = aggregateOCRecord(members.map(m => ocByOdsMonth.get(m.odsCode)), meta);
+          const metrics = calculatePracticeMetrics(apptRec, telRec, ocRec, apptRec.listSize, month);
+          seriesByMonth.set(month, { metrics, oc: ocRec });
+          return;
+        }
+
         const apptPractice = monthData?.practices?.find(p => p.odsCode === practice.odsCode);
         if (!apptPractice) {
           seriesByMonth.set(month, null);
@@ -921,12 +939,25 @@ const NationalDemandCapacity = ({
 
   const compareRows = useMemo(() => {
     return comparePractices.map(practice => {
-      const data = appointmentData[selectedMonth]?.practices?.find(
-        p => p.odsCode === practice.odsCode
-      );
-      const telephony = telephonyByOds.get(practice.odsCode) || null;
-      const oc = ocByOds.get(practice.odsCode) || null;
-      const workforce = workforceByOds.get(practice.odsCode) || null;
+      let data, telephony, oc, workforce;
+      if (practice.isPcnAggregate) {
+        // Aggregate the PCN's members for the selected month
+        const members = appointmentData[selectedMonth]?.practices?.filter(
+          p => (p.pcnCode || '') === practice.pcnCode
+        ) || [];
+        const meta = { pcnCode: practice.pcnCode, pcnName: practice.pcnName };
+        data = members.length > 0 ? aggregateAppointmentRecord(members, meta) : null;
+        telephony = aggregateTelephonyRecord(members.map(m => telephonyByOds.get(m.odsCode)), meta);
+        oc = aggregateOCRecord(members.map(m => ocByOds.get(m.odsCode)), meta);
+        workforce = aggregateWorkforceRecord(members.map(m => workforceByOds.get(m.odsCode)).filter(Boolean), meta);
+      } else {
+        data = appointmentData[selectedMonth]?.practices?.find(
+          p => p.odsCode === practice.odsCode
+        );
+        telephony = telephonyByOds.get(practice.odsCode) || null;
+        oc = ocByOds.get(practice.odsCode) || null;
+        workforce = workforceByOds.get(practice.odsCode) || null;
+      }
       const metrics = data ? calculatePracticeMetrics(
         data, telephony, oc, data.listSize || null, selectedMonth
       ) : null;
@@ -2313,6 +2344,7 @@ const NationalDemandCapacity = ({
           historicalData={historicalData}
           workforce={scorecardWorkforce}
           selectedMonth={selectedMonth}
+          entityLabel={isPcnSelected ? 'PCNs' : 'practices'}
           onOpenLegacyTab={(tabId) => {
             switchViewMode('legacy');
             setActiveSubTab(tabId);
@@ -3701,7 +3733,7 @@ const NationalDemandCapacity = ({
               <Card>
                 <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
                   <Trophy size={18} className="text-amber-500" />
-                  Practice Rankings
+                  {isPcnSelected ? 'PCN Rankings' : 'Practice Rankings'}
                 </h3>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="p-4 bg-gradient-to-br from-amber-50 to-orange-50 rounded-lg border border-amber-200">
@@ -3710,7 +3742,7 @@ const NationalDemandCapacity = ({
                         #{practiceMetrics.nationalRank || 'N/A'}
                       </p>
                     <p className="text-xs text-amber-600">
-                      out of {appointmentData[selectedMonth]?.practices?.length?.toLocaleString() || 'N/A'} practices
+                      out of {(isPcnSelected ? practiceMetrics.totalPractices : appointmentData[selectedMonth]?.practices?.length)?.toLocaleString() || 'N/A'} {isPcnSelected ? 'PCNs' : 'practices'}
                     </p>
                   </div>
                   <div className="p-4 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg border border-blue-200">
@@ -3719,9 +3751,10 @@ const NationalDemandCapacity = ({
                       #{practiceMetrics.icbRank || 'N/A'}
                     </p>
                     <p className="text-xs text-blue-600">
-                      in {selectedPractice.subICBName || 'Unknown ICB'}
+                      {isPcnSelected ? 'PCNs in ' : 'in '}{selectedPractice.subICBName || 'Unknown ICB'}
                     </p>
                   </div>
+                    {!isPcnSelected && (
                     <div className="p-4 bg-gradient-to-br from-green-50 to-green-100 rounded-lg border border-green-200">
                       <p className="text-sm text-green-700 font-medium mb-1">PCN Ranking</p>
                       <p className="text-4xl font-bold text-green-600">
@@ -3731,6 +3764,7 @@ const NationalDemandCapacity = ({
                         in {selectedPractice.pcnName || 'Unknown PCN'}
                       </p>
                     </div>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
                     <div className="p-4 bg-gradient-to-br from-purple-50 to-fuchsia-50 rounded-lg border border-purple-200">
@@ -3739,7 +3773,7 @@ const NationalDemandCapacity = ({
                         #{practiceMetrics.gpOcNationalRank || 'N/A'}
                       </p>
                       <p className="text-xs text-purple-600">
-                        out of {appointmentData[selectedMonth]?.practices?.length?.toLocaleString() || 'N/A'} practices
+                        out of {(isPcnSelected ? practiceMetrics.totalPractices : appointmentData[selectedMonth]?.practices?.length)?.toLocaleString() || 'N/A'} {isPcnSelected ? 'PCNs' : 'practices'}
                       </p>
                     </div>
                     <div className="p-4 bg-gradient-to-br from-indigo-50 to-violet-50 rounded-lg border border-indigo-200">
@@ -3748,9 +3782,10 @@ const NationalDemandCapacity = ({
                         #{practiceMetrics.gpOcIcbRank || 'N/A'}
                       </p>
                       <p className="text-xs text-indigo-600">
-                        in {selectedPractice.subICBName || 'Unknown ICB'}
+                        {isPcnSelected ? 'PCNs in ' : 'in '}{selectedPractice.subICBName || 'Unknown ICB'}
                       </p>
                     </div>
+                    {!isPcnSelected && (
                     <div className="p-4 bg-gradient-to-br from-emerald-50 to-teal-50 rounded-lg border border-emerald-200">
                       <p className="text-sm text-emerald-700 font-medium mb-1">PCN GP+OC Ranking</p>
                       <p className="text-4xl font-bold text-emerald-600">
@@ -3760,6 +3795,7 @@ const NationalDemandCapacity = ({
                         in {selectedPractice.pcnName || 'Unknown PCN'}
                       </p>
                     </div>
+                    )}
                   </div>
                 </Card>
 
@@ -3767,15 +3803,19 @@ const NationalDemandCapacity = ({
                 Rankings are based on GP Appts/Day % and GP+OC/Day % metrics. Higher access rates contribute to better rankings.
               </p>
 
+              {isPcnSelected && pcnMemberRows.length > 0 && (
+                <PcnMemberBreakdown rows={pcnMemberRows} />
+              )}
+
               {practiceMetrics.rankedByGpApptPerDay?.length > 0 && (
                 <PracticeCentricLeaderboard
-                  title="Practices by GP Appts/Day %"
+                  title={isPcnSelected ? 'PCNs by GP Appts/Day %' : 'Practices by GP Appts/Day %'}
                   rankedItems={practiceMetrics.rankedByGpApptPerDay}
                   selectedOdsCode={selectedPractice.odsCode}
                   colorTheme="blue"
                   columns={[
-                    { key: 'practice', header: 'Practice', render: (p) => (<><div className="font-medium">{p.gpName}</div><div className="text-xs text-slate-500">{p.odsCode}</div></>), truncate: true },
-                    { key: 'pcnName', header: 'PCN', render: (p) => <span className="text-xs text-slate-600">{p.pcnName}</span> },
+                    { key: 'practice', header: isPcnSelected ? 'PCN' : 'Practice', render: (p) => (<><div className="font-medium">{p.gpName}</div>{!isPcnSelected && <div className="text-xs text-slate-500">{p.odsCode}</div>}</>), truncate: true },
+                    ...(isPcnSelected ? [] : [{ key: 'pcnName', header: 'PCN', render: (p) => <span className="text-xs text-slate-600">{p.pcnName}</span> }]),
                     { key: 'listSize', header: 'List Size', align: 'right', render: (p) => p.listSize.toLocaleString() },
                     { key: 'gpApptPerDayPct', header: 'GP Appts/Day %', align: 'right', render: (p) => <span className="text-blue-600 font-medium">{p.gpApptPerDayPct.toFixed(2)}%</span> },
                   ]}
@@ -3784,13 +3824,13 @@ const NationalDemandCapacity = ({
 
               {practiceMetrics.rankedByGpOcPerDay?.length > 0 && (
                 <PracticeCentricLeaderboard
-                  title="Practices by GP+OC/Day %"
+                  title={isPcnSelected ? 'PCNs by GP+OC/Day %' : 'Practices by GP+OC/Day %'}
                   rankedItems={practiceMetrics.rankedByGpOcPerDay}
                   selectedOdsCode={selectedPractice.odsCode}
                   colorTheme="indigo"
                   columns={[
-                    { key: 'practice', header: 'Practice', render: (p) => (<><div className="font-medium">{p.gpName}</div><div className="text-xs text-slate-500">{p.odsCode}</div></>), truncate: true },
-                    { key: 'pcnName', header: 'PCN', render: (p) => <span className="text-xs text-slate-600">{p.pcnName}</span> },
+                    { key: 'practice', header: isPcnSelected ? 'PCN' : 'Practice', render: (p) => (<><div className="font-medium">{p.gpName}</div>{!isPcnSelected && <div className="text-xs text-slate-500">{p.odsCode}</div>}</>), truncate: true },
+                    ...(isPcnSelected ? [] : [{ key: 'pcnName', header: 'PCN', render: (p) => <span className="text-xs text-slate-600">{p.pcnName}</span> }]),
                     { key: 'listSize', header: 'List Size', align: 'right', render: (p) => p.listSize.toLocaleString() },
                     { key: 'gpApptOrOCPerDayPct', header: 'GP+OC/Day %', align: 'right', render: (p) => <span className="text-indigo-600 font-medium">{p.gpApptOrOCPerDayPct.toFixed(2)}%</span> },
                   ]}
@@ -4756,9 +4796,9 @@ const NationalDemandCapacity = ({
             <div className="flex items-center gap-3">
               <Users className="text-orange-600" size={24} />
               <div>
-                <h3 className="font-bold text-orange-800">Practice Comparison</h3>
+                <h3 className="font-bold text-orange-800">Practice &amp; PCN Comparison</h3>
                 <p className="text-sm text-orange-700">
-                  Compare practices side-by-side
+                  Compare practices or whole PCNs side-by-side. Use “Add PCN (aggregate)” to compare networks.
                 </p>
               </div>
             </div>
@@ -4831,19 +4871,42 @@ const NationalDemandCapacity = ({
                       <p className="text-sm font-medium text-slate-700">{pcn.pcnName || 'Unknown PCN'}</p>
                       <p className="text-xs text-slate-500">{pcn.pcnCode || 'No PCN code'} • {pcn.count} practices</p>
                     </div>
-                    <button
-                      onClick={() => {
-                        const pcnPractices = appointmentData[selectedMonth]?.practices?.filter(
-                          p => p.pcnCode === pcn.pcnCode && p.pcnName === pcn.pcnName
-                        ) || [];
-                        addPracticesToCompare(pcnPractices);
-                        setCompareSearchQuery('');
-                        setCompareSearchResults([]);
-                      }}
-                      className="px-3 py-1 text-xs font-medium text-orange-700 border border-orange-200 rounded-md hover:bg-orange-50"
-                    >
-                      Add PCN
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => {
+                          const members = appointmentData[selectedMonth]?.practices?.filter(
+                            p => p.pcnCode === pcn.pcnCode && p.pcnName === pcn.pcnName
+                          ) || [];
+                          const aggregate = aggregateAppointmentRecord(members, {
+                            pcnCode: pcn.pcnCode,
+                            pcnName: pcn.pcnName,
+                            subICBCode: members[0]?.subICBCode,
+                            subICBName: members[0]?.subICBName,
+                          });
+                          if (aggregate) addPracticesToCompare([aggregate]);
+                          setCompareSearchQuery('');
+                          setCompareSearchResults([]);
+                        }}
+                        className="px-3 py-1 text-xs font-medium text-white bg-violet-600 rounded-md hover:bg-violet-700"
+                        title="Add the whole PCN as a single aggregated row"
+                      >
+                        Add PCN (aggregate)
+                      </button>
+                      <button
+                        onClick={() => {
+                          const pcnPractices = appointmentData[selectedMonth]?.practices?.filter(
+                            p => p.pcnCode === pcn.pcnCode && p.pcnName === pcn.pcnName
+                          ) || [];
+                          addPracticesToCompare(pcnPractices);
+                          setCompareSearchQuery('');
+                          setCompareSearchResults([]);
+                        }}
+                        className="px-3 py-1 text-xs font-medium text-orange-700 border border-orange-200 rounded-md hover:bg-orange-50"
+                        title="Add each member practice as its own row"
+                      >
+                        Add practices
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -4893,8 +4956,15 @@ const NationalDemandCapacity = ({
                           />
                         </td>
                         <td className="p-2">
-                          <div className="font-medium text-slate-800">{practice.gpName}</div>
-                          <div className="text-xs text-slate-400">{practice.odsCode}</div>
+                          <div className="font-medium text-slate-800 flex items-center gap-1.5">
+                            {practice.isPcnAggregate && (
+                              <span className="px-1 py-0.5 rounded text-[9px] font-bold bg-violet-100 text-violet-700">PCN</span>
+                            )}
+                            {practice.gpName}
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            {practice.isPcnAggregate ? `${practice.memberCount} practices` : practice.odsCode}
+                          </div>
                         </td>
                         <td className="p-2 text-right text-slate-700">{(practice.listSize || 0).toLocaleString()}</td>
                         <td className="p-2 text-slate-600 text-xs">{practice.pcnName || '—'}</td>
