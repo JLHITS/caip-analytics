@@ -1327,6 +1327,33 @@ const NationalDemandCapacity = ({
     ]));
   }, [appointmentData, selectedMonth, selectedPractice, telephonyByOds, ocByOds]);
 
+  // National PCN averages (mean across every PCN) — used as the comparison
+  // baseline when a PCN is selected, instead of the (circular) average of the
+  // PCN's own member practices.
+  const pcnPeerAverages = useMemo(() => {
+    if (!isPcnSelected || pcnAggregates.length === 0) return null;
+    const metricKeys = ['gpApptPerDayPct', 'gpApptOrOCPerDayPct', 'gpApptsPer1000', 'dnaPct', 'sameDayPct'];
+    const totals = Object.fromEntries(metricKeys.map(key => [key, { sum: 0, count: 0 }]));
+    pcnAggregates.forEach(rec => {
+      metricKeys.forEach(key => {
+        const value = rec[key];
+        if (value != null && !Number.isNaN(value)) {
+          totals[key].sum += value;
+          totals[key].count += 1;
+        }
+      });
+    });
+    if (metricKeys.every(key => totals[key].count === 0)) return null;
+    return Object.fromEntries(metricKeys.map(key => [
+      key,
+      totals[key].count > 0 ? totals[key].sum / totals[key].count : null,
+    ]));
+  }, [isPcnSelected, pcnAggregates]);
+
+  // The averages used by the GP-appointments comparison panels: national-PCN
+  // baseline for a PCN, the practice's own PCN average for a practice.
+  const comparisonAverages = isPcnSelected ? pcnPeerAverages : pcnAverages;
+
   // Calculate network averages
   const networkAverages = useMemo(() => {
     if (!appointmentData[selectedMonth]) return null;
@@ -2933,14 +2960,21 @@ const NationalDemandCapacity = ({
               </div>
 
               {/* PCN Comparison */}
-              {pcnAverages && (
+              {comparisonAverages && (
                 <Card>
-                  <h3 className="font-bold text-slate-700 mb-4">Comparison with PCN Average</h3>
+                  <h3 className="font-bold text-slate-700 mb-4">
+                    {isPcnSelected ? 'Comparison with National PCN Average' : 'Comparison with PCN Average'}
+                  </h3>
+                  {isPcnSelected && (
+                    <p className="text-xs text-slate-500 -mt-3 mb-4">
+                      This PCN&apos;s aggregated figures vs the mean across all PCNs in England.
+                    </p>
+                  )}
                   <div className="space-y-4">
                     {[
-                      { label: 'GP Appts/Day %', value: practiceMetrics.gpApptPerDayPct, avg: pcnAverages.gpApptPerDayPct, format: 'percent2' },
-                      { label: 'GP + Medical OC/Day %', value: practiceMetrics.gpApptOrOCPerDayPct, avg: pcnAverages.gpApptOrOCPerDayPct, format: 'percent2' },
-                      { label: 'GP per 1000 Pts', value: practiceMetrics.gpApptsPer1000, avg: pcnAverages.gpApptsPer1000, format: 'decimal1' },
+                      { label: 'GP Appts/Day %', value: practiceMetrics.gpApptPerDayPct, avg: comparisonAverages.gpApptPerDayPct, format: 'percent2' },
+                      { label: 'GP + Medical OC/Day %', value: practiceMetrics.gpApptOrOCPerDayPct, avg: comparisonAverages.gpApptOrOCPerDayPct, format: 'percent2' },
+                      { label: 'GP per 1000 Pts', value: practiceMetrics.gpApptsPer1000, avg: comparisonAverages.gpApptsPer1000, format: 'decimal1' },
                     ].map((metric, idx) => {
                       const diff = metric.value - (metric.avg || 0);
                       const isHigher = diff > 0;
@@ -2950,7 +2984,7 @@ const NationalDemandCapacity = ({
                           <div className="flex items-center gap-4">
                             <div className="text-right">
                               <p className="font-bold text-slate-800">{formatMetricValue(metric.value, metric.format)}</p>
-                              <p className="text-xs text-slate-500">Your practice</p>
+                              <p className="text-xs text-slate-500">{isPcnSelected ? 'This PCN' : 'Your practice'}</p>
                             </div>
                             <div className={`flex items-center gap-1 px-2 py-1 rounded ${isHigher ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                               {isHigher ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
@@ -2958,7 +2992,7 @@ const NationalDemandCapacity = ({
                             </div>
                             <div className="text-right">
                               <p className="font-bold text-slate-600">{formatMetricValue(metric.avg, metric.format)}</p>
-                              <p className="text-xs text-slate-500">PCN avg</p>
+                              <p className="text-xs text-slate-500">{isPcnSelected ? 'National PCN avg' : 'PCN avg'}</p>
                             </div>
                           </div>
                         </div>
@@ -3281,13 +3315,13 @@ const NationalDemandCapacity = ({
                   </div>
                   {/* PCN DNA Comparison */}
                   <div className="p-4 bg-purple-50 rounded-lg border border-purple-200">
-                    <p className="text-sm text-purple-600 font-medium">PCN Average DNA</p>
+                    <p className="text-sm text-purple-600 font-medium">{isPcnSelected ? 'National PCN Avg DNA' : 'PCN Average DNA'}</p>
                     <div className="flex items-center gap-2">
                       <p className="text-3xl font-bold text-purple-800">
-                        {pcnAverages?.dnaPct ? formatMetricValue(pcnAverages.dnaPct, 'percent1') : 'N/A'}
+                        {comparisonAverages?.dnaPct ? formatMetricValue(comparisonAverages.dnaPct, 'percent1') : 'N/A'}
                       </p>
-                      {pcnAverages?.dnaPct && practiceMetrics.dnaPct && (() => {
-                        const diff = practiceMetrics.dnaPct - pcnAverages.dnaPct;
+                      {comparisonAverages?.dnaPct && practiceMetrics.dnaPct && (() => {
+                        const diff = practiceMetrics.dnaPct - comparisonAverages.dnaPct;
                         // For DNA, lower is better
                         return Math.abs(diff) > 0.1 ? (
                           <span className={`flex items-center text-xs ${diff < 0 ? 'text-green-600' : 'text-red-600'}`}>
@@ -3297,7 +3331,7 @@ const NationalDemandCapacity = ({
                         ) : <span className="text-xs text-slate-500">same</span>;
                       })()}
                     </div>
-                    <p className="text-xs text-purple-500">{selectedPractice?.pcnName?.slice(0, 25) || 'PCN'}...</p>
+                    <p className="text-xs text-purple-500">{isPcnSelected ? 'Mean across all PCNs' : `${selectedPractice?.pcnName?.slice(0, 25) || 'PCN'}...`}</p>
                   </div>
                   <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
                     <p className="text-sm text-slate-600 font-medium">DNA Count</p>
@@ -4813,8 +4847,8 @@ const NationalDemandCapacity = ({
           <Card>
             <div className="flex items-center justify-between mb-4">
               <h4 className="font-bold text-slate-700">Add Practices to Compare</h4>
-              <div className="flex items-center gap-2">
-                {selectedPractice && appointmentData[selectedMonth]?.practices && (
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                {selectedPractice && !isPcnSelected && appointmentData[selectedMonth]?.practices && (
                   <button
                     onClick={() => {
                       const similar = findSimilarPractices(
@@ -4830,6 +4864,47 @@ const NationalDemandCapacity = ({
                   >
                     <Users size={14} />
                     Compare to Similar Size
+                  </button>
+                )}
+                {selectedPractice && !isPcnSelected && selectedPractice.pcnCode && appointmentData[selectedMonth]?.practices && (
+                  <button
+                    onClick={() => {
+                      const members = appointmentData[selectedMonth].practices.filter(
+                        p => p.pcnCode && p.pcnCode === selectedPractice.pcnCode
+                      );
+                      if (members.length > 0) {
+                        // Put the selected practice first for easy reference
+                        const ordered = [
+                          ...members.filter(p => p.odsCode === selectedPractice.odsCode),
+                          ...members.filter(p => p.odsCode !== selectedPractice.odsCode),
+                        ];
+                        setComparePractices(ordered);
+                      }
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 flex items-center gap-1.5"
+                    title="Compare every practice in this practice's PCN"
+                  >
+                    <Users size={14} />
+                    Compare with PCN practices
+                  </button>
+                )}
+                {isPcnSelected && selectedPractice.subICBCode && (
+                  <button
+                    onClick={() => {
+                      const icbPcns = pcnAggregates
+                        .filter(r => r.subICBCode === selectedPractice.subICBCode)
+                        .sort((a, b) => (b.listSize || 0) - (a.listSize || 0));
+                      const ordered = [
+                        ...icbPcns.filter(r => r.pcnCode === selectedPractice.pcnCode),
+                        ...icbPcns.filter(r => r.pcnCode !== selectedPractice.pcnCode),
+                      ];
+                      if (ordered.length > 0) setComparePractices(ordered);
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium text-violet-700 bg-violet-50 border border-violet-200 rounded-lg hover:bg-violet-100 flex items-center gap-1.5"
+                    title="Compare this PCN with every other PCN in its ICB"
+                  >
+                    <Users size={14} />
+                    Compare PCNs in ICB
                   </button>
                 )}
                 <button
