@@ -26,6 +26,7 @@ import NationalTelephony from './NationalTelephony';
 import NationalOnlineConsultations from './NationalOnlineConsultations';
 import NationalWorkforce from './NationalWorkforce';
 import WorkforceComparisonTable from './workforce/WorkforceComparisonTable';
+import { PcnTelephonyPanel, PcnOnlineConsultationsPanel, PcnWorkforcePanel } from './PcnDataPanels';
 import CAIPConsentModal from './modals/CAIPConsentModal';
 import SimpleMarkdown from './markdown/SimpleMarkdown';
 
@@ -61,6 +62,15 @@ import {
   PRIORITY_MONTHS,
   getFileForMonth,
 } from '../assets/appt/index.js';
+import {
+  buildPcnDirectory,
+  getPcnMembers,
+  searchPcns,
+  aggregateAppointmentRecord,
+  aggregateTelephonyRecord,
+  aggregateOCRecord,
+  aggregateWorkforceRecord,
+} from '../utils/pcnAggregation';
 
 // Constants imports
 import { NHS_BLUE, NHS_GREEN, NHS_RED, NHS_AMBER, GP_BAND_RED, GP_BAND_AMBER, GP_BAND_GREEN, GP_BAND_BLUE } from '../constants/colors';
@@ -587,8 +597,25 @@ const NationalDemandCapacity = ({
 
     const results = searchAppointmentPractices(currentData, searchQuery, 20);
     setSearchResults(results);
-    setShowSearchDropdown(results.length > 0);
+    setShowSearchDropdown(results.length > 0 || searchPcns(pcnDirectory, searchQuery, 1).length > 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery, appointmentData, selectedMonth]);
+
+  // Directory of PCNs in the selected month, used for PCN search + aggregation
+  const pcnDirectory = useMemo(() => {
+    const currentData = appointmentData[selectedMonth];
+    if (!currentData) return [];
+    return buildPcnDirectory(currentData);
+  }, [appointmentData, selectedMonth]);
+
+  // PCN search results (matched against the same query as the practice search)
+  const pcnSearchResults = useMemo(() => {
+    if (!searchQuery || searchQuery.length < 2) return [];
+    return searchPcns(pcnDirectory, searchQuery, 8);
+  }, [searchQuery, pcnDirectory]);
+
+  // True when the currently-selected entity is a PCN aggregate rather than a practice
+  const isPcnSelected = Boolean(selectedPractice?.isPcnAggregate);
 
   // Handle practice selection
   const handleSelectPractice = useCallback((practice, options = { recordUsage: true }) => {
@@ -610,6 +637,30 @@ const NationalDemandCapacity = ({
 
     setToast({ type: 'success', message: `Selected: ${practice.gpName}` });
   }, [setSharedPractice, recordPracticeUsage]);
+
+  // Handle PCN selection. Builds a synthetic aggregate "practice" record (shape
+  // matches an appointment practice) that downstream views render as a PCN.
+  const handleSelectPcn = useCallback((pcn) => {
+    const currentData = appointmentData[selectedMonth];
+    if (!currentData) return;
+    const members = getPcnMembers(currentData, pcn.pcnCode);
+    if (members.length === 0) {
+      setToast({ type: 'error', message: 'No practice data for this PCN in the selected month' });
+      return;
+    }
+    const aggregate = aggregateAppointmentRecord(members, {
+      pcnCode: pcn.pcnCode,
+      pcnName: pcn.pcnName,
+      subICBCode: pcn.subICBCode,
+      subICBName: pcn.subICBName,
+    });
+    setSelectedPractice(aggregate);
+    setSearchQuery('');
+    setShowSearchDropdown(false);
+    if (setSharedPractice) setSharedPractice(aggregate);
+    trackEvent('national_pcn_selected', { pcn_code: pcn.pcnCode, member_count: members.length });
+    setToast({ type: 'success', message: `Selected PCN: ${pcn.pcnName} (${members.length} practices)` });
+  }, [appointmentData, selectedMonth, setSharedPractice]);
 
   const copyPracticeLink = useCallback(async () => {
     if (!selectedPractice?.odsCode) return;
@@ -690,6 +741,50 @@ const NationalDemandCapacity = ({
     if (!monthData?.practices) return new Map();
     return new Map(monthData.practices.map(practice => [practice.odsCode, practice]));
   }, [workforceNationalData, selectedMonth]);
+
+  // Aggregate metrics for EVERY PCN in the selected month. Used as the peer set
+  // for PCN-vs-PCN rankings and national/ICB distributions when a PCN is selected.
+  const pcnAggregates = useMemo(() => {
+    const currentData = appointmentData[selectedMonth];
+    if (!currentData?.practices) return [];
+
+    // Group member practices by PCN code
+    const byPcn = new Map();
+    currentData.practices.forEach(p => {
+      const code = (p.pcnCode || '').trim();
+      if (!code) return;
+      if (!byPcn.has(code)) byPcn.set(code, []);
+      byPcn.get(code).push(p);
+    });
+
+    const records = [];
+    byPcn.forEach((members, code) => {
+      const meta = {
+        pcnCode: code,
+        pcnName: members[0].pcnName,
+        subICBCode: members[0].subICBCode,
+        subICBName: members[0].subICBName,
+      };
+      const apptRec = aggregateAppointmentRecord(members, meta);
+      const telRec = aggregateTelephonyRecord(members.map(m => telephonyByOds.get(m.odsCode)), meta);
+      const ocRec = aggregateOCRecord(members.map(m => ocByOds.get(m.odsCode)), meta);
+      const metrics = calculatePracticeMetrics(apptRec, telRec, ocRec, apptRec.listSize, selectedMonth);
+      metrics.ocClinicalSubmissions = ocRec?.clinicalSubmissions || 0;
+      records.push({
+        ...apptRec,
+        ...metrics,
+        telephony: telRec,
+        oc: ocRec,
+      });
+    });
+
+    return records;
+  }, [appointmentData, selectedMonth, telephonyByOds, ocByOds]);
+
+  // Map of pcnCode -> aggregate record for quick lookup
+  const pcnAggregatesByCode = useMemo(() => {
+    return new Map(pcnAggregates.map(r => [r.pcnCode, r]));
+  }, [pcnAggregates]);
 
   const comparePcnResults = useMemo(() => {
     if (!appointmentData[selectedMonth] || compareSearchQuery.length < 2) return [];
@@ -938,6 +1033,59 @@ const NationalDemandCapacity = ({
     if (!selectedPractice || !appointmentData[selectedMonth]) return null;
 
     const currentData = appointmentData[selectedMonth];
+
+    // ---- PCN aggregate branch ----------------------------------------------
+    // When a PCN is selected, the synthetic record IS the appointment data and
+    // rankings/distributions are computed against the other PCNs, not practices.
+    if (selectedPractice.isPcnAggregate) {
+      const pcnRecord = pcnAggregatesByCode.get(selectedPractice.pcnCode);
+      if (!pcnRecord) return null;
+
+      const peers = pcnAggregates.filter(r => r.listSize >= 1500 && r.gpApptPerDayPct > 0);
+      const sortedNational = [...peers].sort((a, b) => b.gpApptPerDayPct - a.gpApptPerDayPct);
+      const nationalRank = sortedNational.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
+
+      const icbPeers = peers.filter(r => r.subICBCode === pcnRecord.subICBCode);
+      const sortedICB = [...icbPeers].sort((a, b) => b.gpApptPerDayPct - a.gpApptPerDayPct);
+      const icbRank = sortedICB.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
+
+      const sortedNationalGpOc = [...peers].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
+      const gpOcNationalRank = sortedNationalGpOc.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
+      const sortedIcbGpOc = [...icbPeers].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
+      const gpOcIcbRank = sortedIcbGpOc.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
+
+      const spectrumPeers = peers.filter(r => r.listSize >= 1000);
+      const rankRows = sortedNational.map(r => ({
+        odsCode: r.odsCode,
+        gpName: r.pcnName,
+        pcnCode: r.pcnCode,
+        pcnName: r.pcnName,
+        subICBCode: r.subICBCode,
+        listSize: r.listSize,
+        gpApptPerDayPct: r.gpApptPerDayPct || 0,
+        gpApptOrOCPerDayPct: r.gpApptOrOCPerDayPct || 0,
+      }));
+
+      return {
+        ...pcnRecord,
+        nationalRank: nationalRank > 0 ? nationalRank : null,
+        icbRank: icbRank > 0 ? icbRank : null,
+        pcnRank: null,
+        gpOcNationalRank: gpOcNationalRank > 0 ? gpOcNationalRank : null,
+        gpOcIcbRank: gpOcIcbRank > 0 ? gpOcIcbRank : null,
+        gpOcPcnRank: null,
+        totalPractices: sortedNational.length,
+        icbPracticeCount: sortedICB.length,
+        pcnPracticeCount: pcnRecord.memberCount,
+        rankEntityLabel: 'PCNs',
+        allGpApptPerDayPctValues: spectrumPeers.map(r => r.gpApptPerDayPct),
+        allGpOcPerDayPctValues: spectrumPeers.map(r => r.gpApptOrOCPerDayPct),
+        rankedByGpApptPerDay: rankRows,
+        rankedByGpOcPerDay: [...rankRows].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct),
+      };
+    }
+    // ------------------------------------------------------------------------
+
     const practice = currentData.practices.find(
       p => p.odsCode === selectedPractice.odsCode
     );
@@ -1034,19 +1182,81 @@ const NationalDemandCapacity = ({
       rankedByGpApptPerDay: sortedNational,
       rankedByGpOcPerDay: sortedNationalGpOc,
     };
-  }, [selectedPractice, appointmentData, selectedMonth, telephonyByOds, ocByOds, populationData]);
+  }, [selectedPractice, appointmentData, selectedMonth, telephonyByOds, ocByOds, populationData, pcnAggregates, pcnAggregatesByCode]);
+
+  // Aggregate workforce record for the selected PCN (member practices summed)
+  const pcnWorkforceRecord = useMemo(() => {
+    if (!isPcnSelected || !selectedPractice?.memberOdsCodes) return null;
+    const members = selectedPractice.memberOdsCodes
+      .map(ods => workforceByOds.get(ods))
+      .filter(Boolean);
+    if (members.length === 0) return null;
+    return aggregateWorkforceRecord(members, {
+      pcnCode: selectedPractice.pcnCode,
+      pcnName: selectedPractice.pcnName,
+    });
+  }, [isPcnSelected, selectedPractice, workforceByOds]);
+
+  // Aggregate telephony record for the selected PCN
+  const pcnTelephonyRecord = useMemo(() => {
+    if (!isPcnSelected || !selectedPractice?.memberOdsCodes) return null;
+    return aggregateTelephonyRecord(
+      selectedPractice.memberOdsCodes.map(ods => telephonyByOds.get(ods)),
+      { pcnCode: selectedPractice.pcnCode, pcnName: selectedPractice.pcnName },
+    );
+  }, [isPcnSelected, selectedPractice, telephonyByOds]);
+
+  // Aggregate online-consultations record for the selected PCN
+  const pcnOcRecord = useMemo(() => {
+    if (!isPcnSelected || !selectedPractice?.memberOdsCodes) return null;
+    return aggregateOCRecord(
+      selectedPractice.memberOdsCodes.map(ods => ocByOds.get(ods)),
+      { pcnCode: selectedPractice.pcnCode, pcnName: selectedPractice.pcnName },
+    );
+  }, [isPcnSelected, selectedPractice, ocByOds]);
+
+  // Per-member detail rows for the selected PCN (used in member breakdown tables)
+  const pcnMemberRows = useMemo(() => {
+    if (!isPcnSelected || !selectedPractice?.memberOdsCodes) return [];
+    const monthData = appointmentData[selectedMonth];
+    if (!monthData?.practices) return [];
+    const byOds = new Map(monthData.practices.map(p => [p.odsCode, p]));
+    return selectedPractice.memberOdsCodes.map(ods => {
+      const appt = byOds.get(ods);
+      const tel = telephonyByOds.get(ods) || null;
+      const oc = ocByOds.get(ods) || null;
+      const wf = workforceByOds.get(ods) || null;
+      const metrics = appt
+        ? calculatePracticeMetrics(appt, tel, oc, appt.listSize || null, selectedMonth)
+        : {};
+      const gpWte = wf?.workforce?.totals?.totalWteGP || 0;
+      const listSize = appt?.listSize || 0;
+      return {
+        odsCode: ods,
+        gpName: appt?.gpName || ods,
+        listSize,
+        ...metrics,
+        telephony: tel,
+        oc,
+        gpWte,
+        patientsPerGpWte: gpWte > 0 && listSize > 0 ? listSize / gpWte : null,
+      };
+    }).sort((a, b) => (b.listSize || 0) - (a.listSize || 0));
+  }, [isPcnSelected, selectedPractice, appointmentData, selectedMonth, telephonyByOds, ocByOds, workforceByOds]);
 
   // Workforce snapshot for the scorecard overview (new view)
   const scorecardWorkforce = useMemo(() => {
     if (!selectedPractice) return null;
-    const workforcePractice = workforceByOds.get(selectedPractice.odsCode);
+    const workforcePractice = isPcnSelected
+      ? pcnWorkforceRecord
+      : workforceByOds.get(selectedPractice.odsCode);
     const gpWte = workforcePractice?.workforce?.totals?.totalWteGP || 0;
     const listSize = practiceMetrics?.listSize || workforcePractice?.listSize || 0;
     return {
       gpWte,
       patientsPerGpWte: gpWte > 0 && listSize > 0 ? listSize / gpWte : null,
     };
-  }, [selectedPractice, workforceByOds, practiceMetrics]);
+  }, [selectedPractice, workforceByOds, practiceMetrics, isPcnSelected, pcnWorkforceRecord]);
 
   const pcnAverages = useMemo(() => {
     if (!appointmentData[selectedMonth] || !selectedPractice) return null;
@@ -1101,6 +1311,41 @@ const NationalDemandCapacity = ({
     if (!appointmentData[selectedMonth]) return {};
 
     const currentData = appointmentData[selectedMonth];
+
+    // When a PCN is selected, percentiles compare against the other PCNs.
+    if (isPcnSelected) {
+      const baseArrays = collectNationalMetricArrays(pcnAggregates);
+
+      // Per-PCN workforce ratios (patients per GP/clinical WTE)
+      const patientsPerGpWteArray = [];
+      const patientsPerClinicalWteArray = [];
+      if (workforceByOds.size > 0) {
+        const wfByPcn = new Map();
+        currentData.practices.forEach(p => {
+          const code = (p.pcnCode || '').trim();
+          if (!code) return;
+          const wf = workforceByOds.get(p.odsCode);
+          if (!wf) return;
+          if (!wfByPcn.has(code)) wfByPcn.set(code, []);
+          wfByPcn.get(code).push(wf);
+        });
+        wfByPcn.forEach(members => {
+          const agg = aggregateWorkforceRecord(members);
+          const listSize = agg?.listSize || 0;
+          const gpWte = agg?.workforce?.totals?.totalWteGP || 0;
+          const clinicalWte = agg?.workforce?.totals?.totalWteClinical || 0;
+          if (gpWte > 0 && listSize > 0) patientsPerGpWteArray.push(listSize / gpWte);
+          if (clinicalWte > 0 && listSize > 0) patientsPerClinicalWteArray.push(listSize / clinicalWte);
+        });
+      }
+
+      return {
+        ...baseArrays,
+        patientsPerGpWte: patientsPerGpWteArray,
+        patientsPerClinicalWte: patientsPerClinicalWteArray,
+      };
+    }
+
     const allMetrics = currentData.practices.map(practice => {
       const population = practice.listSize || null;
       const practiceTelephony = telephonyByOds.get(practice.odsCode) || null;
@@ -1140,7 +1385,7 @@ const NationalDemandCapacity = ({
       patientsPerGpWte: patientsPerGpWteArray,
       patientsPerClinicalWte: patientsPerClinicalWteArray,
     };
-  }, [appointmentData, selectedMonth, telephonyByOds, ocByOds, workforceByOds]);
+  }, [appointmentData, selectedMonth, telephonyByOds, ocByOds, workforceByOds, isPcnSelected, pcnAggregates]);
 
   // Check for existing CAIP analysis when practice changes
   useEffect(() => {
@@ -1502,20 +1747,37 @@ const NationalDemandCapacity = ({
           }
         }
 
-        // Collect data points for the selected practice
+        // Collect data points for the selected practice (or PCN aggregate)
         for (const month of monthsToLoad) {
           const monthData = loadedData[month];
-          if (monthData) {
-            const practice = monthData.practices.find(p => p.odsCode === selectedPractice.odsCode);
-            if (practice) {
-              const population = practice.listSize || null;
-              const telephonyMonth = telephonyData?.[month];
-              const ocMonth = ocData?.[month];
-              const practiceTelephony = telephonyMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-              const practiceOC = ocMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-              const metrics = calculatePracticeMetrics(practice, practiceTelephony, practiceOC, population, month);
-              dataPoints.push({ month, ...metrics });
-            }
+          if (!monthData) continue;
+
+          if (selectedPractice.isPcnAggregate) {
+            // Aggregate the PCN's member practices for this month
+            const members = monthData.practices.filter(p => (p.pcnCode || '') === selectedPractice.pcnCode);
+            if (members.length === 0) continue;
+            const telMonthByOds = new Map((telephonyData?.[month]?.practices || []).map(p => [p.odsCode, p]));
+            const ocMonthByOds = new Map((ocData?.[month]?.practices || []).map(p => [p.odsCode, p]));
+            const apptRec = aggregateAppointmentRecord(members, {
+              pcnCode: selectedPractice.pcnCode,
+              pcnName: selectedPractice.pcnName,
+            });
+            const telRec = aggregateTelephonyRecord(members.map(m => telMonthByOds.get(m.odsCode)));
+            const ocRec = aggregateOCRecord(members.map(m => ocMonthByOds.get(m.odsCode)));
+            const metrics = calculatePracticeMetrics(apptRec, telRec, ocRec, apptRec.listSize, month);
+            dataPoints.push({ month, ...metrics });
+            continue;
+          }
+
+          const practice = monthData.practices.find(p => p.odsCode === selectedPractice.odsCode);
+          if (practice) {
+            const population = practice.listSize || null;
+            const telephonyMonth = telephonyData?.[month];
+            const ocMonth = ocData?.[month];
+            const practiceTelephony = telephonyMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
+            const practiceOC = ocMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
+            const metrics = calculatePracticeMetrics(practice, practiceTelephony, practiceOC, population, month);
+            dataPoints.push({ month, ...metrics });
           }
         }
         setHistoricalData(dataPoints);
@@ -1621,9 +1883,10 @@ const NationalDemandCapacity = ({
             )}
             <button
               onClick={copyPracticeLink}
-              disabled={!selectedPractice}
+              disabled={!selectedPractice || isPcnSelected}
+              title={isPcnSelected ? 'Shareable links are available for individual practices' : undefined}
               className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                selectedPractice
+                selectedPractice && !isPcnSelected
                   ? 'bg-white/20 text-white hover:bg-white/30'
                   : 'bg-white/10 text-white/50 cursor-not-allowed'
               }`}
@@ -1691,7 +1954,7 @@ const NationalDemandCapacity = ({
           </div>
 
           {/* Search Results & Bookmarks Dropdown */}
-          {showSearchDropdown && (searchResults.length > 0 || (sharedBookmarks.length > 0 && searchQuery.length < 2)) && (
+          {showSearchDropdown && (searchResults.length > 0 || pcnSearchResults.length > 0 || (sharedBookmarks.length > 0 && searchQuery.length < 2)) && (
             <div
               ref={dropdownRef}
               className="absolute z-50 w-full mt-2 bg-white rounded-lg shadow-xl max-h-80 overflow-y-auto border border-slate-200"
@@ -1736,7 +1999,48 @@ const NationalDemandCapacity = ({
                   })}
                 </>
               )}
+              {/* PCN results (aggregated networks) */}
+              {pcnSearchResults.length > 0 && (
+                <>
+                  <div className="px-4 py-2 bg-violet-50 border-b border-violet-100">
+                    <p className="text-xs font-semibold text-violet-700 flex items-center gap-1.5">
+                      <Users size={12} />
+                      PCNs (aggregated view)
+                    </p>
+                  </div>
+                  {pcnSearchResults.map((pcn) => (
+                    <button
+                      key={`pcn-${pcn.pcnCode}`}
+                      onClick={() => handleSelectPcn(pcn)}
+                      className="w-full px-4 py-3 text-left hover:bg-violet-50 transition-colors border-b border-slate-100 last:border-0"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-900 flex items-center gap-2">
+                            <span className="truncate">{pcn.pcnName || pcn.pcnCode}</span>
+                            <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-100 text-violet-700">PCN</span>
+                          </p>
+                          <p className="text-sm text-slate-500 truncate">
+                            {pcn.practiceCount} practices • {pcn.subICBName || 'Unknown ICB'}
+                          </p>
+                        </div>
+                        <span className="text-xs text-slate-400 shrink-0">
+                          {pcn.listSize?.toLocaleString()} patients
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </>
+              )}
               {/* Search results */}
+              {searchResults.length > 0 && (
+                <div className="px-4 py-2 bg-blue-50 border-b border-blue-100">
+                  <p className="text-xs font-semibold text-blue-700 flex items-center gap-1.5">
+                    <Activity size={12} />
+                    Practices
+                  </p>
+                </div>
+              )}
               {searchResults.map((practice) => (
                 <button
                   key={practice.odsCode}
@@ -1760,33 +2064,45 @@ const NationalDemandCapacity = ({
           )}
         </div>
 
-        {/* Selected Practice Info */}
+        {/* Selected Practice / PCN Info */}
         {selectedPractice && (
           <div className="mt-4 p-3 bg-white/10 rounded-lg flex items-center justify-between">
-            <div>
-              <p className="font-bold">{selectedPractice.gpName}</p>
-              <p className="text-sm text-blue-200">
-                {selectedPractice.odsCode} • {selectedPractice.pcnName || 'Unknown PCN'} •
-                {selectedPractice.subICBName || 'Unknown ICB'}
+            <div className="min-w-0">
+              <p className="font-bold flex items-center gap-2">
+                {isPcnSelected && (
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-400/30 text-violet-50 border border-violet-200/40">PCN</span>
+                )}
+                <span className="truncate">{selectedPractice.gpName}</span>
+              </p>
+              <p className="text-sm text-blue-200 truncate">
+                {isPcnSelected ? (
+                  <>{selectedPractice.memberCount} practices • {(selectedPractice.listSize || 0).toLocaleString()} patients • {selectedPractice.subICBName || 'Unknown ICB'}</>
+                ) : (
+                  <>{selectedPractice.odsCode} • {selectedPractice.pcnName || 'Unknown PCN'} • {selectedPractice.subICBName || 'Unknown ICB'}</>
+                )}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={toggleBookmark}
-                className="p-2 rounded-full hover:bg-white/20 transition-colors"
-                title={isBookmarked ? 'Remove bookmark' : 'Add bookmark'}
-              >
-                {isBookmarked ? <Star size={20} fill="currentColor" /> : <StarOff size={20} />}
-              </button>
-              <div title="Subscribe to CAIP.app updates &amp; news for this practice">
-                <SubscribeButton
-                  odsCode={selectedPractice.odsCode}
-                  practiceName={selectedPractice.gpName}
-                  signupSource="practice-dashboard"
-                  label="Subscribe"
-                  className="!border-white/30 !bg-white/15 !text-white hover:!bg-white/25"
-                />
-              </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {!isPcnSelected && (
+                <button
+                  onClick={toggleBookmark}
+                  className="p-2 rounded-full hover:bg-white/20 transition-colors"
+                  title={isBookmarked ? 'Remove bookmark' : 'Add bookmark'}
+                >
+                  {isBookmarked ? <Star size={20} fill="currentColor" /> : <StarOff size={20} />}
+                </button>
+              )}
+              {!isPcnSelected && (
+                <div title="Subscribe to CAIP.app updates &amp; news for this practice">
+                  <SubscribeButton
+                    odsCode={selectedPractice.odsCode}
+                    practiceName={selectedPractice.gpName}
+                    signupSource="practice-dashboard"
+                    label="Subscribe"
+                    className="!border-white/30 !bg-white/15 !text-white hover:!bg-white/25"
+                  />
+                </div>
+              )}
               <button
                 onClick={() => { setSelectedPractice(null); setSearchQuery(''); }}
                 className="p-2 rounded-full hover:bg-white/20 transition-colors"
@@ -5071,9 +5387,9 @@ const NationalDemandCapacity = ({
       {/* ========================================
           TELEPHONY TAB - Always mounted (hidden with CSS) for background data loading
           ======================================== */}
-      <div className={activeSubTab === 'telephony' && selectedPractice ? '' : 'hidden'}>
+      <div className={activeSubTab === 'telephony' && selectedPractice && !isPcnSelected ? '' : 'hidden'}>
         <NationalTelephony
-          sharedPractice={selectedPractice || sharedPractice}
+          sharedPractice={isPcnSelected ? null : (selectedPractice || sharedPractice)}
           setSharedPractice={(practice) => {
             if (practice) {
               handleSelectPractice(practice);
@@ -5093,13 +5409,20 @@ const NationalDemandCapacity = ({
           workforceMetrics={workforceMetrics}
         />
       </div>
+      {activeSubTab === 'telephony' && isPcnSelected && (
+        <PcnTelephonyPanel
+          record={pcnTelephonyRecord}
+          memberRows={pcnMemberRows}
+          pcnListSize={selectedPractice?.listSize || 0}
+        />
+      )}
 
       {/* ========================================
           ONLINE CONSULTATIONS TAB - Always mounted (hidden with CSS) for background data loading
           ======================================== */}
-      <div className={activeSubTab === 'online-consultations' && selectedPractice ? '' : 'hidden'}>
+      <div className={activeSubTab === 'online-consultations' && selectedPractice && !isPcnSelected ? '' : 'hidden'}>
         <NationalOnlineConsultations
-          sharedPractice={selectedPractice || sharedPractice}
+          sharedPractice={isPcnSelected ? null : (selectedPractice || sharedPractice)}
           setSharedPractice={(practice) => {
             if (practice) {
               handleSelectPractice(practice);
@@ -5119,13 +5442,19 @@ const NationalDemandCapacity = ({
           workforceMetrics={workforceMetrics}
         />
       </div>
+      {activeSubTab === 'online-consultations' && isPcnSelected && (
+        <PcnOnlineConsultationsPanel
+          record={pcnOcRecord}
+          memberRows={pcnMemberRows}
+        />
+      )}
 
       {/* ========================================
           WORKFORCE TAB - Always mounted (hidden with CSS) for background data loading
           ======================================== */}
-      <div className={activeSubTab === 'workforce' && selectedPractice ? '' : 'hidden'}>
+      <div className={activeSubTab === 'workforce' && selectedPractice && !isPcnSelected ? '' : 'hidden'}>
         <NationalWorkforce
-          selectedPractice={selectedPractice || sharedPractice}
+          selectedPractice={isPcnSelected ? null : (selectedPractice || sharedPractice)}
           selectedMonth={selectedMonth}
           appointmentData={appointmentData}
           telephonyData={telephonyData}
@@ -5138,6 +5467,13 @@ const NationalDemandCapacity = ({
           }}
         />
       </div>
+      {activeSubTab === 'workforce' && isPcnSelected && (
+        <PcnWorkforcePanel
+          record={pcnWorkforceRecord}
+          memberRows={pcnMemberRows}
+          pcnListSize={selectedPractice?.listSize || 0}
+        />
+      )}
 
       {/* AI Error Display */}
       {aiError && (
