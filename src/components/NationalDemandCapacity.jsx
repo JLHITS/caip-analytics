@@ -745,6 +745,9 @@ const NationalDemandCapacity = ({
   // Aggregate metrics for EVERY PCN in the selected month. Used as the peer set
   // for PCN-vs-PCN rankings and national/ICB distributions when a PCN is selected.
   const pcnAggregates = useMemo(() => {
+    // Only compute the full PCN peer set when a PCN is the selected entity —
+    // avoids ~1.3k aggregations on every data change for ordinary practice users.
+    if (!isPcnSelected) return [];
     const currentData = appointmentData[selectedMonth];
     if (!currentData?.practices) return [];
 
@@ -779,7 +782,7 @@ const NationalDemandCapacity = ({
     });
 
     return records;
-  }, [appointmentData, selectedMonth, telephonyByOds, ocByOds]);
+  }, [isPcnSelected, appointmentData, selectedMonth, telephonyByOds, ocByOds]);
 
   // Map of pcnCode -> aggregate record for quick lookup
   const pcnAggregatesByCode = useMemo(() => {
