@@ -652,9 +652,12 @@ export function generateSummary(report) {
   };
 }
 
-export function filterPatients(patients, stage, status = 'all', showDeceased = true) {
+// deceasedFilter: 'included' (show all), 'excluded' (hide deceased), 'only' (show only deceased)
+export function filterPatients(patients, stage, status = 'all', deceasedFilter = 'included') {
   return patients.filter((p) => {
-    if (!showDeceased && p.registrationStatus === 'deceased') return false;
+    const isDeceased = p.registrationStatus === 'deceased';
+    if (deceasedFilter === 'excluded' && isDeceased) return false;
+    if (deceasedFilter === 'only' && !isDeceased) return false;
     if (stage !== 'all') {
       if (stage === null && p.gsfStage !== null) return false;
       if (stage !== null && p.gsfStage !== stage) return false;
