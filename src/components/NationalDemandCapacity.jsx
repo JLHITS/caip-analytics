@@ -837,13 +837,15 @@ const NationalDemandCapacity = ({
 
   const caipAnalysisDisabledReason = !selectedPractice
     ? 'Select a practice first'
-    : workforceLoading
-      ? 'Waiting for workforce data...'
-      : hasExistingAnalysis
-        ? 'View Analysis'
-        : 'Generate AI Analysis';
+    : isPcnSelected
+      ? 'AI analysis is available for individual practices'
+      : workforceLoading
+        ? 'Waiting for workforce data...'
+        : hasExistingAnalysis
+          ? 'View Analysis'
+          : 'Generate AI Analysis';
 
-  const isCAIPAnalysisDisabled = isAiLoading || !selectedPractice || workforceLoading;
+  const isCAIPAnalysisDisabled = isAiLoading || !selectedPractice || workforceLoading || isPcnSelected;
 
   useEffect(() => {
     if (timeRangeMonths.length === 0) return;
