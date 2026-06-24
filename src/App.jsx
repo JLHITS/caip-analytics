@@ -383,6 +383,17 @@ export default function App() {
     };
 
     syncPracticeUsage();
+
+    // Append an immutable usage event for the admin analytics dashboard. This
+    // is time-stamped per look-up so usage can be charted across any timeframe.
+    import('./utils/caipAnalysisStorage').then(({ logUsageEvent }) => {
+      logUsageEvent({
+        odsCode: practice.odsCode,
+        gpName: practice.gpName,
+        pcnName: practice.pcnName || '',
+        icbName: practice.icbName || practice.subICBName || '',
+      });
+    }).catch(() => {});
   };
 
   const [selectedMonth, setSelectedMonth] = useState('All');

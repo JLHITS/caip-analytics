@@ -7,8 +7,13 @@
  * from the month label shown in the UI/admin tooling.
  */
 
-import { doc, getDoc, setDoc, getDocs, deleteDoc, Timestamp, collection } from 'firebase/firestore';
+import { doc, getDoc, setDoc, getDocs, deleteDoc, addDoc, increment, serverTimestamp, Timestamp, collection } from 'firebase/firestore';
 import { db } from '../firebase/config';
+
+// Global running-stats document. Holds lifetime counters that survive the
+// monthly cache reset: `totalChecks` (data look-ups) and `totalAnalyses`
+// (AI analyses ever generated).
+const GLOBAL_STATS_PATH = ['usageStatsV3', 'global'];
 
 // Current prompt version - increment when prompt changes significantly
 // v1.0 - Initial release
@@ -39,6 +44,8 @@ function getDocumentId(odsCode, cacheKey) {
  * @param {string} params.analysis - The AI-generated analysis text
  * @param {string} [params.cacheKey] - Optional cache key override
  * @param {string} [params.scope] - Optional analysis scope metadata
+ * @param {string} [params.pcnName] - Optional PCN name (for usage analytics)
+ * @param {string} [params.icbName] - Optional ICB name (for usage analytics)
  * @returns {Promise<boolean>} True if saved successfully
  */
 export async function saveAnalysis({
@@ -48,6 +55,8 @@ export async function saveAnalysis({
   analysis,
   cacheKey = month,
   scope = 'month',
+  pcnName = '',
+  icbName = '',
 }) {
   try {
     const docId = getDocumentId(odsCode, cacheKey);
@@ -63,6 +72,11 @@ export async function saveAnalysis({
       generatedAt: Timestamp.now(),
       promptVersion: PROMPT_VERSION,
     });
+
+    // Append an immutable usage event + bump the lifetime counter. This is
+    // deliberately decoupled from the cache document above so that clearing
+    // the cache each month never erases the historical record or the total.
+    await logAnalysisEvent({ odsCode, practiceName, pcnName, icbName, month, scope });
 
     return true;
   } catch (error) {
@@ -257,6 +271,145 @@ export async function listPracticeUsage() {
   }
 }
 
+/* ------------------------------------------------------------------ *
+ * Usage analytics: append-only event logs + lifetime counters
+ *
+ * `analysisEvents` and `usageEvents` are immutable, append-only logs. They
+ * are never touched by the monthly cache reset (clearAllAnalyses), so they
+ * provide a permanent, time-stamped history for the admin dashboard and a
+ * running total that no longer resets to zero each month.
+ * ------------------------------------------------------------------ */
+
+/**
+ * Record that an AI analysis was generated. Appends an event and bumps the
+ * lifetime `totalAnalyses` counter on the global stats document. Best-effort:
+ * never throws, so it can't break analysis generation.
+ *
+ * @param {Object} params
+ * @param {string} params.odsCode
+ * @param {string} [params.practiceName]
+ * @param {string} [params.pcnName]
+ * @param {string} [params.icbName]
+ * @param {string} [params.month] - Data month the analysis covered
+ * @param {string} [params.scope]
+ */
+export async function logAnalysisEvent({ odsCode, practiceName = '', pcnName = '', icbName = '', month = '', scope = 'month' }) {
+  try {
+    await addDoc(collection(db, 'analysisEvents'), {
+      odsCode: odsCode || '',
+      practiceName: practiceName || '',
+      pcnName: pcnName || '',
+      icbName: icbName || '',
+      month: month || '',
+      scope: scope || 'month',
+      promptVersion: PROMPT_VERSION,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (import.meta.env.DEV) console.error('[CAIP Events] Error logging analysis event:', error.code);
+  }
+  // Bump the lifetime counter independently so a failure in one path does not
+  // block the other. setDoc+merge creates the doc if it does not yet exist.
+  try {
+    await setDoc(doc(db, ...GLOBAL_STATS_PATH), { totalAnalyses: increment(1) }, { merge: true });
+  } catch (error) {
+    if (import.meta.env.DEV) console.error('[CAIP Events] Error incrementing analyses counter:', error.code);
+  }
+}
+
+/**
+ * Record that a practice's national data was looked up. Appends an event to
+ * the `usageEvents` log. The lifetime `totalChecks` counter is incremented by
+ * the caller (App.jsx). Best-effort: never throws.
+ *
+ * @param {Object} params
+ * @param {string} params.odsCode
+ * @param {string} [params.gpName]
+ * @param {string} [params.pcnName]
+ * @param {string} [params.icbName]
+ */
+export async function logUsageEvent({ odsCode, gpName = '', pcnName = '', icbName = '' }) {
+  try {
+    await addDoc(collection(db, 'usageEvents'), {
+      odsCode: odsCode || '',
+      gpName: gpName || '',
+      pcnName: pcnName || '',
+      icbName: icbName || '',
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (import.meta.env.DEV) console.error('[CAIP Events] Error logging usage event:', error.code);
+  }
+}
+
+/**
+ * List all AI analysis events (append-only history).
+ * @returns {Promise<Array>} Events sorted newest-first, createdAt as Date.
+ */
+export async function listAnalysisEvents() {
+  try {
+    const snapshot = await getDocs(collection(db, 'analysisEvents'));
+    return snapshot.docs
+      .map(d => ({ id: d.id, ...d.data(), createdAt: d.data().createdAt?.toDate() || null }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  } catch (error) {
+    if (import.meta.env.DEV) console.error('[CAIP Events] Error listing analysis events:', error.code);
+    return [];
+  }
+}
+
+/**
+ * List all data-usage events (append-only history).
+ * @returns {Promise<Array>} Events sorted newest-first, createdAt as Date.
+ */
+export async function listUsageEvents() {
+  try {
+    const snapshot = await getDocs(collection(db, 'usageEvents'));
+    return snapshot.docs
+      .map(d => ({ id: d.id, ...d.data(), createdAt: d.data().createdAt?.toDate() || null }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  } catch (error) {
+    if (import.meta.env.DEV) console.error('[CAIP Events] Error listing usage events:', error.code);
+    return [];
+  }
+}
+
+/**
+ * Read the lifetime running totals from the global stats document. These never
+ * reset on the monthly cache clear. If `totalAnalyses` has never been written
+ * (legacy state), it is seeded once from the current cached-analyses count so
+ * the running total starts from a sensible floor rather than zero.
+ *
+ * @returns {Promise<{totalChecks: number, totalAnalyses: number}>}
+ */
+export async function getLifetimeStats() {
+  try {
+    const ref = doc(db, ...GLOBAL_STATS_PATH);
+    const snap = await getDoc(ref);
+    const data = snap.exists() ? snap.data() : {};
+    let totalAnalyses = data.totalAnalyses;
+
+    if (typeof totalAnalyses !== 'number') {
+      // One-time seed from whatever is currently cached.
+      try {
+        const analysesSnap = await getDocs(collection(db, 'caip-analyses'));
+        totalAnalyses = analysesSnap.size;
+        await setDoc(ref, { totalAnalyses }, { merge: true });
+      } catch {
+        totalAnalyses = 0;
+      }
+    }
+
+    return {
+      totalChecks: typeof data.totalChecks === 'number' ? data.totalChecks : 0,
+      totalAnalyses: totalAnalyses || 0,
+    };
+  } catch (error) {
+    if (import.meta.env.DEV) console.error('[CAIP Events] Error reading lifetime stats:', error.code);
+    return { totalChecks: 0, totalAnalyses: 0 };
+  }
+}
+
 /**
  * Validate a beta access code
  * Checks if the code exists in Firestore and has not been used
@@ -321,6 +474,11 @@ export default {
   deleteAllAnalysesForPractice,
   clearAllAnalyses,
   listPracticeUsage,
+  logAnalysisEvent,
+  logUsageEvent,
+  listAnalysisEvents,
+  listUsageEvents,
+  getLifetimeStats,
   validateBetaCode,
   consumeBetaCode,
 };

@@ -1710,6 +1710,8 @@ const NationalDemandCapacity = ({
         analysis: text,
         cacheKey: ENTIRE_TIMEFRAME_ANALYSIS_KEY,
         scope: 'entire_timeframe',
+        pcnName: selectedPractice.pcnName || '',
+        icbName: selectedPractice.icbName || selectedPractice.subICBName || '',
       });
 
       // Update state

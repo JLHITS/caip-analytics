@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   X, Lock, Users, RefreshCw, Download, Shield, AlertTriangle,
   Sparkles, Trash2, Search, AlertCircle, CheckCircle, Megaphone,
-  Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar
+  Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar, LayoutDashboard
 } from 'lucide-react';
+import AdminDashboard from './AdminDashboard';
 import {
   listAllAnalyses,
   deleteAllAnalysesForPractice,
@@ -24,7 +25,7 @@ const AdminPanel = ({ isOpen, onClose }) => {
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [authed, setAuthed] = useState(false);
-  const [activeTab, setActiveTab] = useState('usage');
+  const [activeTab, setActiveTab] = useState('dashboard');
 
   // Practice usage state
   const [practices, setPractices] = useState([]);
@@ -535,7 +536,9 @@ const AdminPanel = ({ isOpen, onClose }) => {
       onClick={onClose}
     >
       <div
-        className="relative bg-white rounded-2xl shadow-2xl max-w-4xl w-full p-6 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto"
+        className={`relative bg-white rounded-2xl shadow-2xl w-full p-6 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto transition-[max-width] ${
+          authed && activeTab === 'dashboard' ? 'max-w-6xl' : 'max-w-4xl'
+        }`}
         onClick={e => e.stopPropagation()}
       >
         <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 transition-colors">
@@ -580,7 +583,16 @@ const AdminPanel = ({ isOpen, onClose }) => {
         ) : (
           <>
             {/* Tab Navigation */}
-            <div className="flex gap-1 mb-6 border-b border-slate-200">
+            <div className="flex flex-wrap gap-1 mb-6 border-b border-slate-200">
+              <button
+                onClick={() => setActiveTab('dashboard')}
+                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
+                  activeTab === 'dashboard' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <LayoutDashboard size={14} className="inline mr-1.5 -mt-0.5" />
+                Dashboard
+              </button>
               <button
                 onClick={() => setActiveTab('usage')}
                 className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
@@ -642,6 +654,9 @@ const AdminPanel = ({ isOpen, onClose }) => {
                 Testing
               </button>
             </div>
+
+            {/* Dashboard Tab */}
+            {activeTab === 'dashboard' && <AdminDashboard />}
 
             {/* Practice Usage Tab */}
             {activeTab === 'usage' && (
@@ -790,7 +805,11 @@ const AdminPanel = ({ isOpen, onClose }) => {
                 {/* Clear all analyses */}
                 <div className="bg-red-50 border border-red-200 rounded-lg p-4 space-y-3">
                   <p className="text-sm font-semibold text-red-900">Clear all AI analyses</p>
-                  <p className="text-xs text-red-700">Permanently removes all {analyses.length} cached analyses from Firebase. All practices will need to regenerate.</p>
+                  <p className="text-xs text-red-700">Clears the {analyses.length} cached analyses so every practice regenerates a fresh one (e.g. each month). This only empties the regeneration cache.</p>
+                  <p className="text-xs text-emerald-700 flex items-center gap-1.5">
+                    <CheckCircle size={13} className="shrink-0" />
+                    The lifetime AI-analysis running total and the Dashboard history are kept — they are not affected by this reset.
+                  </p>
                   <button
                     onClick={handleClearAll}
                     disabled={clearingAll || analyses.length === 0}
