@@ -8,6 +8,7 @@ import {
   listUsageEvents,
   listAnalysisEvents,
   listPracticeUsage,
+  listAllAnalyses,
   getLifetimeStats,
 } from '../../utils/caipAnalysisStorage';
 import { NHS_BLUE, NHS_PURPLE } from '../../constants/colors';
@@ -29,6 +30,12 @@ const TIMEFRAME_PRESETS = [
 
 const pad = (n) => String(n).padStart(2, '0');
 const toISODate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const toDate = (v) => (v?.toDate?.() || (v ? new Date(v) : null));
+
+function pickGranularity(start, end) {
+  const spanD = Math.max(1, (end - start) / DAY_MS);
+  return spanD <= 31 ? 'day' : spanD <= 182 ? 'week' : 'month';
+}
 
 function bucketKey(date, granularity) {
   const d = new Date(date);
@@ -113,11 +120,13 @@ const AdminDashboard = () => {
   const [error, setError] = useState('');
   const [usageEvents, setUsageEvents] = useState([]);
   const [analysisEvents, setAnalysisEvents] = useState([]);
+  const [analysesCache, setAnalysesCache] = useState([]);
   const [practiceUsage, setPracticeUsage] = useState([]);
   const [lifetime, setLifetime] = useState({ totalChecks: 0, totalAnalyses: 0 });
 
-  // Controls
-  const [timeframe, setTimeframe] = useState('90d');
+  // Controls — default to All time so the dashboard is populated from the
+  // cumulative counters immediately (per-event history fills in over time).
+  const [timeframe, setTimeframe] = useState('all');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [icbFilter, setIcbFilter] = useState('');
@@ -129,15 +138,17 @@ const AdminDashboard = () => {
     setLoading(true);
     setError('');
     try {
-      const [usage, analyses, practices, life] = await Promise.all([
+      const [usage, analyses, practices, cache, life] = await Promise.all([
         listUsageEvents(),
         listAnalysisEvents(),
         listPracticeUsage().catch(() => []),
+        listAllAnalyses().catch(() => []),
         getLifetimeStats(),
       ]);
       setUsageEvents(usage);
       setAnalysisEvents(analyses);
       setPracticeUsage(practices);
+      setAnalysesCache(cache);
       setLifetime(life);
     } catch {
       setError('Failed to load analytics. Check Firestore read permissions for usageEvents / analysisEvents.');
@@ -148,7 +159,19 @@ const AdminDashboard = () => {
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  // Normalised, unified event stream (kind = 'check' | 'analysis')
+  const isAllTime = timeframe === 'all';
+
+  // odsCode -> { pcnName, icbName, name } so cache analyses (which don't store
+  // PCN/ICB) can be attributed to a network / ICB.
+  const practiceMeta = useMemo(() => {
+    const m = new Map();
+    practiceUsage.forEach(p => m.set(p.odsCode, {
+      pcnName: p.pcnName || '', icbName: p.icbName || '', name: p.gpName || p.odsCode,
+    }));
+    return m;
+  }, [practiceUsage]);
+
+  // Per-event stream (used for bounded/custom windows)
   const allEvents = useMemo(() => ([
     ...usageEvents.map(e => ({
       kind: 'check', odsCode: e.odsCode || '', practiceName: e.gpName || '',
@@ -160,64 +183,92 @@ const AdminDashboard = () => {
     })),
   ]), [usageEvents, analysisEvents]);
 
-  const earliestEvent = useMemo(() => {
+  // Earliest activity across every source (for the All-time range + chart)
+  const earliestActivity = useMemo(() => {
     let min = null;
-    allEvents.forEach(e => { if (e.createdAt && (!min || e.createdAt < min)) min = e.createdAt; });
+    const consider = (v) => { const d = toDate(v); if (d && (!min || d < min)) min = d; };
+    allEvents.forEach(e => consider(e.createdAt));
+    practiceUsage.forEach(p => consider(p.lastUsed));
+    analysesCache.forEach(a => consider(a.generatedAt));
     return min;
-  }, [allEvents]);
+  }, [allEvents, practiceUsage, analysesCache]);
 
   // Resolve the active date range
-  const { rangeStart, rangeEnd, granularity, rangeValid } = useMemo(() => {
+  const { rangeStart, rangeEnd, rangeValid } = useMemo(() => {
     const end = new Date();
-    let start;
     if (timeframe === 'custom') {
-      start = customStart ? new Date(`${customStart}T00:00:00`) : null;
+      const start = customStart ? new Date(`${customStart}T00:00:00`) : null;
       const ce = customEnd ? new Date(`${customEnd}T23:59:59`) : end;
-      if (!start) return { rangeStart: null, rangeEnd: ce, granularity: 'day', rangeValid: false };
-      const spanD = Math.max(1, (ce - start) / DAY_MS);
-      const g = spanD <= 31 ? 'day' : spanD <= 182 ? 'week' : 'month';
-      return { rangeStart: start, rangeEnd: ce, granularity: g, rangeValid: ce >= start };
+      return { rangeStart: start, rangeEnd: ce, rangeValid: !!start && ce >= start };
     }
     if (timeframe === 'all') {
-      start = earliestEvent || new Date(end.getTime() - 365 * DAY_MS);
-    } else {
-      const preset = TIMEFRAME_PRESETS.find(p => p.key === timeframe);
-      start = new Date(end.getTime() - (preset?.days || 30) * DAY_MS);
+      return { rangeStart: earliestActivity || new Date(end.getTime() - 365 * DAY_MS), rangeEnd: end, rangeValid: true };
     }
-    const spanD = Math.max(1, (end - start) / DAY_MS);
-    const g = spanD <= 31 ? 'day' : spanD <= 182 ? 'week' : 'month';
-    return { rangeStart: start, rangeEnd: end, granularity: g, rangeValid: true };
-  }, [timeframe, customStart, customEnd, earliestEvent]);
+    const preset = TIMEFRAME_PRESETS.find(p => p.key === timeframe);
+    return { rangeStart: new Date(end.getTime() - (preset?.days || 30) * DAY_MS), rangeEnd: end, rangeValid: true };
+  }, [timeframe, customStart, customEnd, earliestActivity]);
 
-  const matchesFilters = useCallback((e) => {
-    if (icbFilter && e.icbName !== icbFilter) return false;
-    if (pcnFilter && e.pcnName !== pcnFilter) return false;
+  const passFilters = useCallback((r) => {
+    if (icbFilter && r.icbName !== icbFilter) return false;
+    if (pcnFilter && r.pcnName !== pcnFilter) return false;
     if (practiceQuery) {
       const q = practiceQuery.toLowerCase();
-      if (!(`${e.practiceName} ${e.odsCode}`.toLowerCase().includes(q))) return false;
+      if (!(`${r.practiceName} ${r.odsCode}`.toLowerCase().includes(q))) return false;
     }
     return true;
   }, [icbFilter, pcnFilter, practiceQuery]);
 
-  // Events within range + filters
-  const filteredEvents = useMemo(() => {
-    if (!rangeValid || !rangeStart) return [];
-    return allEvents.filter(e =>
-      e.createdAt && e.createdAt >= rangeStart && e.createdAt <= rangeEnd && matchesFilters(e)
-    );
-  }, [allEvents, rangeStart, rangeEnd, rangeValid, matchesFilters]);
+  // Unified record set for the active window. Each record has a `weight`
+  // (look-ups can carry a cumulative count); analyses always weight 1.
+  //  - All time  → cumulative practiceUsage counts + current analyses cache
+  //                (authoritative all-time figures we already hold).
+  //  - Bounded   → the per-event logs filtered to the window (accurate, and
+  //                accrues going forward).
+  const records = useMemo(() => {
+    const recs = [];
+    if (isAllTime) {
+      practiceUsage.forEach(p => {
+        const rec = {
+          kind: 'check', odsCode: p.odsCode, practiceName: p.gpName || p.odsCode,
+          pcnName: p.pcnName || '', icbName: p.icbName || '',
+          date: toDate(p.lastUsed), weight: p.count || 0,
+        };
+        if (rec.weight > 0 && passFilters(rec)) recs.push(rec);
+      });
+      analysesCache.forEach(a => {
+        const meta = practiceMeta.get(a.odsCode) || {};
+        const rec = {
+          kind: 'analysis', odsCode: a.odsCode, practiceName: a.practiceName || meta.name || a.odsCode,
+          pcnName: meta.pcnName || '', icbName: meta.icbName || '',
+          date: toDate(a.generatedAt), weight: 1,
+        };
+        if (passFilters(rec)) recs.push(rec);
+      });
+    } else {
+      if (!rangeValid || !rangeStart) return [];
+      allEvents.forEach(e => {
+        if (!e.createdAt || e.createdAt < rangeStart || e.createdAt > rangeEnd) return;
+        if (!passFilters(e)) return;
+        recs.push({ ...e, date: e.createdAt, weight: 1 });
+      });
+    }
+    return recs;
+  }, [isAllTime, practiceUsage, analysesCache, practiceMeta, allEvents, rangeStart, rangeEnd, rangeValid, passFilters]);
 
   // KPIs for the selected window
   const kpis = useMemo(() => {
-    const checks = filteredEvents.filter(e => e.kind === 'check').length;
-    const analyses = filteredEvents.filter(e => e.kind === 'analysis').length;
-    const practices = new Set(filteredEvents.map(e => e.odsCode).filter(Boolean));
-    const icbs = new Set(filteredEvents.map(e => e.icbName).filter(Boolean));
-    const pcns = new Set(filteredEvents.map(e => e.pcnName).filter(Boolean));
+    let checks = 0, analyses = 0;
+    const practices = new Set(), icbs = new Set(), pcns = new Set();
+    records.forEach(r => {
+      if (r.kind === 'check') checks += r.weight; else analyses += 1;
+      if (r.odsCode) practices.add(r.odsCode);
+      if (r.icbName) icbs.add(r.icbName);
+      if (r.pcnName) pcns.add(r.pcnName);
+    });
     return { checks, analyses, practices: practices.size, icbs: icbs.size, pcns: pcns.size };
-  }, [filteredEvents]);
+  }, [records]);
 
-  // Filter dropdown options (from events + cumulative usage so they populate immediately)
+  // Filter dropdown options
   const icbOptions = useMemo(() => {
     const set = new Set();
     practiceUsage.forEach(p => p.icbName && set.add(p.icbName));
@@ -235,22 +286,22 @@ const AdminDashboard = () => {
 
   const activeDim = DIMENSIONS.find(d => d.key === dimension) || DIMENSIONS[0];
 
-  // Breakdown by the selected dimension, within range + filters (event-based)
+  // Breakdown by the selected dimension
   const breakdown = useMemo(() => {
     const map = new Map();
-    filteredEvents.forEach(e => {
-      const name = e[activeDim.field] || 'Unknown';
-      const cur = map.get(name) || { name, checks: 0, analyses: 0, lastActive: null, odsCode: e.odsCode };
-      if (e.kind === 'check') cur.checks += 1; else cur.analyses += 1;
-      if (e.createdAt && (!cur.lastActive || e.createdAt > cur.lastActive)) cur.lastActive = e.createdAt;
+    records.forEach(r => {
+      const name = r[activeDim.field] || 'Unknown';
+      const cur = map.get(name) || { name, checks: 0, analyses: 0, lastActive: null };
+      if (r.kind === 'check') cur.checks += r.weight; else cur.analyses += 1;
+      if (r.date && (!cur.lastActive || r.date > cur.lastActive)) cur.lastActive = r.date;
       map.set(name, cur);
     });
     return [...map.values()]
       .map(r => ({ ...r, total: r.checks + r.analyses }))
       .sort((a, b) => b.total - a.total);
-  }, [filteredEvents, activeDim]);
+  }, [records, activeDim]);
 
-  // Cumulative all-time look-ups from the durable practiceUsage counters
+  // Cumulative all-time look-ups from practiceUsage (timeframe-independent)
   const cumulative = useMemo(() => {
     const map = new Map();
     practiceUsage.forEach(p => {
@@ -265,7 +316,7 @@ const AdminDashboard = () => {
           : (p.gpName || p.odsCode || 'Unknown');
       const cur = map.get(name) || { name, checks: 0, lastUsed: null };
       cur.checks += (p.count || 0);
-      const lu = p.lastUsed?.toDate?.() || (p.lastUsed ? new Date(p.lastUsed) : null);
+      const lu = toDate(p.lastUsed);
       if (lu && (!cur.lastUsed || lu > cur.lastUsed)) cur.lastUsed = lu;
       map.set(name, cur);
     });
@@ -274,18 +325,28 @@ const AdminDashboard = () => {
 
   // Time-series chart data
   const timeSeries = useMemo(() => {
-    if (!rangeValid || !rangeStart) return { labels: [], checks: [], analyses: [] };
-    const buckets = buildBuckets(rangeStart, rangeEnd, granularity);
+    let start = rangeStart;
+    let end = rangeEnd;
+    if (isAllTime) {
+      let min = null;
+      records.forEach(r => { if (r.date && (!min || r.date < min)) min = r.date; });
+      start = min || rangeStart;
+      end = new Date();
+    }
+    if (!rangeValid || !start) return { labels: [], checks: [], analyses: [], granularity: 'day' };
+    const granularity = pickGranularity(start, end);
+    const buckets = buildBuckets(start, end, granularity);
     const idx = new Map(buckets.map((b, i) => [b.key, i]));
     const checks = new Array(buckets.length).fill(0);
     const analyses = new Array(buckets.length).fill(0);
-    filteredEvents.forEach(e => {
-      const i = idx.get(bucketKey(e.createdAt, granularity));
+    records.forEach(r => {
+      if (!r.date) return;
+      const i = idx.get(bucketKey(r.date, granularity));
       if (i === undefined) return;
-      if (e.kind === 'check') checks[i] += 1; else analyses[i] += 1;
+      if (r.kind === 'check') checks[i] += r.weight; else analyses[i] += 1;
     });
-    return { labels: buckets.map(b => b.label), checks, analyses };
-  }, [filteredEvents, rangeStart, rangeEnd, granularity, rangeValid]);
+    return { labels: buckets.map(b => b.label), checks, analyses, granularity };
+  }, [records, isAllTime, rangeStart, rangeEnd, rangeValid]);
 
   const hasTimeSeries = timeSeries.checks.some(Boolean) || timeSeries.analyses.some(Boolean);
 
@@ -445,8 +506,8 @@ const AdminDashboard = () => {
 
       {/* Windowed KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <StatCard icon={Activity} tone="blue" label="Look-ups" value={num(kpis.checks)} sub="in window" />
-        <StatCard icon={Sparkles} tone="purple" label="AI analyses" value={num(kpis.analyses)} sub="in window" />
+        <StatCard icon={Activity} tone="blue" label="Look-ups" value={num(kpis.checks)} sub={isAllTime ? 'all time' : 'in window'} />
+        <StatCard icon={Sparkles} tone="purple" label="AI analyses" value={num(kpis.analyses)} sub={isAllTime ? 'cached now' : 'in window'} />
         <StatCard icon={Stethoscope} label="Practices" value={num(kpis.practices)} sub="active" />
         <StatCard icon={Network} label="PCNs" value={num(kpis.pcns)} sub="active" />
         <StatCard icon={Building2} label="ICBs" value={num(kpis.icbs)} sub="active" />
@@ -457,13 +518,19 @@ const AdminDashboard = () => {
         <div className="flex items-center gap-2 mb-3">
           <TrendingUp size={16} className="text-slate-500" />
           <h4 className="text-sm font-bold text-slate-700">Activity over time</h4>
-          <span className="text-[11px] text-slate-400 ml-auto">by {granularity}</span>
+          <span className="text-[11px] text-slate-400 ml-auto">by {timeSeries.granularity}</span>
         </div>
         <div className="h-64">
           {hasTimeSeries
             ? <Bar data={timeSeriesData} options={barOptions} />
-            : <div className="h-full flex items-center justify-center text-sm text-slate-400">No events recorded in this window yet.</div>}
+            : <div className="h-full flex items-center justify-center text-sm text-slate-400">No activity recorded in this window yet.</div>}
         </div>
+        {isAllTime && hasTimeSeries && (
+          <p className="text-[11px] text-slate-400 mt-2">
+            All-time look-ups are placed at each practice's most recent use; analyses at their generation date.
+            Pick a shorter timeframe for exact per-event timing (logged from launch onward).
+          </p>
+        )}
       </div>
 
       {/* Breakdown by dimension */}
@@ -532,42 +599,44 @@ const AdminDashboard = () => {
         </div>
       </div>
 
-      {/* All-time cumulative look-ups (durable counters, populated from day one) */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
-        <div className="flex items-center gap-2">
-          <Clock size={15} className="text-slate-500" />
-          <h4 className="text-sm font-bold text-slate-700">All-time look-ups by {activeDim.label.toLowerCase()}</h4>
-          <span className="text-[11px] text-slate-400 ml-auto">cumulative counters · ignores timeframe</span>
-        </div>
-        <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-lg">
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-slate-100 text-slate-600">
-              <tr>
-                <th className="text-left px-3 py-2">{activeDim.label}</th>
-                <th className="text-right px-3 py-2">Total look-ups</th>
-                <th className="text-left px-3 py-2">Last used</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cumulative.length === 0 && (
-                <tr><td colSpan={3} className="px-3 py-4 text-slate-500 text-center">No cumulative usage recorded.</td></tr>
-              )}
-              {cumulative.slice(0, 100).map((r, i) => (
-                <tr key={`${r.name}-${i}`} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="px-3 py-2 text-slate-800">{r.name}</td>
-                  <td className="px-3 py-2 text-right text-slate-800 font-semibold">{num(r.checks)}</td>
-                  <td className="px-3 py-2 text-slate-500">{fmtDate(r.lastUsed)}</td>
+      {/* All-time cumulative look-ups (shown when a bounded window is active) */}
+      {!isAllTime && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+          <div className="flex items-center gap-2">
+            <Clock size={15} className="text-slate-500" />
+            <h4 className="text-sm font-bold text-slate-700">All-time look-ups by {activeDim.label.toLowerCase()}</h4>
+            <span className="text-[11px] text-slate-400 ml-auto">cumulative counters · ignores timeframe</span>
+          </div>
+          <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-slate-100 text-slate-600">
+                <tr>
+                  <th className="text-left px-3 py-2">{activeDim.label}</th>
+                  <th className="text-right px-3 py-2">Total look-ups</th>
+                  <th className="text-left px-3 py-2">Last used</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {cumulative.length === 0 && (
+                  <tr><td colSpan={3} className="px-3 py-4 text-slate-500 text-center">No cumulative usage recorded.</td></tr>
+                )}
+                {cumulative.slice(0, 100).map((r, i) => (
+                  <tr key={`${r.name}-${i}`} className="border-t border-slate-100 hover:bg-slate-50">
+                    <td className="px-3 py-2 text-slate-800">{r.name}</td>
+                    <td className="px-3 py-2 text-right text-slate-800 font-semibold">{num(r.checks)}</td>
+                    <td className="px-3 py-2 text-slate-500">{fmtDate(r.lastUsed)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
       <p className="text-[11px] text-slate-400 leading-relaxed">
-        Timeline and breakdown history is built from per-event logging, which began when this feature
-        was deployed — it fills in going forward. Lifetime totals and the all-time look-up table reflect
-        all activity since launch and are unaffected by the monthly AI-cache reset.
+        "All time" uses the cumulative counters and current analyses you already hold, so it reflects all
+        activity since launch. Shorter timeframes are built from per-event logging, which began when this
+        feature was deployed and fills in going forward. Lifetime totals are unaffected by the monthly AI-cache reset.
       </p>
     </div>
   );
