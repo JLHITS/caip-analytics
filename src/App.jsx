@@ -65,6 +65,7 @@ import Toast from './components/ui/Toast';
 import ImportButton from './components/ui/ImportButton';
 import PracticeLookup from './components/ui/PracticeLookup';
 import HomeTiles from './components/ui/HomeTiles';
+import GPRunnerGame, { GPManIcon } from './components/ui/GPRunnerGame';
 import HomeNewsSubscribe from './components/ui/HomeNewsSubscribe';
 import NationalDemandCapacity from './components/NationalDemandCapacity';
 import TriageSlotAnalysis from './components/TriageSlotAnalysis';
@@ -451,6 +452,7 @@ export default function App() {
   // Count of distinct visits (browser sessions) for the power-user prompt
   const [visitCount, setVisitCount] = useState(0);
   const [showAbout, setShowAbout] = useState(false);
+  const [showGame, setShowGame] = useState(false);
   const [caipAnalysisCount, setCaipAnalysisCount] = useState(0);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [shareUrl, setShareUrl] = useState(null);
@@ -463,6 +465,14 @@ export default function App() {
   const [importLoading, setImportLoading] = useState(false);
   const [initialNationalOdsCode, setInitialNationalOdsCode] = useState(null);
   const [initialNationalAutoAnalyze, setInitialNationalAutoAnalyze] = useState(false);
+
+  // Close the Surgery Runner game on Escape
+  useEffect(() => {
+    if (!showGame) return;
+    const onKey = (e) => { if (e.key === 'Escape') setShowGame(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showGame]);
 
   // Fetch CAIP analysis count when About modal opens
   useEffect(() => {
@@ -2190,6 +2200,13 @@ export default function App() {
 
           <div className="flex items-center gap-2">
             <button
+              onClick={() => setShowGame(true)}
+              className="p-1 bg-gradient-to-br from-teal-50 to-blue-50 border border-slate-200 rounded-lg hover:border-teal-400 hover:shadow-sm transition-all"
+              title="Take a break — play Surgery Runner"
+            >
+              <GPManIcon size={20} />
+            </button>
+            <button
               onClick={() => setShowProcessingInfo(true)}
               className="p-1.5 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-blue-300 transition-all"
               title="Data Processing"
@@ -3263,6 +3280,40 @@ export default function App() {
         timesUsed={sharedUsageStats?.totalChecks || 0}
         caipAnalysisCount={caipAnalysisCount}
       />
+
+      {/* Surgery Runner — tongue-in-cheek mini-game launched from the header GP icon */}
+      {showGame && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 print:hidden"
+          onClick={() => setShowGame(false)}
+        >
+          <div
+            className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 p-4 sm:p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <GPManIcon size={26} />
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 leading-tight">Surgery Runner</h3>
+                  <p className="text-[11px] text-slate-500 leading-tight">A bit of fun for the overworked GP</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowGame(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                title="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <GPRunnerGame />
+            <p className="mt-3 text-center text-[11px] text-slate-400">
+              Press <span className="font-semibold text-slate-500">SPACE</span> or tap to jump · clear a full day's work for a (measly) bonus
+            </p>
+          </div>
+        </div>
+      )}
 
       <AdminPanel
         isOpen={showAdminPanel}
