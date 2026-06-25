@@ -266,6 +266,31 @@ function drawSprite(ctx, sprite, x, y, scale = PIXEL) {
   }
 }
 
+// Each sprite is rasterised to its own offscreen canvas exactly once. Every
+// frame we then blit it with a single drawImage instead of looping over every
+// pixel — the difference between ~10 and ~1,000 canvas ops per frame.
+const SPRITE_CACHE = new Map();
+function getSpriteCanvas(sprite) {
+  let cv = SPRITE_CACHE.get(sprite);
+  if (cv) return cv;
+  if (typeof document === 'undefined') return null;
+  const { w, h } = spriteSize(sprite);
+  cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  drawSprite(g, sprite, 0, 0);
+  SPRITE_CACHE.set(sprite, cv);
+  return cv;
+}
+
+function blitSprite(ctx, sprite, x, y) {
+  const cv = getSpriteCanvas(sprite);
+  if (cv) ctx.drawImage(cv, Math.round(x), Math.round(y));
+  else drawSprite(ctx, sprite, x, y);
+}
+
 // Pre-rendered soft glow, built once. A single drawImage per use is far
 // cheaper than recreating a radial gradient every frame.
 let GLOW_CANVAS = null;
@@ -490,7 +515,9 @@ export default function GPRunnerGame() {
     let raf = 0;
 
     const sizeCanvas = () => {
-      const dpr = window.devicePixelRatio || 1;
+      // Cap DPR: a 3x backing store triples the pixels every blit must touch
+      // for no visible gain on a chunky pixel-art game.
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cssW = Math.max(280, wrap.clientWidth);
       const cssH = 200;
       canvas.style.width = cssW + 'px';
@@ -775,14 +802,14 @@ export default function GPRunnerGame() {
           ctx.drawImage(glowImg, cup.x + cup.w / 2 - 22, cy + cup.h / 2 - 22, 44, 44);
           ctx.globalAlpha = 1;
         }
-        drawSprite(ctx, COFFEE, cup.x, cy);
+        blitSprite(ctx, COFFEE, cup.x, cy);
       }
 
       // obstacles + labels
       for (const o of s.obstacles) {
         const oy = groundY - o.h;
         groundShadow(o.x + o.w / 2, o.w, groundY);
-        drawSprite(ctx, o.type.sprite, o.x, oy);
+        blitSprite(ctx, o.type.sprite, o.x, oy);
         ctx.fillStyle = '#475569';
         ctx.font = `bold 9px ${FONT}`;
         ctx.textAlign = 'center';
@@ -805,7 +832,7 @@ export default function GPRunnerGame() {
       if (!s.onGround) frame = GP_JUMP;
       else frame = Math.floor(s.frame / 6) % 2 === 0 ? GP_RUN_A : GP_RUN_B;
       // flicker subtly during power hour
-      if (!(s.powerHour > 0 && s.frame % 8 < 2)) drawSprite(ctx, frame, DOCTOR_X, s.doctorY);
+      if (!(s.powerHour > 0 && s.frame % 8 < 2)) blitSprite(ctx, frame, DOCTOR_X, s.doctorY);
 
       // particles
       for (const p of s.particles) {
