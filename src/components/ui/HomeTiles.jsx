@@ -3,6 +3,7 @@ import {
   ArrowRight, BarChart3, Activity, Users, Upload,
   AlertTriangle, Sparkles, Info, FileSpreadsheet,
 } from 'lucide-react';
+import logo from '../../assets/logo.png';
 
 /**
  * Home page tile grid. One prominent "Demand & Capacity" hero tile (national
@@ -30,6 +31,11 @@ const HomeTiles = ({
     <div className="relative">
       {/* Hero welcome */}
       <div className="text-center mb-8 sm:mb-10">
+        <img
+          src={logo}
+          alt="CAIP Analytics logo"
+          className="mx-auto mb-4 sm:mb-5 h-24 w-24 sm:h-28 sm:w-28 drop-shadow-sm"
+        />
         <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-slate-900">
           Welcome to <span className="bg-gradient-to-r from-[#005EB8] to-[#4f46e5] bg-clip-text text-transparent">CAIP&nbsp;Analytics</span>
         </h1>
