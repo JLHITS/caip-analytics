@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Existing telephony stats rules (legacy)
+    match /telephonyStats/global {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // New usage stats counter (current)
+    // Holds lifetime running totals: totalChecks + totalAnalyses
+    match /usageStatsV3/{doc} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Practice usage list (admin view)
+    match /practiceUsage/{doc} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Append-only data look-up event log (admin dashboard analytics).
+    // Immutable: clients may append and read, but never edit or delete.
+    match /usageEvents/{doc} {
+      allow read: if true;
+      allow create: if true;
+      allow update, delete: if false;
+    }
+
+    // Append-only AI-analysis event log (admin dashboard analytics).
+    // Survives the monthly cache reset, so history is never lost.
+    match /analysisEvents/{doc} {
+      allow read: if true;
+      allow create: if true;
+      allow update, delete: if false;
+    }
+
+    // Power-user testimonials (star rating + written feedback).
+    // Append-only: clients may submit and read, but never edit or delete.
+    // `displayConsent` records whether the quote may be shown publicly.
+    match /testimonials/{doc} {
+      allow read: if true;
+      allow create: if true;
+      allow update, delete: if false;
+    }
+
+    // Beta access codes for CAIP Analysis
+    match /beta-access-codes/{code} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if true;
+      allow delete: if false;
+    }
+
+    // CAIP Analysis cache - stores AI-generated analyses per practice/month
+    match /caip-analyses/{analysisId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Rules for shared dashboards
+    match /sharedDashboards/{shareId} {
+      allow create: if request.resource.data.type in ['demand-capacity', 'triage-slots']
+                    && request.resource.data.data != null
+                    && request.resource.data.createdAt != null
+                    && request.resource.data.expiresAt != null;
+
+      allow read: if true;
+
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'lastViewedAt']);
+
+      allow delete: if true;
+    }
+
+    // News/noticeboard items
+    match /news/{newsId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['headline', 'body', 'active', 'createdAt', 'updatedAt']);
+      allow update: if request.resource.data.keys().hasAll(['headline', 'body', 'active', 'createdAt', 'updatedAt']);
+      allow delete: if true;
+    }
+
+    // Email subscriptions — server-only (firebase-admin bypasses rules).
+    // Deny all client access; emails and tokens must never be exposed client-side.
+    match /emailSubscriptions/{doc} {
+      allow read, write: if false;
+    }
+
+    // Notification dispatch audit log — server-only.
+    match /notificationDispatches/{doc} {
+      allow read, write: if false;
+    }
+  }
+}
