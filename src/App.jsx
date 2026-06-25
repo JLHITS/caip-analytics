@@ -3296,7 +3296,6 @@ export default function App() {
                 <GPManIcon size={26} />
                 <div>
                   <h3 className="text-base font-bold text-slate-900 leading-tight">Surgery Runner</h3>
-                  <p className="text-[11px] text-slate-500 leading-tight">A bit of fun for the overworked GP</p>
                 </div>
               </div>
               <button
