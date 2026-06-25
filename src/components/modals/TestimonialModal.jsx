@@ -30,6 +30,14 @@ const TestimonialModal = ({ isOpen, onClose, onSubmitted, timesUsed }) => {
     setError(null);
     try {
       await submitTestimonial({ stars, text, displayConsent, name, role });
+
+      // Best-effort email notification — never block/fail the submission on it.
+      fetch('/api/send-testimonial', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stars, text, displayConsent, name, role }),
+      }).catch(() => {});
+
       setSubmitted(true);
       setTimeout(() => (onSubmitted ? onSubmitted() : onClose()), 2500);
     } catch (submitError) {
