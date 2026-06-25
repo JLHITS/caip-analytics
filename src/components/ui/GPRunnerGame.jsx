@@ -266,22 +266,23 @@ function drawSprite(ctx, sprite, x, y, scale = PIXEL) {
   }
 }
 
-// Soft drop-shadow silhouette behind a sprite — gives the crisp 16-bit depth.
-function drawSpriteShadow(ctx, sprite, x, y, scale = PIXEL) {
-  ctx.fillStyle = 'rgba(11, 18, 32, 0.22)';
-  for (let r = 0; r < sprite.length; r++) {
-    const row = sprite[r];
-    for (let c = 0; c < row.length; c++) {
-      const ch = row[c];
-      if (ch === '.' || ch === ' ' || !PALETTE[ch]) continue;
-      ctx.fillRect(Math.round(x + c * scale + scale), Math.round(y + r * scale + scale), scale, scale);
-    }
-  }
-}
-
-function drawSpriteDepth(ctx, sprite, x, y, scale = PIXEL) {
-  drawSpriteShadow(ctx, sprite, x, y, scale);
-  drawSprite(ctx, sprite, x, y, scale);
+// Pre-rendered soft glow, built once. A single drawImage per use is far
+// cheaper than recreating a radial gradient every frame.
+let GLOW_CANVAS = null;
+function getGlow() {
+  if (GLOW_CANVAS) return GLOW_CANVAS;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(250, 204, 21, 0.85)');
+  grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  GLOW_CANVAS = c;
+  return c;
 }
 
 const DOCTOR_SIZE = spriteSize(GP_RUN_A);
@@ -507,6 +508,14 @@ export default function GPRunnerGame() {
         if (s.onGround) s.doctorY = docTop;
       }
       s.phase = s.phase || 'idle';
+
+      // Cache the static background gradients (rebuilding them every frame is slow).
+      s.wallGrad = ctx.createLinearGradient(0, 0, 0, s.groundY);
+      s.wallGrad.addColorStop(0, '#eaf4ff');
+      s.wallGrad.addColorStop(1, '#dbeafe');
+      s.floorGrad = ctx.createLinearGradient(0, s.groundY, 0, cssH);
+      s.floorGrad.addColorStop(0, '#f1f5f9');
+      s.floorGrad.addColorStop(1, '#cbd5e1');
     };
 
     sizeCanvas();
@@ -698,19 +707,11 @@ export default function GPRunnerGame() {
       ctx.fill();
     };
 
-    const drawScanlines = (W, H) => {
-      ctx.fillStyle = 'rgba(8, 15, 30, 0.05)';
-      for (let y = 0; y < H; y += 3) ctx.fillRect(0, y, W, 1);
-    };
-
     const draw = (s) => {
       const { W, H, groundY } = s;
 
-      // wall gradient
-      const wall = ctx.createLinearGradient(0, 0, 0, groundY);
-      wall.addColorStop(0, '#eaf4ff');
-      wall.addColorStop(1, '#dbeafe');
-      ctx.fillStyle = wall;
+      // wall (cached gradient)
+      ctx.fillStyle = s.wallGrad || '#e2eefb';
       ctx.fillRect(0, 0, W, groundY);
 
       // far parallax: scrolling hospital windows
@@ -742,11 +743,8 @@ export default function GPRunnerGame() {
       ctx.fillStyle = '#5eead4';
       ctx.fillRect(0, groundY - 26, W, 3);
 
-      // floor
-      const floor = ctx.createLinearGradient(0, groundY, 0, H);
-      floor.addColorStop(0, '#f1f5f9');
-      floor.addColorStop(1, '#cbd5e1');
-      ctx.fillStyle = floor;
+      // floor (cached gradient)
+      ctx.fillStyle = s.floorGrad || '#dde5ee';
       ctx.fillRect(0, groundY, W, H - groundY);
       ctx.fillStyle = '#334155';
       ctx.fillRect(0, groundY, W, 2);
@@ -767,25 +765,24 @@ export default function GPRunnerGame() {
         }
       }
 
-      // coffees (with glow)
+      // coffees (with cheap pre-rendered glow)
+      const glowImg = getGlow();
       for (const cup of s.coffees) {
         if (cup.taken) continue;
         const cy = cup.y + Math.sin(cup.bob) * 4;
-        const gx = cup.x + cup.w / 2;
-        const gy = cy + cup.h / 2;
-        const glow = ctx.createRadialGradient(gx, gy, 2, gx, gy, 22);
-        glow.addColorStop(0, 'rgba(250, 204, 21, 0.45)');
-        glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
-        ctx.fillStyle = glow;
-        ctx.fillRect(gx - 22, gy - 22, 44, 44);
-        drawSpriteDepth(ctx, COFFEE, cup.x, cy);
+        if (glowImg) {
+          ctx.globalAlpha = 0.5;
+          ctx.drawImage(glowImg, cup.x + cup.w / 2 - 22, cy + cup.h / 2 - 22, 44, 44);
+          ctx.globalAlpha = 1;
+        }
+        drawSprite(ctx, COFFEE, cup.x, cy);
       }
 
       // obstacles + labels
       for (const o of s.obstacles) {
         const oy = groundY - o.h;
         groundShadow(o.x + o.w / 2, o.w, groundY);
-        drawSpriteDepth(ctx, o.type.sprite, o.x, oy);
+        drawSprite(ctx, o.type.sprite, o.x, oy);
         ctx.fillStyle = '#475569';
         ctx.font = `bold 9px ${FONT}`;
         ctx.textAlign = 'center';
@@ -795,19 +792,20 @@ export default function GPRunnerGame() {
       // doctor (with Power Hour aura)
       groundShadow(DOCTOR_X + DOCTOR_SIZE.w / 2, DOCTOR_SIZE.w * 0.7, groundY);
       if (s.powerHour > 0) {
-        const dx = DOCTOR_X + DOCTOR_SIZE.w / 2;
-        const dy = s.doctorY + DOCTOR_SIZE.h / 2;
-        const aura = ctx.createRadialGradient(dx, dy, 4, dx, dy, 34);
-        aura.addColorStop(0, 'rgba(250, 204, 21, 0.55)');
-        aura.addColorStop(1, 'rgba(250, 204, 21, 0)');
-        ctx.fillStyle = aura;
-        ctx.fillRect(dx - 34, dy - 34, 68, 68);
+        const glowImg2 = getGlow();
+        if (glowImg2) {
+          const dx = DOCTOR_X + DOCTOR_SIZE.w / 2;
+          const dy = s.doctorY + DOCTOR_SIZE.h / 2;
+          ctx.globalAlpha = 0.7;
+          ctx.drawImage(glowImg2, dx - 34, dy - 34, 68, 68);
+          ctx.globalAlpha = 1;
+        }
       }
       let frame;
       if (!s.onGround) frame = GP_JUMP;
       else frame = Math.floor(s.frame / 6) % 2 === 0 ? GP_RUN_A : GP_RUN_B;
       // flicker subtly during power hour
-      if (!(s.powerHour > 0 && s.frame % 8 < 2)) drawSpriteDepth(ctx, frame, DOCTOR_X, s.doctorY);
+      if (!(s.powerHour > 0 && s.frame % 8 < 2)) drawSprite(ctx, frame, DOCTOR_X, s.doctorY);
 
       // particles
       for (const p of s.particles) {
@@ -879,8 +877,6 @@ export default function GPRunnerGame() {
         ctx.fillText(s.flashMsg, W / 2, H / 2 - 26);
       }
       ctx.textAlign = 'left';
-
-      drawScanlines(W, H);
     };
 
     const loop = () => {
