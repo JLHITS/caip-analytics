@@ -20,7 +20,6 @@ import { findSimilarPractices } from '../utils/comparisonUtils';
 import MetricCard from './ui/MetricCard';
 import Toast from './ui/Toast';
 import NationalLoader from './ui/NationalLoader';
-import GPRunnerGame from './ui/GPRunnerGame';
 import SubscribeButton from './ui/SubscribeButton';
 import NationalScorecard from './NationalScorecard';
 import NationalTelephony from './NationalTelephony';
@@ -302,11 +301,6 @@ const NationalDemandCapacity = ({
 
   // Master loading state - true until all data sources are loaded
   const isLoading = appointmentsLoading || telephonyLoading || ocLoading || workforceLoading;
-
-  // When the user starts the loading-screen mini-game, keep showing the loading
-  // screen (even after data finishes) until they choose to continue.
-  const [gameBlocking, setGameBlocking] = useState(false);
-  const showLoadingScreen = isLoading || gameBlocking;
 
   // Data states
   const [appointmentData, setAppointmentData] = useState({}); // { month: parsedData }
@@ -1868,32 +1862,23 @@ const NationalDemandCapacity = ({
   return (
     <div className="space-y-6">
       {/* Loading screen - child components mount below (hidden) so background loads continue */}
-      {showLoadingScreen && (
-        <div className="flex flex-col items-center gap-5 py-6">
-          {/* Tongue-in-cheek mini-game to play while the data loads */}
-          <div className="w-full max-w-2xl mx-auto">
-            <GPRunnerGame
-              dataReady={!isLoading}
-              onBlockingChange={setGameBlocking}
-            />
-          </div>
-          <NationalLoader
-            stages={{
-              appointments: appointmentsLoading,
-              telephony: telephonyLoading,
-              oc: ocLoading,
-              workforce: workforceLoading,
-            }}
-            currentStage={
-              appointmentsLoading ? 'appointments' :
-              telephonyLoading ? 'telephony' :
-              ocLoading ? 'oc' :
-              workforceLoading ? 'workforce' : null
-            }
-            appointmentsProgress={loadingProgress}
-            onCancel={onExit}
-          />
-        </div>
+      {isLoading && (
+        <NationalLoader
+          stages={{
+            appointments: appointmentsLoading,
+            telephony: telephonyLoading,
+            oc: ocLoading,
+            workforce: workforceLoading,
+          }}
+          currentStage={
+            appointmentsLoading ? 'appointments' :
+            telephonyLoading ? 'telephony' :
+            ocLoading ? 'oc' :
+            workforceLoading ? 'workforce' : null
+          }
+          appointmentsProgress={loadingProgress}
+          onCancel={onExit}
+        />
       )}
 
       {/* ========================================
@@ -1901,8 +1886,8 @@ const NationalDemandCapacity = ({
           They handle their own data loading - no separate preload instances needed
           ======================================== */}
 
-      {/* Skip rendering main content while loading (or while the user finishes the mini-game) */}
-      {showLoadingScreen ? null : (
+      {/* Skip rendering main content while loading */}
+      {isLoading ? null : (
         <>
       {/* Main Content - Only shown after loading completes */}
       {/* Header with Practice Search - z-20 ensures dropdown overlays content below */}
