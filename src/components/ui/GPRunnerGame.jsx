@@ -12,12 +12,12 @@ import {
 /**
  * GP Runner — a tongue-in-cheek "Chrome dino" style mini-game.
  *
- * A 16-bit pixel-art GP (white coat + stethoscope) runs through a hospital
- * corridor and has to jump the relentless workload (patients, test results,
- * requests, injections, scripts, calls, eConsults, admin). It speeds up
- * progressively and scores points per item cleared.
+ * A pixel-art GP (white coat + stethoscope) runs through a hospital corridor and
+ * has to jump the relentless workload (patients, test results, requests,
+ * injections, scripts, calls, eConsults, admin). It speeds up progressively and
+ * scores points per item cleared.
  *
- * Addictive layer:
+ * Addictive layer (kept lightweight so the game stays smooth):
  *   - NEAR-MISS COMBOS: clearing workload at the last pixel builds a score
  *     multiplier (xN). Keep chaining before the combo timer runs out.
  *   - COFFEE + POWER HOUR: grab floating coffees to fill the caffeine meter.
@@ -28,67 +28,60 @@ import {
  * Controls: SPACE or tap/click to start and to jump.
  */
 
-// ----- Colour palette (16-bit, with shading) ----------------------------------
+// ----- Colour palette (modern pixel art) --------------------------------------
 // Each sprite cell is a single character mapped to a colour. '.' = transparent.
 
 const PALETTE = {
   K: '#1f2937', // dark outline / shoes
-  k: '#0b1220', // deepest shadow
   W: '#ffffff', // coat white
-  w: '#f1f6fc', // coat highlight
   L: '#dbe4f0', // coat shadow
   G: '#cbd5e1', // metal / silver (stethoscope)
   g: '#94a3b8', // grey
   S: '#f6c79b', // skin
   d: '#e0a576', // skin shadow
   H: '#3f2d20', // hair
-  h: '#2a1d14', // hair shadow
   U: '#14b8a6', // teal scrubs
-  u: '#0d9488', // teal scrubs shadow
   T: '#2563eb', // stethoscope tube / blue
   b: '#1e3a8a', // dark blue
   R: '#ef4444', // red
-  r: '#b91c1c', // red shadow
   O: '#f97316', // orange
   Y: '#facc15', // yellow
   N: '#22c55e', // green
-  C: '#7c4a1e', // coffee brown
-  c: '#a9722f', // coffee light
-  M: '#e2e8f0', // steam / light
+  M: '#e2e8f0', // light (coffee cup)
 };
 
 // ----- GP sprites (14 wide). Shared upper body, three leg frames. -------------
 
 const GP_HEAD = [
   '....HHHHHH....',
-  '...HhHHHHhH...',
+  '...HHHHHHHH...',
   '..HHSSSSSSHH..',
   '..HSSKSSKSSH..',
   '..HSSSSSSSSH..',
   '....SSddSS....',
   '....TSSST.....',
-  '..WwTWWWWTwW..',
+  '..WWTWWWWTWW..',
   '..WWWTGGTWWW..',
-  '.SWwWWWWWWLLS.',
-  '..WWUUUUUUuL..',
+  '.SWWWWWWWWWLS.',
+  '..WWUUUUUUWL..',
 ];
 
 const GP_LEGS_A = [
   '....UU..UU....',
-  '...Uu....uU...',
-  '..KKk....KKk..',
+  '...UU....UU...',
+  '..KKK....KKK..',
 ];
 
 const GP_LEGS_B = [
   '....UU..UU....',
-  '.....UUuu.....',
-  '.....KKkk.....',
+  '.....UUUU.....',
+  '.....KKKK.....',
 ];
 
 const GP_LEGS_JUMP = [
   '....UUUUUU....',
-  '...Uu....uU...',
-  '..KKk....KKk..',
+  '...UU....UU...',
+  '..KKK....KKK..',
 ];
 
 const GP_RUN_A = [...GP_HEAD, ...GP_LEGS_A];
@@ -101,7 +94,7 @@ const PATIENT = [
   '..SSSS..',
   '.SSSSSS.',
   '.SKSSKS.',
-  '.SSddSS.',
+  '.SSSSSS.',
   '..NNNN..',
   '.NNNNNN.',
   'NNNNNNNN',
@@ -122,7 +115,7 @@ const RESULTS = [
   '.WWWWWW.',
   '.WKKKKW.',
   '.WWWWWW.',
-  '.WWwwWW.',
+  '.WWWWWW.',
 ];
 
 const ENVELOPE = [
@@ -131,7 +124,7 @@ const ENVELOPE = [
   'WWbWWbWW',
   'WWWbbWWW',
   'WWWWWWWW',
-  'WwwwwwwW',
+  'WWWWWWWW',
   'KKKKKKKK',
 ];
 
@@ -194,15 +187,13 @@ const FOLDER = [
 
 // Collectible coffee cup (floats; grab it to fill the caffeine meter).
 const COFFEE = [
-  '.k....k.',
-  '..k..k..',
-  '........',
-  'kKKKKKKk',
-  '.KWWWWK.',
-  '.KWMMWK.',
-  '.RRRRRR.',
-  '.RWMMWR.',
-  '.RrrrrR.',
+  '.MMMMMM.',
+  '.WWWWWW.',
+  '.WMMMMW.',
+  'RRRRRRRR',
+  'RWMMMMWR',
+  'RRRRRRRR',
+  '.WWWWWW.',
   '..KWWK..',
   '...KK...',
 ];
@@ -264,50 +255,6 @@ function drawSprite(ctx, sprite, x, y, scale = PIXEL) {
       ctx.fillRect(Math.round(x + c * scale), Math.round(y + r * scale), scale, scale);
     }
   }
-}
-
-// Each sprite is rasterised to its own offscreen canvas exactly once. Every
-// frame we then blit it with a single drawImage instead of looping over every
-// pixel — the difference between ~10 and ~1,000 canvas ops per frame.
-const SPRITE_CACHE = new Map();
-function getSpriteCanvas(sprite) {
-  let cv = SPRITE_CACHE.get(sprite);
-  if (cv) return cv;
-  if (typeof document === 'undefined') return null;
-  const { w, h } = spriteSize(sprite);
-  cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
-  const g = cv.getContext('2d');
-  g.imageSmoothingEnabled = false;
-  drawSprite(g, sprite, 0, 0);
-  SPRITE_CACHE.set(sprite, cv);
-  return cv;
-}
-
-function blitSprite(ctx, sprite, x, y) {
-  const cv = getSpriteCanvas(sprite);
-  if (cv) ctx.drawImage(cv, Math.round(x), Math.round(y));
-  else drawSprite(ctx, sprite, x, y);
-}
-
-// Pre-rendered soft glow, built once. A single drawImage per use is far
-// cheaper than recreating a radial gradient every frame.
-let GLOW_CANVAS = null;
-function getGlow() {
-  if (GLOW_CANVAS) return GLOW_CANVAS;
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(250, 204, 21, 0.85)');
-  grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  GLOW_CANVAS = c;
-  return c;
 }
 
 const DOCTOR_SIZE = spriteSize(GP_RUN_A);
@@ -458,7 +405,6 @@ export default function GPRunnerGame() {
     s.speed = BASE_SPEED;
     s.obstacles = [];
     s.coffees = [];
-    s.particles = [];
     s.popups = [];
     s.score = 0;
     s.patients = 0;
@@ -515,8 +461,6 @@ export default function GPRunnerGame() {
     let raf = 0;
 
     const sizeCanvas = () => {
-      // Cap DPR: a 3x backing store triples the pixels every blit must touch
-      // for no visible gain on a chunky pixel-art game.
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cssW = Math.max(280, wrap.clientWidth);
       const cssH = 200;
@@ -535,14 +479,6 @@ export default function GPRunnerGame() {
         if (s.onGround) s.doctorY = docTop;
       }
       s.phase = s.phase || 'idle';
-
-      // Cache the static background gradients (rebuilding them every frame is slow).
-      s.wallGrad = ctx.createLinearGradient(0, 0, 0, s.groundY);
-      s.wallGrad.addColorStop(0, '#eaf4ff');
-      s.wallGrad.addColorStop(1, '#dbeafe');
-      s.floorGrad = ctx.createLinearGradient(0, s.groundY, 0, cssH);
-      s.floorGrad.addColorStop(0, '#f1f5f9');
-      s.floorGrad.addColorStop(1, '#cbd5e1');
     };
 
     sizeCanvas();
@@ -556,21 +492,12 @@ export default function GPRunnerGame() {
     };
 
     const spawnCoffee = (s) => {
-      // Float at a height the GP reaches near the top of a jump.
       const y = s.doctorBaseY - 18 - Math.random() * 46;
       s.coffees.push({ x: s.W + 8, y, w: COFFEE_SIZE.w, h: COFFEE_SIZE.h, taken: false, bob: Math.random() * Math.PI * 2 });
     };
 
-    const burst = (s, x, y, color, n = 10, spd = 3) => {
-      for (let i = 0; i < n; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const v = 1 + Math.random() * spd;
-        s.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1, life: 26 + Math.random() * 14, color });
-      }
-    };
-
     const popup = (s, x, y, text, color) => {
-      s.popups.push({ x, y, text, color, life: 52 });
+      s.popups.push({ x, y, text, color, life: 50 });
     };
 
     const triggerPowerHour = (s) => {
@@ -580,7 +507,6 @@ export default function GPRunnerGame() {
       s.flash = 120;
       s.flashMsg = 'POWER HOUR!  x2';
       audio.powerHour();
-      burst(s, DOCTOR_X + DOCTOR_SIZE.w / 2, s.doctorY + DOCTOR_SIZE.h / 2, '#facc15', 26, 5);
     };
 
     const update = (s) => {
@@ -588,12 +514,10 @@ export default function GPRunnerGame() {
       if (s.speed < MAX_SPEED) s.speed += ACCEL;
       if (s.powerHour > 0) s.powerHour--;
 
-      // combo decay
       if (s.comboTimer > 0) {
         s.comboTimer--;
         if (s.comboTimer === 0) s.combo = 0;
       }
-      // caffeine gentle drain (not during power hour)
       if (s.powerHour === 0 && s.caffeine > 0) s.caffeine = Math.max(0, s.caffeine - CAFFEINE_DRAIN);
 
       s.vy += GRAVITY;
@@ -604,7 +528,6 @@ export default function GPRunnerGame() {
         s.onGround = true;
       }
 
-      // background medical crosses
       s.bgTimer -= s.speed;
       if (s.bgTimer <= 0) {
         s.bgProps.push({ x: s.W + 14, y: 26 + Math.random() * 26 });
@@ -613,7 +536,6 @@ export default function GPRunnerGame() {
       s.bgProps.forEach((p) => { p.x -= s.speed * 0.4; });
       s.bgProps = s.bgProps.filter((p) => p.x > -24);
 
-      // spawn workload
       s.spawnTimer -= s.speed;
       if (s.spawnTimer <= 0) {
         spawnObstacle(s);
@@ -621,7 +543,6 @@ export default function GPRunnerGame() {
         s.spawnTimer = minGap + Math.random() * (minGap * 0.9 + 90);
       }
 
-      // spawn coffee
       s.coffeeTimer -= s.speed;
       if (s.coffeeTimer <= 0) {
         spawnCoffee(s);
@@ -643,13 +564,11 @@ export default function GPRunnerGame() {
         const oy = s.groundY - o.h;
 
         const xOverlap = docBox.x < o.x + o.w && docBox.x + docBox.w > o.x;
-        // Track a near miss: airborne and clearing the top by a whisker.
         if (xOverlap && !s.onGround) {
           const clearance = oy - (docBox.y + docBox.h);
           if (clearance >= -PIXEL && clearance < NEAR_MISS_PX) o.nearMiss = true;
         }
 
-        // Cleared past the doctor → score it
         if (!o.counted && o.x + o.w < DOCTOR_X) {
           o.counted = true;
           s.patients++;
@@ -660,8 +579,7 @@ export default function GPRunnerGame() {
             audio.nearMiss(s.combo);
             popup(s, DOCTOR_X + 30, s.doctorBaseY - 30, `NEAR MISS x${1 + s.combo}`, '#f97316');
           }
-          const gained = mult * powerMult;
-          s.score += gained;
+          s.score += mult * powerMult;
           audio.point(s.combo);
           if (s.patients > 0 && s.patients % DAY_TARGET === 0) {
             s.days++;
@@ -672,18 +590,15 @@ export default function GPRunnerGame() {
           }
         }
 
-        // Collision
         const hit = docBox.x < o.x + o.w - PIXEL &&
           docBox.x + docBox.w > o.x + PIXEL &&
           docBox.y + docBox.h > oy + PIXEL;
         if (hit && !o.smashed) {
           if (s.powerHour > 0) {
-            // Smash straight through during Power Hour.
             o.smashed = true;
             o.counted = true;
             s.patients++;
             s.score += 2 * powerMult;
-            burst(s, o.x + o.w / 2, oy + o.h / 2, '#facc15', 12, 4);
             audio.smash();
           } else {
             s.phase = 'over';
@@ -698,7 +613,6 @@ export default function GPRunnerGame() {
       }
       s.obstacles = s.obstacles.filter((o) => o.x + o.w > -8 && !o.smashed);
 
-      // coffees
       for (const cup of s.coffees) {
         cup.x -= s.speed;
         cup.bob += 0.12;
@@ -710,17 +624,13 @@ export default function GPRunnerGame() {
             cup.taken = true;
             s.caffeine = Math.min(1, s.caffeine + COFFEE_FILL);
             audio.coffee();
-            burst(s, cup.x + cup.w / 2, cy + cup.h / 2, '#c4862f', 10, 3);
-            popup(s, cup.x + cup.w / 2, cy - 6, '+CAFFEINE', '#7c4a1e');
+            popup(s, cup.x + cup.w / 2, cy - 6, '+CAFFEINE', '#b45309');
             if (s.caffeine >= 1 && s.powerHour === 0) triggerPowerHour(s);
           }
         }
       }
       s.coffees = s.coffees.filter((c) => c.x + c.w > -8 && !c.taken);
 
-      // particles + popups
-      s.particles.forEach((p) => { p.x -= s.speed * 0.4; p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.life--; });
-      s.particles = s.particles.filter((p) => p.life > 0);
       s.popups.forEach((p) => { p.y -= 0.8; p.x -= s.speed * 0.4; p.life--; });
       s.popups = s.popups.filter((p) => p.life > 0);
 
@@ -737,23 +647,14 @@ export default function GPRunnerGame() {
     const draw = (s) => {
       const { W, H, groundY } = s;
 
-      // wall (cached gradient)
-      ctx.fillStyle = s.wallGrad || '#e2eefb';
+      // wall gradient
+      const wall = ctx.createLinearGradient(0, 0, 0, groundY);
+      wall.addColorStop(0, '#eaf4ff');
+      wall.addColorStop(1, '#dbeafe');
+      ctx.fillStyle = wall;
       ctx.fillRect(0, 0, W, groundY);
 
-      // far parallax: scrolling hospital windows
-      const winOff = (s.frame * (s.speed || BASE_SPEED) * 0.18) % 64;
-      for (let x = -winOff; x < W; x += 64) {
-        ctx.fillStyle = '#cfe0f5';
-        ctx.fillRect(x + 10, 16, 36, 30);
-        ctx.fillStyle = '#bcd3ef';
-        ctx.fillRect(x + 10, 16, 36, 3);
-        ctx.fillStyle = '#9fc0e8';
-        ctx.fillRect(x + 27, 16, 2, 30);
-        ctx.fillRect(x + 10, 30, 36, 2);
-      }
-
-      // mid parallax: medical cross signs
+      // background medical cross signs, scrolling
       for (const p of s.bgProps) {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(p.x - 9, p.y - 9, 18, 18);
@@ -770,8 +671,11 @@ export default function GPRunnerGame() {
       ctx.fillStyle = '#5eead4';
       ctx.fillRect(0, groundY - 26, W, 3);
 
-      // floor (cached gradient)
-      ctx.fillStyle = s.floorGrad || '#dde5ee';
+      // floor
+      const floor = ctx.createLinearGradient(0, groundY, 0, H);
+      floor.addColorStop(0, '#f1f5f9');
+      floor.addColorStop(1, '#cbd5e1');
+      ctx.fillStyle = floor;
       ctx.fillRect(0, groundY, W, H - groundY);
       ctx.fillStyle = '#334155';
       ctx.fillRect(0, groundY, W, 2);
@@ -781,70 +685,40 @@ export default function GPRunnerGame() {
         ctx.fillRect(x, groundY + 10, 12, 2);
       }
 
-      // Power Hour speed-lines + golden tint
-      if (s.powerHour > 0) {
-        ctx.fillStyle = `rgba(250, 204, 21, ${0.10 + (s.powerHour % 12 < 6 ? 0.05 : 0)})`;
+      // Power Hour: simple golden floor tint (no per-frame gradients/auras)
+      if (s.powerHour > 0 && s.frame % 8 < 4) {
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.12)';
         ctx.fillRect(0, 0, W, groundY);
-        ctx.fillStyle = 'rgba(249, 168, 37, 0.35)';
-        for (let i = 0; i < 6; i++) {
-          const ly = 30 + ((s.frame * 9 + i * 33) % (groundY - 30));
-          ctx.fillRect((W - ((s.frame * 14 + i * 80) % (W + 60))), ly, 26, 2);
-        }
       }
 
-      // coffees (with cheap pre-rendered glow)
-      const glowImg = getGlow();
+      // coffees
       for (const cup of s.coffees) {
         if (cup.taken) continue;
         const cy = cup.y + Math.sin(cup.bob) * 4;
-        if (glowImg) {
-          ctx.globalAlpha = 0.5;
-          ctx.drawImage(glowImg, cup.x + cup.w / 2 - 22, cy + cup.h / 2 - 22, 44, 44);
-          ctx.globalAlpha = 1;
-        }
-        blitSprite(ctx, COFFEE, cup.x, cy);
+        drawSprite(ctx, COFFEE, cup.x, cy);
       }
 
       // obstacles + labels
       for (const o of s.obstacles) {
         const oy = groundY - o.h;
         groundShadow(o.x + o.w / 2, o.w, groundY);
-        blitSprite(ctx, o.type.sprite, o.x, oy);
+        drawSprite(ctx, o.type.sprite, o.x, oy);
         ctx.fillStyle = '#475569';
         ctx.font = `bold 9px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.fillText(o.type.label, o.x + o.w / 2, groundY + 20);
       }
 
-      // doctor (with Power Hour aura)
+      // doctor
       groundShadow(DOCTOR_X + DOCTOR_SIZE.w / 2, DOCTOR_SIZE.w * 0.7, groundY);
-      if (s.powerHour > 0) {
-        const glowImg2 = getGlow();
-        if (glowImg2) {
-          const dx = DOCTOR_X + DOCTOR_SIZE.w / 2;
-          const dy = s.doctorY + DOCTOR_SIZE.h / 2;
-          ctx.globalAlpha = 0.7;
-          ctx.drawImage(glowImg2, dx - 34, dy - 34, 68, 68);
-          ctx.globalAlpha = 1;
-        }
-      }
       let frame;
       if (!s.onGround) frame = GP_JUMP;
       else frame = Math.floor(s.frame / 6) % 2 === 0 ? GP_RUN_A : GP_RUN_B;
-      // flicker subtly during power hour
-      if (!(s.powerHour > 0 && s.frame % 8 < 2)) blitSprite(ctx, frame, DOCTOR_X, s.doctorY);
-
-      // particles
-      for (const p of s.particles) {
-        ctx.globalAlpha = Math.max(0, Math.min(1, p.life / 24));
-        ctx.fillStyle = p.color;
-        ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 3);
-      }
-      ctx.globalAlpha = 1;
+      if (!(s.powerHour > 0 && s.frame % 8 < 2)) drawSprite(ctx, frame, DOCTOR_X, s.doctorY);
 
       // popups
       for (const p of s.popups) {
-        ctx.globalAlpha = Math.max(0, Math.min(1, p.life / 30));
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.life / 28));
         ctx.fillStyle = p.color;
         ctx.font = `bold 11px ${FONT}`;
         ctx.textAlign = 'center';
@@ -865,23 +739,21 @@ export default function GPRunnerGame() {
       const barX = 12, barY = 41, barW = 96, barH = 7;
       ctx.fillStyle = '#e2e8f0';
       ctx.fillRect(barX, barY, barW, barH);
-      ctx.fillStyle = s.powerHour > 0 ? '#facc15' : '#a9722f';
+      ctx.fillStyle = s.powerHour > 0 ? '#facc15' : '#b45309';
       ctx.fillRect(barX, barY, Math.round(barW * (s.powerHour > 0 ? 1 : s.caffeine)), barH);
       ctx.strokeStyle = '#64748b';
       ctx.lineWidth = 1;
       ctx.strokeRect(barX + 0.5, barY + 0.5, barW, barH);
-      ctx.fillStyle = '#7c4a1e';
+      ctx.fillStyle = '#b45309';
       ctx.font = `bold 8px ${FONT}`;
       ctx.fillText(s.powerHour > 0 ? 'POWER HOUR' : 'CAFFEINE', barX + barW + 6, barY + barH);
 
       // combo indicator (top centre)
       if (s.combo > 0) {
-        const pulse = s.comboTimer % 10 < 5;
-        ctx.fillStyle = pulse ? '#f97316' : '#ef4444';
+        ctx.fillStyle = s.comboTimer % 10 < 5 ? '#f97316' : '#ef4444';
         ctx.font = `bold 16px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.fillText(`COMBO x${Math.min(1 + s.combo, COMBO_MULT_CAP)}`, W / 2, 22);
-        // combo timer bar
         ctx.fillStyle = 'rgba(249, 115, 22, 0.3)';
         ctx.fillRect(W / 2 - 40, 26, 80, 3);
         ctx.fillStyle = '#f97316';
@@ -899,7 +771,7 @@ export default function GPRunnerGame() {
       // big flash messages
       if (s.flash > 0 && s.flashMsg) {
         ctx.fillStyle = s.flash % 16 < 8 ? '#0d9488' : '#f97316';
-        ctx.font = `bold 17px ${FONT}`;
+        ctx.font = `bold 16px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.fillText(s.flashMsg, W / 2, H / 2 - 26);
       }
@@ -917,7 +789,6 @@ export default function GPRunnerGame() {
     raf = window.requestAnimationFrame(loop);
 
     const onKey = (e) => {
-      // Don't hijack space while the player is typing their leaderboard name.
       const el = document.activeElement;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
       if (e.code === 'Space' || e.key === ' ') {
@@ -961,7 +832,6 @@ export default function GPRunnerGame() {
     return () => { cancelled = true; };
   }, [phase, result]);
 
-  // Keep the keyboard handler aware of whether we're waiting for a name.
   useEffect(() => {
     awaitingRef.current = phase === 'over' && qualifies && !submitted;
   }, [phase, qualifies, submitted]);
@@ -977,7 +847,6 @@ export default function GPRunnerGame() {
       setMyId(rec.id);
       setSubmitted(true);
     } catch {
-      // If the write fails, still let them move on.
       setSubmitted(true);
     } finally {
       setSubmitting(false);
