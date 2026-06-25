@@ -192,19 +192,20 @@ const FOLDER = [
   'YYYYYYYY',
 ];
 
-// Collectible coffee cup (floats; grab it to fill the caffeine meter).
+// Collectible mug of coffee (floats; grab it to fill the caffeine meter).
+// White ceramic mug with a dark coffee surface, a handle on the right and
+// rising steam — designed to read clearly as "coffee" at small size.
 const COFFEE = [
-  '.k....k.',
-  '..k..k..',
-  '........',
-  'kKKKKKKk',
-  '.KWWWWK.',
-  '.KWMMWK.',
-  '.RRRRRR.',
-  '.RWMMWR.',
-  '.RrrrrR.',
-  '..KWWK..',
-  '...KK...',
+  '..M...M..',
+  '...M.M...',
+  '.........',
+  '.KKKKKK..',
+  '.KCCCCK..',
+  '.KccccKKK',
+  '.KWWWWK.K',
+  '.KWWWWKKK',
+  '.KWWWWK..',
+  '..KKKK...',
 ];
 
 const OBSTACLE_TYPES = [
