@@ -82,6 +82,28 @@ service cloud.firestore {
       allow delete: if true;
     }
 
+    // Surgery Runner mini-game leaderboard (global arcade high scores).
+    // Append-only: clients may submit a score and read the board, never edit.
+    match /surgeryRunnerScores/{doc} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['name', 'score', 'days', 'createdAt'])
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() <= 10
+                    && request.resource.data.score is number
+                    && request.resource.data.score >= 0;
+      allow update, delete: if false;
+    }
+
+    // Surgery Runner anonymous play log (admin engagement analytics).
+    // Append-only: one document per completed game, no personal data.
+    match /surgeryRunnerPlays/{doc} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['score', 'createdAt'])
+                    && request.resource.data.score is number
+                    && request.resource.data.score >= 0;
+      allow update, delete: if false;
+    }
+
     // Email subscriptions — server-only (firebase-admin bypasses rules).
     // Deny all client access; emails and tokens must never be exposed client-side.
     match /emailSubscriptions/{doc} {

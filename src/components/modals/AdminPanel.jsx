@@ -2,9 +2,10 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   X, Lock, Users, RefreshCw, Download, Shield, AlertTriangle,
   Sparkles, Trash2, Search, AlertCircle, CheckCircle, Megaphone,
-  Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar, LayoutDashboard, Star
+  Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar, LayoutDashboard, Star, Gamepad2
 } from 'lucide-react';
 import AdminDashboard from './AdminDashboard';
+import GameAnalytics from './GameAnalytics';
 import {
   listAllAnalyses,
   deleteAllAnalysesForPractice,
@@ -557,7 +558,7 @@ const AdminPanel = ({ isOpen, onClose }) => {
     >
       <div
         className={`relative bg-white rounded-2xl shadow-2xl w-full p-6 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto transition-[max-width] ${
-          authed && activeTab === 'dashboard' ? 'max-w-6xl' : 'max-w-4xl'
+          authed && (activeTab === 'dashboard' || activeTab === 'game') ? 'max-w-6xl' : 'max-w-4xl'
         }`}
         onClick={e => e.stopPropagation()}
       >
@@ -612,6 +613,15 @@ const AdminPanel = ({ isOpen, onClose }) => {
               >
                 <LayoutDashboard size={14} className="inline mr-1.5 -mt-0.5" />
                 Dashboard
+              </button>
+              <button
+                onClick={() => setActiveTab('game')}
+                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
+                  activeTab === 'game' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <Gamepad2 size={14} className="inline mr-1.5 -mt-0.5" />
+                Mini-game
               </button>
               <button
                 onClick={() => setActiveTab('usage')}
@@ -691,6 +701,9 @@ const AdminPanel = ({ isOpen, onClose }) => {
 
             {/* Dashboard Tab */}
             {activeTab === 'dashboard' && <AdminDashboard />}
+
+            {/* Mini-game Analytics Tab */}
+            {activeTab === 'game' && <GameAnalytics />}
 
             {/* Practice Usage Tab */}
             {activeTab === 'usage' && (
