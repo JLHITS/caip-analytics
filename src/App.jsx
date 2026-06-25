@@ -58,6 +58,7 @@ import AIConsentModal from './components/modals/AIConsentModal';
 import ShareModal from './components/modals/ShareModal';
 import ShareOptionsModal from './components/modals/ShareOptionsModal';
 import FeedbackModal from './components/modals/FeedbackModal';
+import TestimonialModal from './components/modals/TestimonialModal';
 import AboutModal from './components/modals/AboutModal';
 import AdminPanel from './components/modals/AdminPanel';
 import Toast from './components/ui/Toast';
@@ -278,6 +279,47 @@ export default function App() {
     lastUsageAtRef.current = Number.isNaN(lastUsageAt) ? 0 : lastUsageAt;
   }, []);
 
+  // Power-user testimonial prompt. Count distinct visits (browser sessions) in
+  // localStorage, incrementing at most once per tab session. When a returning
+  // user crosses the threshold and hasn't already responded, invite them to
+  // leave a rating + testimonial after a short, non-jarring delay.
+  useEffect(() => {
+    const VISIT_COUNT_KEY = 'caip-visit-count';
+    const VISIT_SESSION_KEY = 'caip-visit-counted';
+    const PROMPT_STATE_KEY = 'caip-testimonial-prompt'; // '' | 'dismissed' | 'submitted'
+    const THRESHOLD = 5;
+
+    let count = Number(localStorage.getItem(VISIT_COUNT_KEY) || 0);
+    if (Number.isNaN(count)) count = 0;
+
+    if (!sessionStorage.getItem(VISIT_SESSION_KEY)) {
+      count += 1;
+      try {
+        localStorage.setItem(VISIT_COUNT_KEY, String(count));
+        sessionStorage.setItem(VISIT_SESSION_KEY, '1');
+      } catch {
+        // localStorage unavailable (private browsing) — prompt just won't fire
+      }
+    }
+    setVisitCount(count);
+
+    const alreadyResponded = Boolean(localStorage.getItem(PROMPT_STATE_KEY));
+    if (count > THRESHOLD && !alreadyResponded) {
+      const timer = setTimeout(() => setShowTestimonial(true), 4000);
+      return () => clearTimeout(timer);
+    }
+  }, []);
+
+  // Record the user's response so the prompt never nags again.
+  const dismissTestimonial = (state) => {
+    try {
+      localStorage.setItem('caip-testimonial-prompt', state);
+    } catch {
+      // ignore storage failures
+    }
+    setShowTestimonial(false);
+  };
+
   // Load usage stats from Firestore (preserve existing totalChecks)
   useEffect(() => {
     const fetchUsageFromServer = async () => {
@@ -405,6 +447,9 @@ export default function App() {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showAIConsent, setShowAIConsent] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showTestimonial, setShowTestimonial] = useState(false);
+  // Count of distinct visits (browser sessions) for the power-user prompt
+  const [visitCount, setVisitCount] = useState(0);
   const [showAbout, setShowAbout] = useState(false);
   const [caipAnalysisCount, setCaipAnalysisCount] = useState(0);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
@@ -3201,6 +3246,13 @@ export default function App() {
       <FeedbackModal
         isOpen={showFeedback}
         onClose={() => setShowFeedback(false)}
+      />
+
+      <TestimonialModal
+        isOpen={showTestimonial}
+        timesUsed={visitCount}
+        onClose={() => dismissTestimonial('dismissed')}
+        onSubmitted={() => dismissTestimonial('submitted')}
       />
 
       <AboutModal

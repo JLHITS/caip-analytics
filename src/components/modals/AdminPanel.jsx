@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   X, Lock, Users, RefreshCw, Download, Shield, AlertTriangle,
   Sparkles, Trash2, Search, AlertCircle, CheckCircle, Megaphone,
-  Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar, LayoutDashboard
+  Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar, LayoutDashboard, Star
 } from 'lucide-react';
 import AdminDashboard from './AdminDashboard';
 import {
@@ -10,6 +10,7 @@ import {
   deleteAllAnalysesForPractice,
   clearAllAnalyses,
   listPracticeUsage,
+  listTestimonials,
 } from '../../utils/caipAnalysisStorage';
 import {
   listNews,
@@ -41,6 +42,11 @@ const AdminPanel = ({ isOpen, onClose }) => {
   const [deleteResult, setDeleteResult] = useState(null); // { type: 'success'|'error', message }
   const [clearingAll, setClearingAll] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  // Testimonials state
+  const [testimonials, setTestimonials] = useState([]);
+  const [testimonialsLoading, setTestimonialsLoading] = useState(false);
+  const [testimonialsError, setTestimonialsError] = useState('');
 
   // News state
   const [newsItems, setNewsItems] = useState([]);
@@ -146,6 +152,19 @@ const AdminPanel = ({ isOpen, onClose }) => {
       setAnalysesError('Failed to load CAIP analyses.');
     } finally {
       setAnalysesLoading(false);
+    }
+  }, []);
+
+  const fetchTestimonials = useCallback(async () => {
+    setTestimonialsLoading(true);
+    setTestimonialsError('');
+    try {
+      const data = await listTestimonials();
+      setTestimonials(data);
+    } catch {
+      setTestimonialsError('Failed to load testimonials.');
+    } finally {
+      setTestimonialsLoading(false);
     }
   }, []);
 
@@ -427,8 +446,9 @@ const AdminPanel = ({ isOpen, onClose }) => {
       fetchAnalyses();
       fetchNews();
       fetchSubscriptions();
+      fetchTestimonials();
     }
-  }, [authed, fetchPracticeUsage, fetchAnalyses, fetchNews, fetchSubscriptions]);
+  }, [authed, fetchPracticeUsage, fetchAnalyses, fetchNews, fetchSubscriptions, fetchTestimonials]);
 
   const handleExportPractices = () => {
     const lines = practices.map(p => [
@@ -652,6 +672,20 @@ const AdminPanel = ({ isOpen, onClose }) => {
               >
                 <Send size={14} className="inline mr-1.5 -mt-0.5" />
                 Testing
+              </button>
+              <button
+                onClick={() => setActiveTab('testimonials')}
+                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
+                  activeTab === 'testimonials' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <Star size={14} className="inline mr-1.5 -mt-0.5" />
+                Testimonials
+                {testimonials.length > 0 && (
+                  <span className="ml-1.5 bg-amber-100 text-amber-700 text-xs font-semibold px-1.5 py-0.5 rounded-full">
+                    {testimonials.length}
+                  </span>
+                )}
               </button>
             </div>
 
@@ -1325,6 +1359,75 @@ const AdminPanel = ({ isOpen, onClose }) => {
                     </table>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {/* Testimonials Tab */}
+            {activeTab === 'testimonials' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm text-slate-600">
+                    {testimonials.length} testimonial{testimonials.length === 1 ? '' : 's'} ·{' '}
+                    {testimonials.filter(t => t.displayConsent).length} cleared for public display
+                  </p>
+                  <button
+                    onClick={fetchTestimonials}
+                    className="flex items-center gap-1 text-xs text-slate-600 hover:text-slate-800"
+                  >
+                    <RefreshCw size={12} />
+                    Refresh
+                  </button>
+                </div>
+
+                {testimonialsError && (
+                  <div className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                    <AlertCircle size={16} />
+                    {testimonialsError}
+                  </div>
+                )}
+
+                {testimonialsLoading ? (
+                  <p className="text-sm text-slate-500 py-6 text-center">Loading…</p>
+                ) : testimonials.length === 0 ? (
+                  <p className="text-sm text-slate-500 py-6 text-center">No testimonials submitted yet.</p>
+                ) : (
+                  <div className="space-y-3 max-h-[28rem] overflow-y-auto">
+                    {testimonials.map(t => (
+                      <div key={t.id} className="border border-slate-200 rounded-lg p-4 bg-white">
+                        <div className="flex items-center justify-between gap-3 mb-2">
+                          <div className="flex items-center gap-0.5">
+                            {[1, 2, 3, 4, 5].map(v => (
+                              <Star
+                                key={v}
+                                size={15}
+                                className={v <= (t.stars || 0) ? 'text-amber-400' : 'text-slate-300'}
+                                fill={v <= (t.stars || 0) ? 'currentColor' : 'none'}
+                              />
+                            ))}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {t.displayConsent ? (
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                                Public OK
+                              </span>
+                            ) : (
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                                Private
+                              </span>
+                            )}
+                            <span className="text-xs text-slate-400">{formatTimestamp(t.createdAt)}</span>
+                          </div>
+                        </div>
+                        <p className="text-sm text-slate-700 whitespace-pre-wrap">{t.text}</p>
+                        {(t.name || t.role) && (
+                          <p className="text-xs text-slate-500 mt-2">
+                            — {[t.name, t.role].filter(Boolean).join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </>
