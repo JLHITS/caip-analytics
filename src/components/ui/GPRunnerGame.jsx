@@ -1051,7 +1051,7 @@ export default function GPRunnerGame() {
     <div ref={wrapRef} className="relative w-full select-none" style={{ touchAction: 'manipulation' }}>
       <canvas
         ref={canvasRef}
-        className="block w-full rounded-xl border-2 border-slate-900 cursor-pointer"
+        className={`${phase === 'over' ? 'hidden' : 'block'} w-full rounded-xl border-2 border-slate-900 cursor-pointer`}
         style={{ imageRendering: 'pixelated' }}
       />
 
@@ -1094,7 +1094,7 @@ export default function GPRunnerGame() {
 
       {phase === 'over' && (
         <div
-          className="absolute inset-0 flex flex-col items-center justify-center bg-white/90 backdrop-blur-[1px] text-center px-4 rounded-xl overflow-y-auto py-3"
+          className="flex flex-col items-center justify-center bg-white text-center px-4 rounded-xl border-2 border-slate-900 py-4"
           style={{ fontFamily: FONT }}
         >
           <div className="text-base sm:text-lg font-bold text-slate-900">BURNOUT! 🩺</div>
