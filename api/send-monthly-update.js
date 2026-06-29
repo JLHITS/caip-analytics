@@ -86,14 +86,18 @@ export default async function handler(req, res) {
         unsubscribeToken: sub.unsubscribeToken,
         email: sub.email,
       });
-      const unsubUrl = `${appUrl}/?unsubscribe=${encodeURIComponent(sub.unsubscribeToken)}&email=${encodeURIComponent(sub.email)}`;
+      // List-Unsubscribe points at the API endpoint: a one-click POST opts the
+      // user out, while a scanner's GET is non-destructive (redirects to the
+      // in-app confirm screen). The human-facing link in the email body still
+      // goes to the SPA confirm screen via the template footer.
+      const oneClickUrl = `${appUrl}/api/unsubscribe?token=${encodeURIComponent(sub.unsubscribeToken)}`;
       return {
         to: sub.email,
         subject: tpl.subject,
         html: tpl.html,
         text: tpl.text,
         headers: {
-          'List-Unsubscribe': `<${unsubUrl}>`,
+          'List-Unsubscribe': `<${oneClickUrl}>`,
           'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
         },
       };

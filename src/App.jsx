@@ -462,6 +462,11 @@ export default function App() {
   const [shareLoading, setShareLoading] = useState(false);
   const [excelLoading, setExcelLoading] = useState(false);
   const [toast, setToast] = useState(null);
+  // Unsubscribe confirmation gate. Set from a `?unsubscribe=TOKEN` link; the
+  // actual opt-out only happens after an explicit click (see below) so that
+  // email link scanners / prefetchers (e.g. NHSmail Safe Links) can't silently
+  // unsubscribe people just by loading the URL.
+  const [unsubConfirm, setUnsubConfirm] = useState(null); // { token, status, message }
   const [importLoading, setImportLoading] = useState(false);
   const [initialNationalOdsCode, setInitialNationalOdsCode] = useState(null);
   const [initialNationalAutoAnalyze, setInitialNationalAutoAnalyze] = useState(false);
@@ -594,8 +599,13 @@ export default function App() {
       window.location.replace(`/api/verify?token=${encodeURIComponent(verifyToken)}`);
       return;
     }
+    // Unsubscribe token — DON'T act on page load. Show a confirmation screen and
+    // only opt the user out when they explicitly click. Loading the link alone
+    // (link scanners, mail-client prefetch, NHSmail Safe Links "detonation")
+    // must never unsubscribe anyone. The token is held in state, not the URL.
     if (unsubToken) {
-      window.location.replace(`/api/unsubscribe?token=${encodeURIComponent(unsubToken)}`);
+      setUnsubConfirm({ token: unsubToken, status: 'idle', message: null });
+      cleanUrl();
       return;
     }
 
@@ -2176,6 +2186,70 @@ export default function App() {
           window.history.pushState(null, '', '/');
         }}
       />
+    );
+  }
+
+  // Unsubscribe confirmation screen. Only reachable from a `?unsubscribe=TOKEN`
+  // link, and the opt-out is performed by an explicit user click (POST), never
+  // on page load — so link scanners can't unsubscribe people automatically.
+  if (unsubConfirm) {
+    const confirmUnsubscribe = async () => {
+      setUnsubConfirm(c => ({ ...c, status: 'working' }));
+      try {
+        const res = await fetch('/api/unsubscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: unsubConfirm.token }),
+        });
+        if (res.ok) {
+          setUnsubConfirm(c => ({ ...c, status: 'done' }));
+        } else {
+          const data = await res.json().catch(() => ({}));
+          setUnsubConfirm(c => ({ ...c, status: 'error', message: data.error || 'This unsubscribe link is invalid or has already been used.' }));
+        }
+      } catch {
+        setUnsubConfirm(c => ({ ...c, status: 'error', message: 'Something went wrong. Please try again.' }));
+      }
+    };
+    const done = unsubConfirm.status === 'done';
+    const errored = unsubConfirm.status === 'error';
+    const working = unsubConfirm.status === 'working';
+    return (
+      <div className="min-h-screen bg-slate-50 font-sans text-slate-800 flex items-center justify-center px-4">
+        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl shadow-sm p-8 text-center">
+          <img src={logo} alt="CAIP Logo" className="h-12 w-12 rounded-lg object-cover mx-auto mb-5" />
+          {done ? (
+            <>
+              <CheckCircle size={40} className="text-emerald-600 mx-auto mb-3" />
+              <h1 className="text-xl font-bold text-slate-900 mb-2">You've been unsubscribed</h1>
+              <p className="text-sm text-slate-600 mb-6">We won't send you any more emails. You can resubscribe any time from the app.</p>
+              <a href="/" className="inline-block bg-[#005EB8] hover:bg-[#003087] text-white font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors">Open CAIP Analytics</a>
+            </>
+          ) : errored ? (
+            <>
+              <XCircle size={40} className="text-red-500 mx-auto mb-3" />
+              <h1 className="text-xl font-bold text-slate-900 mb-2">Couldn't unsubscribe</h1>
+              <p className="text-sm text-slate-600 mb-6">{unsubConfirm.message}</p>
+              <a href="/" className="inline-block bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors">Back to CAIP Analytics</a>
+            </>
+          ) : (
+            <>
+              <h1 className="text-xl font-bold text-slate-900 mb-2">Unsubscribe from updates?</h1>
+              <p className="text-sm text-slate-600 mb-6">You'll stop receiving monthly data updates and news emails from CAIP Analytics. This only takes effect once you confirm below.</p>
+              <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                <button
+                  onClick={confirmUnsubscribe}
+                  disabled={working}
+                  className="inline-flex items-center justify-center gap-2 bg-[#005EB8] hover:bg-[#003087] disabled:opacity-60 text-white font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors"
+                >
+                  {working ? <><Loader2 size={16} className="animate-spin" /> Unsubscribing…</> : 'Yes, unsubscribe me'}
+                </button>
+                <a href="/" className="inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors">No, keep me subscribed</a>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
     );
   }
 
