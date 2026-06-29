@@ -28,3 +28,9 @@ dist-ssr
 *.sln
 *.sw?
 .vercel
+
+# Local sample extract containing patient-identifiable data — must never be committed
+src/assets/CVAMPsc.csv
+
+# Unrelated local files accidentally dropped into the assets folder
+src/assets/Config/

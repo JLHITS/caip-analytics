@@ -6,7 +6,7 @@ import { readFileSync } from 'fs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const filePath = join(__dirname, 'src', 'assets', 'Cloud Based Telephony Publication Summary October 2025_v2.xlsx');
+const filePath = join(__dirname, 'src', 'assets', 'telephony', 'Cloud Based Telephony Publication Summary October 2025_v2.xlsx');
 
 const fileBuffer = readFileSync(filePath);
 const workbook = XLSX.read(fileBuffer, { type: 'buffer' });

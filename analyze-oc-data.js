@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import fs from 'fs';
 import path from 'path';
 
-const filePath = './src/assets/Submissions via OC Systems in General Practice - October 2025.xlsx';
+const filePath = './src/assets/oc/Submissions via OC Systems in General Practice - October 2025.xlsx';
 
 const fileBuffer = fs.readFileSync(filePath);
 const workbook = XLSX.read(fileBuffer, { type: 'buffer' });

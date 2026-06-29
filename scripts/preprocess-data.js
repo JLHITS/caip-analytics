@@ -769,12 +769,15 @@ console.log(`  Saved appointments index (${appointmentsIndex.months.length} mont
 
 // Process Telephony
 console.log('Processing Telephony data...');
-const telephonyFiles = readdirSync(ASSETS_DIR).filter(f => f.includes('Telephony') && f.endsWith('.xlsx'));
+const telephonyDir = join(ASSETS_DIR, 'telephony');
+const telephonyFiles = existsSync(telephonyDir)
+  ? readdirSync(telephonyDir).filter(f => f.endsWith('.xlsx'))
+  : [];
 const telephonyData = {};
 
 for (const file of telephonyFiles) {
   try {
-    const filePath = join(ASSETS_DIR, file);
+    const filePath = join(telephonyDir, file);
     const data = parseTelephonyFile(filePath);
     telephonyData[data.dataMonth] = data;
     console.log(`  ✓ ${data.dataMonth} - ${data.practices.length} practices`);
@@ -792,12 +795,15 @@ console.log(`  Saved telephony.json (${Object.keys(telephonyData).length} months
 
 // Process Online Consultations
 console.log('Processing Online Consultations data...');
-const ocFiles = readdirSync(ASSETS_DIR).filter(f => (f.includes('Online Consultation') || f.includes('OC Systems')) && f.endsWith('.xlsx'));
+const ocDir = join(ASSETS_DIR, 'oc');
+const ocFiles = existsSync(ocDir)
+  ? readdirSync(ocDir).filter(f => f.endsWith('.xlsx'))
+  : [];
 const ocData = {};
 
 for (const file of ocFiles) {
   try {
-    const filePath = join(ASSETS_DIR, file);
+    const filePath = join(ocDir, file);
     const data = parseOCFile(filePath);
     ocData[data.dataMonth] = data;
     console.log(`  ✓ ${data.dataMonth} - ${data.practices.length} practices`);

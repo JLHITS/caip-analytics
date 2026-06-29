@@ -19,29 +19,31 @@ Each month, NHS Digital releases new data for:
 - Rename to: `GPAD_Annex1_Practice_Level_Breakdown_Summary_{Month}_{Year}.xlsx`
 - Place in: `src/assets/appt/`
 
+> **Keep the original NHS filename.** The preprocessor globs every file in each
+> data subdirectory, and the React components import each file by its exact name,
+> so do not rename the downloaded files — just drop them in the right folder and
+> add the matching import/month entry in code (Step 2).
+
 ### Telephony
 - Source: [NHS Digital GP Telephony](https://digital.nhs.uk/data-and-information/publications/statistical/gp-telephony-data)
-- Download: Practice-level telephony XLSX
-- Rename to: `telephony_{Month}_{Year}.xlsx` (e.g., `telephony_December_2025.xlsx`)
+- Download: Practice-level telephony XLSX (`Cloud Based Telephony Publication Summary {Month} {Year}.xlsx`)
 - Place in: `src/assets/telephony/`
 
 ### Online Consultations
 - Source: [NHS Digital Online Consultations](https://digital.nhs.uk/data-and-information/publications/statistical/online-consultation-in-general-practice)
-- Download: Practice-level OC XLSX
-- Rename to: `oc_{Month}_{Year}.xlsx` (e.g., `oc_December_2025.xlsx`)
+- Download: Practice-level OC XLSX (`Submissions via OC Systems in General Practice - {Month} {Year}.xlsx`)
 - Place in: `src/assets/oc/`
 
 ### Workforce
 - Source: [NHS Digital GP Workforce](https://digital.nhs.uk/data-and-information/publications/statistical/general-practice-workforce)
-- Download: Practice-level workforce XLSX
-- Rename to: `workforce_{Month}_{Year}.xlsx` (e.g., `workforce_December_2025.xlsx`)
+- Download: Practice-level "Detailed" workforce CSV (`1 General Practice – {Month} {Year} Practice Level - Detailed.csv`)
 - Place in: `src/assets/workforce/`
 
-### Practice Population (Quarterly)
+### Practice Population (Monthly)
 - Source: [NHS Digital Patients Registered at a GP Practice](https://digital.nhs.uk/data-and-information/publications/statistical/patients-registered-at-a-gp-practice)
 - Download: Practice-level CSV with patient counts
-- Rename to: `PracPop{Month}.csv` (e.g., `PracPopDec.csv`)
-- Place in: `src/assets/`
+- Rename to: `PracPop{Mon}{YY}.csv` (e.g., `PracPopMay26.csv`)
+- Place in: `src/assets/population/`
 
 ## Step 2: Update Code References
 
@@ -98,15 +100,18 @@ const MONTH_ORDER = [
 
 ### 2.4 Population Data (`src/utils/pracPopUtils.js`)
 
-If new quarterly population data:
+Update the import to the new month's CSV (note the `population/` subfolder):
 ```javascript
-import pracPopJanRaw from '../assets/PracPopJan.csv?raw';
+import pracPopMay26Raw from '../assets/population/PracPopMay26.csv?raw';
 ```
 
 Update `getPracPopData()` to use latest:
 ```javascript
-cachedPractices = parsePracPopCSV(pracPopJanRaw);
+cachedPractices = parsePracPopCSV(pracPopMay26Raw);
 ```
+
+Also add the new population CSV import + `MONTH_DATA` entry in
+`src/components/NationalTelephony.jsx` (telephony per-1000 rates use it).
 
 ### 2.5 Telephony Component (`src/components/NationalTelephony.jsx`)
 
