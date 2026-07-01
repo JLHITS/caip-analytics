@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, TrendingUp, TrendingDown, ExternalLink, Info, Star, ChevronDown, ChevronUp, Minus, Monitor, Users, Trophy, Clock, BarChart3, Activity } from 'lucide-react';
 import { Line, Bar, Doughnut } from 'react-chartjs-2';
@@ -166,17 +166,18 @@ const NationalOnlineConsultations = ({
     }
   }, [bookmarkedPractices.length, showBookmarks]);
 
-  // Sync local practice with shared state when data loads or shared practice changes
-  useEffect(() => {
-    if (sharedPractice && allMonthsData[selectedMonth]) {
-      const practice = allMonthsData[selectedMonth].practices.find(
-        p => p.odsCode === sharedPractice.odsCode
-      );
-      if (practice) {
-        setSelectedPracticeLocal(practice);
-        setShowSearchBox(false);
-      }
-    }
+  // Sync local practice with shared state when data loads or shared practice changes.
+  // Runs before paint (useLayoutEffect) so that switching to a practice with no
+  // online consultation data clears the previous practice's record instead of
+  // leaving stale data on screen.
+  useLayoutEffect(() => {
+    const monthData = allMonthsData[selectedMonth];
+    if (!monthData) return; // Data not loaded yet - keep current selection
+    const practice = sharedPractice
+      ? (monthData.practices.find(p => p.odsCode === sharedPractice.odsCode) || null)
+      : null;
+    setSelectedPracticeLocal(practice);
+    setShowSearchBox(!practice);
   }, [sharedPractice, allMonthsData, selectedMonth]);
 
   // Update shared state when local practice is selected
@@ -210,6 +211,11 @@ const NationalOnlineConsultations = ({
 
   // Get current data based on selected month
   const data = allMonthsData[selectedMonth] || null;
+
+  // A shared practice is selected but has no record in this month's online consultation data.
+  const sharedPracticeUnavailable = Boolean(
+    sharedPractice && data && !data.practices.some(p => p.odsCode === sharedPractice.odsCode)
+  );
 
   // Switch away from Trends/Forecasting tab if comparison is disabled
   useEffect(() => {
@@ -811,6 +817,17 @@ const NationalOnlineConsultations = ({
               Change Practice
             </button>
           </div>
+        </Card>
+      )}
+
+      {/* No online consultation data for the selected practice (embedded view) */}
+      {hideSearch && sharedPracticeUnavailable && (
+        <Card className="text-center py-12">
+          <Monitor size={42} className="mx-auto text-slate-300 mb-3" />
+          <h3 className="text-lg font-semibold text-slate-700">Online consultation data not available</h3>
+          <p className="text-sm text-slate-500">
+            {sharedPractice?.gpName || 'This practice'} does not appear in the online consultation dataset for {selectedMonth}.
+          </p>
         </Card>
       )}
 

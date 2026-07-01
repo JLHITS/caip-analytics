@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, ArrowUp, ArrowDown, Phone, Trophy, TrendingUp, ExternalLink, Info, Star, ChevronDown, ChevronUp, TrendingDown, Minus, Clock, BarChart3, Users, Activity, Globe } from 'lucide-react';
 import { Line, Bar } from 'react-chartjs-2';
@@ -165,17 +165,18 @@ const NationalTelephony = ({
   // Local selected practice - synced with shared state
   const [selectedPractice, setSelectedPracticeLocal] = useState(null);
 
-  // Sync local practice with shared state when data loads or shared practice changes
-  useEffect(() => {
-    if (sharedPractice && allMonthsData[selectedMonth]) {
-      const practice = allMonthsData[selectedMonth].practices.find(
-        p => p.odsCode === sharedPractice.odsCode
-      );
-      if (practice) {
-        setSelectedPracticeLocal(practice);
-        setShowSearchBox(false);
-      }
-    }
+  // Sync local practice with shared state when data loads or shared practice changes.
+  // Runs before paint (useLayoutEffect) so that switching to a practice with no
+  // telephony data clears the previous practice's record instead of leaving stale
+  // data on screen.
+  useLayoutEffect(() => {
+    const monthData = allMonthsData[selectedMonth];
+    if (!monthData) return; // Data not loaded yet - keep current selection
+    const practice = sharedPractice
+      ? (monthData.practices.find(p => p.odsCode === sharedPractice.odsCode) || null)
+      : null;
+    setSelectedPracticeLocal(practice);
+    setShowSearchBox(!practice);
   }, [sharedPractice, allMonthsData, selectedMonth]);
 
   // Update shared state when local practice is selected
@@ -214,6 +215,11 @@ const NationalTelephony = ({
   const data = allMonthsData[selectedMonth] || null;
   const nationalSummary = useMemo(() => getNationalTelephonySummary(data), [data]);
   const recentPractices = usageStats.recentPractices || [];
+
+  // A shared practice is selected but has no record in this month's telephony data.
+  const sharedPracticeUnavailable = Boolean(
+    sharedPractice && data && !data.practices.some(p => p.odsCode === sharedPractice.odsCode)
+  );
 
   useEffect(() => {
     if (recentPractices.length > 0 && !showRecents) {
@@ -913,6 +919,17 @@ const NationalTelephony = ({
           </div>
         )}
       </Card>
+      )}
+
+      {/* No telephony data for the selected practice (embedded view) */}
+      {hideSearch && sharedPracticeUnavailable && (
+        <Card className="text-center py-12">
+          <Phone size={42} className="mx-auto text-slate-300 mb-3" />
+          <h3 className="text-lg font-semibold text-slate-700">Telephony data not available</h3>
+          <p className="text-sm text-slate-500">
+            {sharedPractice?.gpName || 'This practice'} does not appear in the cloud-based telephony dataset for {selectedMonth}.
+          </p>
+        </Card>
       )}
 
       {/* Tab Navigation - Only show when practice selected */}
