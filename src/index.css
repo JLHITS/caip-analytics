@@ -6,3 +6,77 @@
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+
+.surgery-runner-button {
+  image-rendering: pixelated;
+  box-shadow:
+    inset 0 -2px 0 rgba(15, 118, 110, 0.18),
+    0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.pixel-play-text {
+  color: #0f766e;
+  font-family: "Courier New", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0;
+  line-height: 1;
+  text-shadow:
+    1px 0 #ccfbf1,
+    0 1px #ccfbf1,
+    1px 1px #bfdbfe,
+    2px 2px 0 rgba(15, 23, 42, 0.12);
+}
+
+.surgery-runner-glint {
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  width: 14px;
+  height: 14px;
+  opacity: 0;
+  pointer-events: none;
+  animation: surgery-runner-glint 4.8s steps(1, end) infinite;
+}
+
+.surgery-runner-glint::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 0;
+  width: 2px;
+  height: 2px;
+  background: #fef08a;
+  box-shadow:
+    0 2px #ffffff,
+    0 4px #fef08a,
+    -4px 4px #ffffff,
+    4px 4px #fef08a,
+    0 6px #ffffff,
+    0 8px #fef08a;
+}
+
+@keyframes surgery-runner-glint {
+  0%, 70%, 100% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.72);
+  }
+  76% {
+    opacity: 0.95;
+    transform: translate(-1px, 1px) scale(1);
+  }
+  84% {
+    opacity: 0.55;
+    transform: translate(-3px, 3px) scale(0.9);
+  }
+  90% {
+    opacity: 0;
+    transform: translate(-5px, 5px) scale(0.72);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surgery-runner-glint {
+    animation: none;
+  }
+}

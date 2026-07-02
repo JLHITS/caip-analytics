@@ -2275,10 +2275,13 @@ export default function App() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowGame(true)}
-              className="p-1 bg-gradient-to-br from-teal-50 to-blue-50 border border-slate-200 rounded-lg hover:border-teal-400 hover:shadow-sm transition-all"
-              title="Take a break — play Surgery Runner"
+              aria-label="Play Surgery Runner"
+              className="surgery-runner-button group relative inline-flex h-9 min-w-[88px] items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-teal-300 bg-gradient-to-br from-teal-50 via-white to-blue-50 px-2.5 py-1 text-slate-900 shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-500 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
+              title="Take a break - play Surgery Runner"
             >
-              <GPManIcon size={20} />
+              <GPManIcon size={22} className="relative z-10 shrink-0" />
+              <span className="pixel-play-text relative z-10">PLAY</span>
+              <span className="surgery-runner-glint" aria-hidden="true" />
             </button>
             <button
               onClick={() => setShowProcessingInfo(true)}
