@@ -587,6 +587,25 @@ const NationalDemandCapacity = ({
                 newMonths.add(month);
               }
             }
+
+            // If the published data is missing the month we default to, fall back to
+            // the newest month that did load. Practice search reads
+            // appointmentData[selectedMonth], so without this the whole tool looks
+            // empty - no search results, no error - rather than just showing an
+            // older month. Guards against an index that omits the latest month.
+            if (newMonths.size === 0) {
+              const fallbackMonth = MONTHS_NEWEST_FIRST.find(m => jsonData[m]);
+              if (fallbackMonth) {
+                console.warn(
+                  `Appointments data has no entry for ${PRIORITY_MONTHS.join(', ')}; ` +
+                  `falling back to ${fallbackMonth}.`
+                );
+                newData[fallbackMonth] = jsonData[fallbackMonth];
+                newMonths.add(fallbackMonth);
+                setSelectedMonth(fallbackMonth);
+              }
+            }
+
             if (signal?.aborted) return;
             setAppointmentData(prev => ({ ...prev, ...newData }));
             setLoadedMonths(prev => new Set([...prev, ...newMonths]));

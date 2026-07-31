@@ -11,6 +11,7 @@ import Papa from 'papaparse';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import process from 'node:process';
 import {
   inferMonthFromFilename,
   buildWorkforceDataset,
@@ -32,13 +33,32 @@ if (!existsSync(OUTPUT_DIR)) {
 
 console.log('Starting XLSX to JSON preprocessing...\n');
 
+// Every source file that failed to parse. A single failure must fail the build:
+// the index files are rebuilt from scratch each run, so silently skipping a file
+// publishes an index with that month missing. The app then defaults to a month it
+// cannot load and practice search returns nothing, with no error shown to the user.
+// This is exactly what happened to the June 2026 appointments file on 31 July 2026.
+const failures = [];
+
+function recordFailure(dataset, file, err) {
+  failures.push({ dataset, file, message: err?.message || String(err) });
+  console.error(`  ✗ ${dataset}: failed to parse ${file}: ${err?.message || err}`);
+}
+
+// Sheets the appointment parser actually reads. Restricting the parse keeps peak
+// heap and build time down - the workbook also carries Title/Data Quality/2b/2c/3b/3c
+// sheets we never touch, which is roughly a third of all rows.
+const APPOINTMENT_SHEETS = [
+  'Table 1', 'Table 2a', 'Table 2d', 'Table 2e', 'Table 3a', 'Table 4', 'Table 5', 'Table 6',
+];
+
 // ============================================
 // APPOINTMENTS DATA
 // ============================================
 
 function parseAppointmentsFile(filePath) {
   const buffer = readFileSync(filePath);
-  const workbook = XLSX.read(buffer, { type: 'buffer' });
+  const workbook = XLSX.read(buffer, { type: 'buffer', sheets: APPOINTMENT_SHEETS });
 
   // Extract month from Table 1 title
   const table1Sheet = workbook.Sheets['Table 1'];
@@ -779,7 +799,7 @@ for (const file of apptFiles) {
     appointmentsIndex.files[data.dataMonth] = `appointments/${fileKey}.json`;
     console.log(`  - ${data.dataMonth} - ${data.practices.length} practices`);
   } catch (err) {
-    console.error(`  - Error parsing ${file}:`, err.message);
+    recordFailure('appointments', file, err);
   }
 }
 
@@ -805,7 +825,7 @@ for (const file of telephonyFiles) {
     telephonyData[data.dataMonth] = data;
     console.log(`  ✓ ${data.dataMonth} - ${data.practices.length} practices`);
   } catch (err) {
-    console.error(`  ✗ Error parsing ${file}:`, err.message);
+    recordFailure('telephony', file, err);
   }
 }
 
@@ -831,7 +851,7 @@ for (const file of ocFiles) {
     ocData[data.dataMonth] = data;
     console.log(`  ✓ ${data.dataMonth} - ${data.practices.length} practices`);
   } catch (err) {
-    console.error(`  ✗ Error parsing ${file}:`, err.message);
+    recordFailure('online-consultations', file, err);
   }
 }
 
@@ -914,7 +934,7 @@ for (const file of workforceFiles) {
     workforceIndex.files[month] = `workforce/${fileKey}.json`;
     console.log(`  ✓ ${month} - ${data.practices.length} practices`);
   } catch (err) {
-    console.error(`  ✗ Error parsing workforce CSV ${file}:`, err.message);
+    recordFailure('workforce', file, err);
   }
 }
 
@@ -937,3 +957,18 @@ console.log(`  Telephony: ${Object.keys(telephonyData).length} months`);
 console.log(`  Online Consultations: ${Object.keys(ocData).length} months`);
 console.log(`  Workforce: ${workforceIndex.months.length} months`);
 console.log('='.repeat(50));
+
+// Fail the build rather than publish an index with a month silently missing.
+if (failures.length > 0) {
+  console.error(`\n${'='.repeat(50)}`);
+  console.error(`PREPROCESSING FAILED: ${failures.length} source file(s) could not be parsed.`);
+  console.error('The generated index files would be missing these months, which breaks');
+  console.error('practice lookup for any month the app defaults to. Fix the source files');
+  console.error('or the parser before deploying.\n');
+  failures.forEach(({ dataset, file, message }) => {
+    console.error(`  [${dataset}] ${file}`);
+    console.error(`      ${message}`);
+  });
+  console.error('='.repeat(50));
+  process.exit(1);
+}
