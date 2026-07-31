@@ -70,6 +70,8 @@ export function PcnMemberBreakdown({ rows }) {
         { key: 'gpApptOrOCPerDayPct', header: 'GP+OC/Day %', align: 'right', render: (r) => formatMetricValue(r.gpApptOrOCPerDayPct, 'percent2') },
         { key: 'dnaPct', header: 'DNA %', align: 'right', render: (r) => formatMetricValue(r.dnaPct, 'percent1') },
         { key: 'sameDayPct', header: 'Same day %', align: 'right', render: (r) => formatMetricValue(r.sameDayPct, 'percent1') },
+        { key: 'urgentSameDayPct', header: 'Urgent same day %', align: 'right', render: (r) => formatMetricValue(r.urgentSameDayPct, 'percent1') },
+        { key: 'nonUrgentWithin14DaysPct', header: 'Non-urgent ≤14d %', align: 'right', render: (r) => formatMetricValue(r.nonUrgentWithin14DaysPct, 'percent1') },
       ]}
     />
   );

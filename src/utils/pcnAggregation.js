@@ -18,6 +18,7 @@
  */
 
 import { aggregateWorkforcePractices } from './workforceParser.js';
+import { summariseUrgencyWait } from './gpadUrgencyTables.js';
 
 export const PCN_ODS_PREFIX = 'PCN-';
 
@@ -87,6 +88,25 @@ function aggregateBookingWait(members) {
   w.twentyTwoToTwentyEightDaysPct = pct(w.twentyTwoToTwentyEightDays, total);
   w.twentyEightPlusDaysPct = pct(w.moreThan28Days, total);
   return w;
+}
+
+/**
+ * Aggregate a GPAD urgency table (2d clinically urgent / 2e non-clinically urgent).
+ * Percentages are recomputed from the summed day buckets rather than averaged, so a
+ * PCN rate is the true pooled rate across its member practices. Returns null for
+ * months published before these tables existed.
+ */
+function aggregateUrgencyWait(members, key) {
+  const present = members.filter((m) => m[key]);
+  if (present.length === 0) return null;
+  const buckets = sumKeys(
+    present.map((m) => m[key]),
+    [
+      'sameDay', 'oneDay', 'twoToSevenDays', 'eightToFourteenDays',
+      'fifteenToTwentyOneDays', 'twentyTwoToTwentyEightDays', 'moreThan28Days', 'unknown',
+    ],
+  );
+  return { ...summariseUrgencyWait(buckets), practicesWithData: present.length };
 }
 
 function aggregateModes(members) {
@@ -164,6 +184,8 @@ export function aggregateAppointmentRecord(members, meta = {}) {
     appointmentsPer1000: listSize > 0 ? (totalAppointments / listSize) * 1000 : 0,
     categoryBreakdown: aggregateCategoryBreakdown(members),
     bookingWait: aggregateBookingWait(members),
+    urgentBookingWait: aggregateUrgencyWait(members, 'urgentBookingWait'),
+    nonUrgentBookingWait: aggregateUrgencyWait(members, 'nonUrgentBookingWait'),
     appointmentModes: aggregateModes(members),
     staffBreakdown: aggregateStaff(members),
     appointmentStatus: aggregateStatus(members),

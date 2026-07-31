@@ -52,11 +52,25 @@ const metricConfigs = [
     keywords: ['gp appointment', 'gp appt', 'appointment rate', 'appointments per', 'medical oc', 'online consultation', 'patient contact'],
   },
   {
+    key: 'urgentSameDayPct',
+    label: 'Urgent Same Day',
+    unit: '%',
+    higherIsBetter: true,
+    keywords: ['clinically urgent', 'urgent appointment', 'urgent same day', 'general consultation acute', 'day of booking', 'acute access'],
+  },
+  {
+    key: 'nonUrgentWithin14DaysPct',
+    label: 'Non-Urgent ≤14d',
+    unit: '%',
+    higherIsBetter: true,
+    keywords: ['non-urgent', 'non urgent', 'within 14 days', 'within fourteen', 'routine wait', 'routine booking'],
+  },
+  {
     key: 'sameDayPct',
     label: 'Same-Day Appts',
     unit: '%',
     higherIsBetter: true,
-    keywords: ['same-day', 'same day', 'acute access', 'urgent appointment', 'on-the-day'],
+    keywords: ['same-day', 'same day', 'on-the-day'],
   },
   {
     key: 'dnaRate',

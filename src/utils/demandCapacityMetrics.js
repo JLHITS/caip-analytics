@@ -167,6 +167,12 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
   const inconsistentMapping = Number(categories['Inconsistent Mapping']) || 0;
   const unmapped = Number(categories['Unmapped']) || 0;
 
+  // Published urgency measures (GPAD Tables 2d/2e, June 2026 release onwards).
+  // Null for earlier months, which the UI reports as "not published" rather than 0.
+  const urgentWait = apptData?.urgentBookingWait || null;
+  const nonUrgentWait = apptData?.nonUrgentBookingWait || null;
+  const hasUrgencyData = Boolean(urgentWait || nonUrgentWait);
+
   // Extract mode data
   const faceToFace = apptData?.appointmentModes?.faceToFace || 0;
   const telephone = apptData?.appointmentModes?.telephone || 0;
@@ -293,6 +299,35 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
     // Non-clinically urgent = Routine + Care Home Visit (per NHS England definition)
     nonUrgentAppts: routineAppts + careHomeVisit,
     nonUrgentPct: totalAppts > 0 ? ((routineAppts + careHomeVisit) / totalAppts) * 100 : null,
+
+    // ---- Published urgency measures (GPAD Tables 2d/2e) ----
+    // These are NHS England's own headline metrics for the 2026/27 contract and
+    // replace the same-day / within-7-day proxies previously derived from Table 2a,
+    // which measured all appointment types rather than the urgency cohorts.
+    hasUrgencyData,
+    // Clinically urgent appointments dealt with on the day of booking
+    urgentSameDayPct: urgentWait?.sameDayPct ?? null,
+    urgentWithin7DaysPct: urgentWait?.within7DaysPct ?? null,
+    urgentAppts: urgentWait?.total ?? null,
+    urgentPer1000: urgentWait ? calculatePer1000(urgentWait.total, population) : null,
+    urgentNotSameDayAppts: urgentWait ? urgentWait.total - urgentWait.sameDay : null,
+    // Non-urgent appointments dealt with within seven / fourteen days of booking
+    nonUrgentWithin7DaysPct: nonUrgentWait?.within7DaysPct ?? null,
+    nonUrgentWithin14DaysPct: nonUrgentWait?.within14DaysPct ?? null,
+    nonUrgentBeyond14DaysPct: nonUrgentWait?.beyond14DaysPct ?? null,
+    nonUrgentSameDayPct: nonUrgentWait?.sameDayPct ?? null,
+    nonUrgentPublishedAppts: nonUrgentWait?.total ?? null,
+    nonUrgentPer1000: nonUrgentWait ? calculatePer1000(nonUrgentWait.total, population) : null,
+    nonUrgentBeyond14DaysAppts: nonUrgentWait
+      ? nonUrgentWait.total - (nonUrgentWait.sameDay + nonUrgentWait.oneDay + nonUrgentWait.twoToSevenDays + nonUrgentWait.eightToFourteenDays)
+      : null,
+    // Share of the appointment book covered by the two urgency cohorts. A low
+    // figure means most activity sits outside the categories NHS England measures.
+    urgencyCoveragePct: hasUrgencyData && totalAppts > 0
+      ? (((urgentWait?.total || 0) + (nonUrgentWait?.total || 0)) / totalAppts) * 100
+      : null,
+    urgentBookingWait: urgentWait,
+    nonUrgentBookingWait: nonUrgentWait,
     // Data quality indicators
     inconsistentMappingAppts: inconsistentMapping,
     inconsistentMappingPct: totalAppts > 0 ? (inconsistentMapping / totalAppts) * 100 : null,
@@ -407,6 +442,24 @@ export function collectNationalMetricArrays(allPracticeMetrics) {
     routinePct: allPracticeMetrics.map(m => m.routinePct).filter(v => v != null && !isNaN(v)),
     nonUrgentPct: allPracticeMetrics.map(m => m.nonUrgentPct).filter(v => v != null && !isNaN(v)),
     inconsistentMappingPct: allPracticeMetrics.map(m => m.inconsistentMappingPct).filter(v => v != null && !isNaN(v)),
+
+    // Published urgency measures (GPAD Tables 2d/2e). Only practices that recorded
+    // activity in each cohort contribute, so an empty appointment book does not
+    // drag the national distribution towards zero.
+    urgentSameDayPct: allPracticeMetrics
+      .filter(m => m.urgentAppts > 0)
+      .map(m => m.urgentSameDayPct)
+      .filter(v => v != null && !isNaN(v)),
+    nonUrgentWithin7DaysPct: allPracticeMetrics
+      .filter(m => m.nonUrgentPublishedAppts > 0)
+      .map(m => m.nonUrgentWithin7DaysPct)
+      .filter(v => v != null && !isNaN(v)),
+    nonUrgentWithin14DaysPct: allPracticeMetrics
+      .filter(m => m.nonUrgentPublishedAppts > 0)
+      .map(m => m.nonUrgentWithin14DaysPct)
+      .filter(v => v != null && !isNaN(v)),
+    urgentPer1000: allPracticeMetrics.map(m => m.urgentPer1000).filter(v => v != null && !isNaN(v)),
+    urgencyCoveragePct: allPracticeMetrics.map(m => m.urgencyCoveragePct).filter(v => v != null && !isNaN(v)),
 
     // Note: Workforce metrics (patientsPerGpWte, patientsPerClinicalWte) are calculated
     // separately in NationalWorkforce component and need to be collected there
@@ -544,6 +597,31 @@ export const DEMAND_CAPACITY_METRICS = [
     format: 'percent1',
     higherBetter: true,
     description: 'Percentage of appointments booked within 7 days',
+  },
+  // Published urgency measures (GPAD Tables 2d/2e, June 2026 onwards)
+  {
+    id: 'urgentSameDayPct',
+    label: 'Urgent Same Day %',
+    shortLabel: 'Urgent Same Day',
+    format: 'percent1',
+    higherBetter: true,
+    description: 'Clinically urgent appointments (General Consultation Acute) dealt with on the day of booking — NHS England published measure',
+  },
+  {
+    id: 'nonUrgentWithin7DaysPct',
+    label: 'Non-Urgent Within 7 Days %',
+    shortLabel: 'Non-Urgent <7d',
+    format: 'percent1',
+    higherBetter: true,
+    description: 'Non-clinically urgent appointments (Routine + Care Home Visit) dealt with within seven days of booking — NHS England published measure',
+  },
+  {
+    id: 'nonUrgentWithin14DaysPct',
+    label: 'Non-Urgent Within 14 Days %',
+    shortLabel: 'Non-Urgent <14d',
+    format: 'percent1',
+    higherBetter: true,
+    description: 'Non-clinically urgent appointments (Routine + Care Home Visit) dealt with within fourteen days of booking — NHS England published measure',
   },
   // Staff Mix Metrics
   {

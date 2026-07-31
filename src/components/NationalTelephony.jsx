@@ -53,6 +53,7 @@ import feb26Data from '../assets/telephony/Cloud Based Telephony Publication Sum
 import mar26Data from '../assets/telephony/Cloud Based Telephony Publication Summary March 2026.xlsx?url';
 import apr26Data from '../assets/telephony/Cloud Based Telephony Publication Summary April 2026.xlsx?url';
 import may26Data from '../assets/telephony/Cloud Based Telephony Publication Summary May 2026.xlsx?url';
+import jun26Data from '../assets/telephony/Cloud Based Telephony Publication Summary June 2026.xlsx?url';
 
 // Import population CSV files
 import octPopData from '../assets/population/PracPopOct.csv?url';
@@ -63,9 +64,11 @@ import feb26PopData from '../assets/population/PracPopFeb26.csv?url';
 import mar26PopData from '../assets/population/PracPopMar26.csv?url';
 import apr26PopData from '../assets/population/PracPopApr26.csv?url';
 import may26PopData from '../assets/population/PracPopMay26.csv?url';
+import jun26PopData from '../assets/population/PracPopJun26.csv?url';
 
 // Month data mapping - ordered from oldest to newest for charts
 const MONTH_DATA = {
+  'June 2026': { telephony: jun26Data, population: jun26PopData },
   'May 2026': { telephony: may26Data, population: may26PopData },
   'April 2026': { telephony: apr26Data, population: apr26PopData },
   'March 2026': { telephony: mar26Data, population: mar26PopData },
@@ -77,7 +80,7 @@ const MONTH_DATA = {
 };
 
 // Ordered months for charts (oldest first)
-const MONTHS_ORDERED = ['October 2025', 'November 2025', 'December 2025', 'January 2026', 'February 2026', 'March 2026', 'April 2026', 'May 2026'];
+const MONTHS_ORDERED = ['October 2025', 'November 2025', 'December 2025', 'January 2026', 'February 2026', 'March 2026', 'April 2026', 'May 2026', 'June 2026'];
 
 function getNationalTelephonySummary(monthData) {
   if (!monthData) return null;
@@ -144,7 +147,7 @@ const NationalTelephony = ({
   const [showInterpretationTooltip, setShowInterpretationTooltip] = useState(false);
   const [showCoveragePopup, setShowCoveragePopup] = useState(false);
   const [showBookmarks, setShowBookmarks] = useState(true);
-  const [localSelectedMonth, setLocalSelectedMonth] = useState('May 2026');
+  const [localSelectedMonth, setLocalSelectedMonth] = useState('June 2026');
   const [localCompareWithPrevious, setLocalCompareWithPrevious] = useState(true);
 
   // Use parent-controlled values if provided, otherwise use local state

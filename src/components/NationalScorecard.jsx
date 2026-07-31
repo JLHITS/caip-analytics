@@ -50,13 +50,37 @@ const KPI_CONFIG = [
     percentileKey: 'gpApptPerDayPct',
   },
   {
-    id: 'sameDayPct',
+    id: 'urgentSameDayPct',
     domain: 'access',
-    label: 'Same-day booking',
+    label: 'Urgent seen same day',
     format: 'percent1',
     higherBetter: true,
     legacyTab: 'appointments',
-    description: 'Percentage of appointments booked and attended on the same day.',
+    description: 'NHS England published measure: clinically urgent appointments (General Consultation Acute) dealt with on the day of booking. Available from June 2026.',
+    getValue: (m) => m.urgentSameDayPct,
+    getHistory: (d) => d.urgentSameDayPct,
+    percentileKey: 'urgentSameDayPct',
+  },
+  {
+    id: 'nonUrgentWithin14DaysPct',
+    domain: 'access',
+    label: 'Non-urgent within 14 days',
+    format: 'percent1',
+    higherBetter: true,
+    legacyTab: 'appointments',
+    description: 'NHS England published measure: non-urgent appointments (General Consultation Routine + Care Home Visit) dealt with within 14 days of booking. Available from June 2026.',
+    getValue: (m) => m.nonUrgentWithin14DaysPct,
+    getHistory: (d) => d.nonUrgentWithin14DaysPct,
+    percentileKey: 'nonUrgentWithin14DaysPct',
+  },
+  {
+    id: 'sameDayPct',
+    domain: 'access',
+    label: 'Same-day booking (all appts)',
+    format: 'percent1',
+    higherBetter: true,
+    legacyTab: 'appointments',
+    description: 'Percentage of all appointments, of any type, booked and attended on the same day.',
     getValue: (m) => m.sameDayPct,
     getHistory: (d) => d.sameDayPct,
     percentileKey: 'sameDayPct',
@@ -150,7 +174,10 @@ const KPI_CONFIG = [
 ];
 
 // Metrics scanned for the "what changed" strip (id -> readable label)
-const CHANGE_METRICS = ['gpApptPerDayPct', 'sameDayPct', 'missedCallPct', 'dnaPct', 'ocPer1000'];
+const CHANGE_METRICS = [
+  'gpApptPerDayPct', 'urgentSameDayPct', 'nonUrgentWithin14DaysPct',
+  'sameDayPct', 'missedCallPct', 'dnaPct', 'ocPer1000',
+];
 
 // ---------------------------------------------------------------------------
 // Small presentational helpers

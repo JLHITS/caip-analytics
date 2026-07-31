@@ -165,6 +165,18 @@ export const KeyMetricsDisplay = ({ metrics, percentiles }) => {
       higherIsBetter: true,
     },
     {
+      key: 'urgentSameDayPct',
+      label: 'Urgent Same Day',
+      unit: '%',
+      higherIsBetter: true,
+    },
+    {
+      key: 'nonUrgentWithin14DaysPct',
+      label: 'Non-Urgent ≤14d',
+      unit: '%',
+      higherIsBetter: true,
+    },
+    {
       key: 'sameDayPct',
       label: 'Same-Day Appts',
       unit: '%',

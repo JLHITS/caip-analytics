@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { parseUrgencyWaitTable } from './gpadUrgencyTables';
 
 /**
  * Parse the National GPAD Appointments Excel file
@@ -34,6 +35,16 @@ export function parseNationalAppointmentsData(fileBuffer) {
   const table2aRaw = table2aSheet ? XLSX.utils.sheet_to_json(table2aSheet, { header: 1 }) : [];
   const { data: bookingWaitData, national: bookingWaitNational } = parseTable2a(table2aRaw);
 
+  // Parse Table 2d / 2e: clinically urgent and non-clinically urgent booking waits.
+  // Published from the June 2026 release onwards; earlier months return empty maps.
+  const table2dSheet = workbook.Sheets['Table 2d'];
+  const table2dRaw = table2dSheet ? XLSX.utils.sheet_to_json(table2dSheet, { header: 1 }) : [];
+  const { data: urgentWaitData, national: urgentWaitNational } = parseUrgencyWaitTable(table2dRaw, 'urgent');
+
+  const table2eSheet = workbook.Sheets['Table 2e'];
+  const table2eRaw = table2eSheet ? XLSX.utils.sheet_to_json(table2eSheet, { header: 1 }) : [];
+  const { data: nonUrgentWaitData, national: nonUrgentWaitNational } = parseUrgencyWaitTable(table2eRaw, 'nonUrgent');
+
   // Parse Table 3a: Appointment categories
   const table3aSheet = workbook.Sheets['Table 3a'];
   const table3aRaw = table3aSheet ? XLSX.utils.sheet_to_json(table3aSheet, { header: 1 }) : [];
@@ -54,6 +65,9 @@ export function parseNationalAppointmentsData(fileBuffer) {
   const table6Raw = table6Sheet ? XLSX.utils.sheet_to_json(table6Sheet, { header: 1 }) : [];
   const { data: statusData, national: statusNational } = parseTable6(table6Raw);
 
+  // Only months from the June 2026 release carry the urgency tables.
+  const hasUrgencyTables = Boolean(urgentWaitNational || nonUrgentWaitNational);
+
   // Merge all data together by ODS code
   const enrichedPractices = table1Practices.map(practice => {
     const odsCode = practice.odsCode;
@@ -61,6 +75,10 @@ export function parseNationalAppointmentsData(fileBuffer) {
       ...practice,
       categoryBreakdown: categoryData[odsCode] || null,
       bookingWait: bookingWaitData[odsCode] || null,
+      ...(hasUrgencyTables ? {
+        urgentBookingWait: urgentWaitData[odsCode] || null,
+        nonUrgentBookingWait: nonUrgentWaitData[odsCode] || null,
+      } : {}),
       appointmentModes: modesData[odsCode] || null,
       staffBreakdown: staffData[odsCode] || null,
       appointmentStatus: statusData[odsCode] || null,
@@ -94,6 +112,10 @@ export function parseNationalAppointmentsData(fileBuffer) {
       categoryBreakdown: categoryNational,
       categoryHeaders,
       bookingWait: bookingWaitNational,
+      ...(hasUrgencyTables ? {
+        urgentBookingWait: urgentWaitNational,
+        nonUrgentBookingWait: nonUrgentWaitNational,
+      } : {}),
       appointmentModes: modesNational,
       staffBreakdown: staffNational,
       appointmentStatus: statusNational,

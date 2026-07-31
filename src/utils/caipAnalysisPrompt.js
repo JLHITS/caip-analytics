@@ -12,7 +12,7 @@ const MONTH_ORDER = [
   'January 2025', 'February 2025', 'March 2025', 'April 2025', 'May 2025',
   'June 2025', 'July 2025', 'August 2025', 'September 2025', 'October 2025',
   'November 2025', 'December 2025', 'January 2026', 'February 2026', 'March 2026',
-  'April 2026', 'May 2026'
+  'April 2026', 'May 2026', 'June 2026'
 ];
 
 /**
@@ -133,6 +133,14 @@ Capacity interpretation:
 - Low GP appointments per demand combined with low GP appointments per 1000 patients indicates insufficient GP capacity.
 - Evaluate whether non-GP clinical activity meaningfully compensates for constrained GP capacity.
 
+Published access measures (GPAD Tables 2d/2e - take precedence over the whole-book same-day figure):
+- NHS England publishes three practice-level access measures supporting the 2026/27 contract: % of clinically urgent appointments dealt with on the day of booking, and % of non-urgent appointments dealt with within 7 and within 14 days of booking.
+- Clinically urgent means the National Category "General Consultation Acute". Non-clinically urgent means "General Consultation Routine" plus "Care Home Visit".
+- Where these are available, treat them as the primary access evidence. The whole-book same-day booking % covers every appointment type including planned clinics and procedures, so it is context only.
+- Urgent same-day % materially below England is a firm access concern: these are patients the practice itself flagged as needing urgent care, so patient choice does not explain a shortfall in the way it can for routine booking.
+- The 7-day and 14-day non-urgent measures describe routine waiting. Interpret a low 7-day rate with a healthy 14-day rate as distributed booking rather than a failure; a low 14-day rate indicates genuine routine capacity constraint.
+- Always check measured coverage (the share of the appointment book falling into these two cohorts). Where coverage is low or Inconsistent Mapping is high, state that the published percentages describe only a minority of activity and that slot mapping should be corrected before the figures are relied upon.
+
 Access and friction:
 - Use missed call rate, missed calls per 1000, DNA rate, and same-day booking percentage to identify access bottlenecks.
 - High same-day booking must be interpreted cautiously; when combined with high missed calls it may indicate reactive or callback-driven access rather than good responsiveness.
@@ -194,6 +202,7 @@ DATA AVAILABILITY (national NHS Digital publication dates - NOT practice control
 - Appointment data: available from Apr 2024
 - Online consultation data: available from Apr 2024
 - Telephony data: available from Oct 2025 (NHS Digital only began publishing GP telephony data nationally from this date)
+- Published urgency access measures (urgent same-day, non-urgent 7-day and 14-day): available from Jun 2026 (first published 30 July 2026)
 - Workforce data: monthly snapshots
 
 Note: Data availability limitations are due to national NHS Digital publication schedules. Do NOT include data availability gaps as actions or recommendations - practices cannot control when NHS Digital publishes national datasets.
@@ -220,8 +229,26 @@ APPOINTMENTS & DEMAND
 - DNA rate (all appointments)
   Value={{DNA_RATE_PCT}}, Percentile={{DNA_RATE_PCT_PCTL}}
 
-- Same-day booking percentage
+- Same-day booking percentage (all appointment types)
   Value={{SAME_DAY_BOOKING_PCT}}, Percentile={{SAME_DAY_BOOKING_PCT_PCTL}}
+
+PUBLISHED ACCESS MEASURES (NHS England, GPAD Tables 2d/2e — available from June 2026 onwards)
+These are NHS England's own published percentages for the 2026/27 contract access measures.
+Clinically urgent = National Category "General Consultation Acute".
+Non-clinically urgent = "General Consultation Routine" + "Care Home Visit".
+Treat these as the authoritative access metrics; the whole-book same-day figure above is context only.
+- % of clinically urgent appointments dealt with on the day of booking
+  Value={{URGENT_SAME_DAY_PCT}}, Percentile={{URGENT_SAME_DAY_PCT_PCTL}}, England={{URGENT_SAME_DAY_PCT_ENGLAND}}
+
+- % of non-urgent appointments dealt with within 7 days of booking
+  Value={{NON_URGENT_7D_PCT}}, Percentile={{NON_URGENT_7D_PCT_PCTL}}, England={{NON_URGENT_7D_PCT_ENGLAND}}
+
+- % of non-urgent appointments dealt with within 14 days of booking
+  Value={{NON_URGENT_14D_PCT}}, Percentile={{NON_URGENT_14D_PCT_PCTL}}, England={{NON_URGENT_14D_PCT_ENGLAND}}
+
+- Share of the appointment book covered by these two measured cohorts (low values mean most activity is
+  unmeasured and the percentages above may not represent overall access)
+  Value={{URGENCY_COVERAGE_PCT}}, Percentile={{URGENCY_COVERAGE_PCT_PCTL}}
 
 TELEPHONY
 - Inbound calls per 1000 patients (answered + missed)
@@ -263,6 +290,9 @@ TRENDS (direction and scale over time; interpret cautiously where telephony data
 - Non-GP clinical activity per day: {{TREND_NON_GP_CLINICAL_PCT_PER_DAY}}
 - DNA rate: {{TREND_DNA_RATE_PCT}}
 - Same-day booking %: {{TREND_SAME_DAY_BOOKING_PCT}}
+- Clinically urgent same-day %: {{TREND_URGENT_SAME_DAY_PCT}}
+- Non-urgent within 7 days %: {{TREND_NON_URGENT_7D_PCT}}
+- Non-urgent within 14 days %: {{TREND_NON_URGENT_14D_PCT}}
 - Inbound calls per 1000: {{TREND_INBOUND_CALLS_PER_1000}}
 - Missed call rate: {{TREND_MISSED_CALL_RATE_PCT}}
 - Online consultation rate: {{TREND_OC_PER_1000}}
@@ -300,6 +330,7 @@ export function buildCAIPUserPrompt({
   nationalArrays,
   historicalMetrics,
   workforceMetrics,
+  nationalUrgency = null,
   hasTelephonyData = true,
   hasOCData = true,
   hasWorkforceData = false,
@@ -316,6 +347,9 @@ export function buildCAIPUserPrompt({
   }
   if (!hasWorkforceData) {
     availabilityNotes.push('- Note: Workforce data is not available for this practice');
+  }
+  if (!metrics?.hasUrgencyData) {
+    availabilityNotes.push('- Note: NHS England only began publishing the clinically urgent / non-urgent access measures with the June 2026 data, so they are unavailable for this month');
   }
 
   // Replace basic context
@@ -386,6 +420,34 @@ export function buildCAIPUserPrompt({
   prompt = prompt.replace('{{SAME_DAY_BOOKING_PCT}}', formatValue(sameDayBookingPct));
   prompt = prompt.replace('{{SAME_DAY_BOOKING_PCT_PCTL}}',
     formatPercentile(calculatePercentile(sameDayBookingPct, nationalArrays?.sameDayPct)));
+
+  // Published access measures (GPAD Tables 2d/2e). England figures are the pooled
+  // rates for the month, not an average of practice rates.
+  const urgentSameDayPct = metrics?.urgentSameDayPct;
+  prompt = prompt.replace('{{URGENT_SAME_DAY_PCT}}', formatValue(urgentSameDayPct));
+  prompt = prompt.replace('{{URGENT_SAME_DAY_PCT_PCTL}}',
+    formatPercentile(calculatePercentile(urgentSameDayPct, nationalArrays?.urgentSameDayPct)));
+  prompt = prompt.replace('{{URGENT_SAME_DAY_PCT_ENGLAND}}',
+    formatValue(nationalUrgency?.urgent?.sameDayPct));
+
+  const nonUrgent7dPct = metrics?.nonUrgentWithin7DaysPct;
+  prompt = prompt.replace('{{NON_URGENT_7D_PCT}}', formatValue(nonUrgent7dPct));
+  prompt = prompt.replace('{{NON_URGENT_7D_PCT_PCTL}}',
+    formatPercentile(calculatePercentile(nonUrgent7dPct, nationalArrays?.nonUrgentWithin7DaysPct)));
+  prompt = prompt.replace('{{NON_URGENT_7D_PCT_ENGLAND}}',
+    formatValue(nationalUrgency?.nonUrgent?.within7DaysPct));
+
+  const nonUrgent14dPct = metrics?.nonUrgentWithin14DaysPct;
+  prompt = prompt.replace('{{NON_URGENT_14D_PCT}}', formatValue(nonUrgent14dPct));
+  prompt = prompt.replace('{{NON_URGENT_14D_PCT_PCTL}}',
+    formatPercentile(calculatePercentile(nonUrgent14dPct, nationalArrays?.nonUrgentWithin14DaysPct)));
+  prompt = prompt.replace('{{NON_URGENT_14D_PCT_ENGLAND}}',
+    formatValue(nationalUrgency?.nonUrgent?.within14DaysPct));
+
+  const urgencyCoveragePct = metrics?.urgencyCoveragePct;
+  prompt = prompt.replace('{{URGENCY_COVERAGE_PCT}}', formatValue(urgencyCoveragePct));
+  prompt = prompt.replace('{{URGENCY_COVERAGE_PCT_PCTL}}',
+    formatPercentile(calculatePercentile(urgencyCoveragePct, nationalArrays?.urgencyCoveragePct)));
 
   // Calculate and replace telephony metrics
   if (hasTelephonyData && metrics?.inboundCalls && listSize) {
@@ -470,6 +532,12 @@ export function buildCAIPUserPrompt({
     calculateTrend(dnaRatePct, historicalMetrics?.dnaPct));
   prompt = prompt.replace('{{TREND_SAME_DAY_BOOKING_PCT}}',
     calculateTrend(sameDayBookingPct, historicalMetrics?.sameDayPct));
+  prompt = prompt.replace('{{TREND_URGENT_SAME_DAY_PCT}}',
+    calculateTrend(urgentSameDayPct, historicalMetrics?.urgentSameDayPct));
+  prompt = prompt.replace('{{TREND_NON_URGENT_7D_PCT}}',
+    calculateTrend(nonUrgent7dPct, historicalMetrics?.nonUrgentWithin7DaysPct));
+  prompt = prompt.replace('{{TREND_NON_URGENT_14D_PCT}}',
+    calculateTrend(nonUrgent14dPct, historicalMetrics?.nonUrgentWithin14DaysPct));
 
   // Telephony trends
   if (hasTelephonyData) {

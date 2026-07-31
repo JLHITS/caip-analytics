@@ -51,33 +51,31 @@ Each month, NHS Digital releases new data for:
 
 Add import for new month:
 ```javascript
-import jan26 from './GPAD_Annex1_Practice_Level_Breakdown_Summary_January_2026.xlsx?url';
+import jun26 from './GPAD_Annex1_Practice_Level_Breakdown_Summary_June_2026.xlsx?url';
 ```
 
 Add to `APPOINTMENT_FILES`:
 ```javascript
-'January 2026': jan26,
+'June 2026': jun26,
 ```
 
 Add to `MONTHS_ORDERED`:
 ```javascript
-'January 2026',
+'June 2026',
 ```
 
 Update `PRIORITY_MONTHS` to latest month:
 ```javascript
 export const PRIORITY_MONTHS = [
-  'January 2026',
+  'June 2026',
 ];
 ```
 
 Update `FULL_DATA_MONTHS` if telephony/OC data available:
 ```javascript
 export const FULL_DATA_MONTHS = [
-  'October 2025',
-  'November 2025',
-  'December 2025',
-  'January 2026',
+  // ... existing months
+  'June 2026',
 ];
 ```
 
@@ -85,7 +83,7 @@ export const FULL_DATA_MONTHS = [
 
 Update the default state:
 ```javascript
-const [selectedMonth, setSelectedMonth] = useState('January 2026');
+const [selectedMonth, setSelectedMonth] = useState('June 2026');
 ```
 
 ### 2.3 CAIP Prompt Month Order (`src/utils/caipAnalysisPrompt.js`)
@@ -94,7 +92,7 @@ Add to `MONTH_ORDER` array:
 ```javascript
 const MONTH_ORDER = [
   // ... existing months
-  'January 2026'
+  'June 2026'
 ];
 ```
 
@@ -102,12 +100,12 @@ const MONTH_ORDER = [
 
 Update the import to the new month's CSV (note the `population/` subfolder):
 ```javascript
-import pracPopMay26Raw from '../assets/population/PracPopMay26.csv?raw';
+import pracPopJun26Raw from '../assets/population/PracPopJun26.csv?raw';
 ```
 
 Update `getPracPopData()` to use latest:
 ```javascript
-cachedPractices = parsePracPopCSV(pracPopMay26Raw);
+cachedPractices = parsePracPopCSV(pracPopJun26Raw);
 ```
 
 Also add the new population CSV import + `MONTH_DATA` entry in
@@ -115,22 +113,18 @@ Also add the new population CSV import + `MONTH_DATA` entry in
 
 ### 2.5 Telephony Component (`src/components/NationalTelephony.jsx`)
 
-Add imports for new data (preprocessing handles JSON):
-```javascript
-import janData from '../assets/data/telephony/january-2026.json';
-import janPopData from '../assets/data/telephony/pop-january-2026.json';
-```
+Add the XLSX + population CSV imports, then update `MONTH_DATA`, `MONTHS_ORDERED`
+and the default `localSelectedMonth`.
 
-Update `MONTH_DATA` and `MONTHS_ORDERED` arrays.
+### 2.6 Online Consultations (`src/components/NationalOnlineConsultations.jsx`)
 
-### 2.6 Workforce Index (`src/assets/workforce/index.js`)
+Add the XLSX import, then update `MONTH_DATA`, `MONTHS_ORDERED` and the default
+`localSelectedMonth`.
 
-Add import:
-```javascript
-import jan26 from './workforce_January_2026.xlsx?url';
-```
+### 2.7 Workforce (`src/components/NationalWorkforce.jsx`)
 
-Update `WORKFORCE_FILES` and `MONTHS_ORDERED`.
+Point `workforceCsvUrl` at the new month's detailed practice-level CSV. The
+preprocessor globs `src/assets/workforce/` so no index file needs editing.
 
 ## Step 3: Run Preprocessing
 
@@ -193,6 +187,29 @@ git push
 - Check file naming matches expected pattern
 - Verify XLSX structure hasn't changed (check column headers)
 - Look for encoding issues in CSV files
+
+### GPAD table layout changes
+NHS England reshapes the Annex 1 workbook from time to time, and sheet position is
+not a reliable identifier. Two changes worth knowing about:
+
+- **June 2026**: Tables 2d and 2e now carry the published urgency measures —
+  Table 2d is *clinically urgent* (General Consultation Acute) with a
+  `% urgent appointments same day` column, Table 2e is *non-clinically urgent*
+  (General Consultation Routine + Care Home Visit) with 7-day and 14-day columns.
+- **Up to May 2026**: Table 2d held an unrelated measure (*appointments not usually
+  booked in advance*) and there was no Table 2e.
+
+`src/utils/gpadUrgencyTables.js` therefore identifies these tables by the presence of
+NHS England's published percentage columns, not by sheet name, and returns nothing for
+older months. If a future release renames those columns, that gate is the thing to
+update — check the parsed output with:
+
+```bash
+node -e "const d=require('./public/data/appointments/June_2026.json');console.log(d.national.urgentBookingWait,d.national.nonUrgentBookingWait)"
+```
+
+The urgency table totals should reconcile exactly with the Table 3a national category
+counts (2d total = General Consultation Acute; 2e total = Routine + Care Home Visit).
 
 ### Data not appearing
 - Check imports are correct in index files
