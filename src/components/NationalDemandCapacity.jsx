@@ -3,7 +3,7 @@ import { Line, Bar, Doughnut } from 'react-chartjs-2';
 import {
   Search, X, Loader2, Calendar, Phone, Monitor, TrendingUp, Users,
   BarChart3, AlertTriangle, Info, Star, StarOff, ChevronDown, ExternalLink,
-  Share2, Copy, CheckCircle, Sparkles, Activity, Clock, UserCheck, Trophy,
+  Share2, Copy, Sparkles, Activity, Clock, UserCheck, Trophy,
   ChevronUp, ChevronRight, ArrowUp, ArrowDown, HeartPulse
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -108,19 +108,49 @@ const urgencyWaitPctSeries = (wait) => {
   return URGENCY_BUCKET_KEYS.map(key => ((Number(wait[key]) || 0) / wait.total) * 100);
 };
 
+// Target for clinically urgent appointments dealt with on the day of booking.
+// This is a hard threshold, so it drives the colour of that measure everywhere it
+// appears rather than a comparison against the England rate.
+const URGENT_SAME_DAY_TARGET_PCT = 90;
+
+// Amber band below the target; anything under this reads as red.
+const URGENT_SAME_DAY_AMBER_PCT = 80;
+
+const STANDING_TONES = {
+  green: { ring: 'border-green-200 bg-green-50', text: 'text-green-700', bar: 'bg-green-500' },
+  amber: { ring: 'border-amber-200 bg-amber-50', text: 'text-amber-700', bar: 'bg-amber-500' },
+  red: { ring: 'border-red-200 bg-red-50', text: 'text-red-700', bar: 'bg-red-500' },
+  slate: { ring: 'border-slate-200 bg-slate-50', text: 'text-slate-700', bar: 'bg-slate-400' },
+};
+
 /**
- * Traffic-light styling for an urgency measure, judged against the England rate for
- * the same month. NHS England has not set a numeric threshold for these measures, so
- * "on track" here means at or above the national rate rather than hitting a target.
+ * Traffic-light styling for the clinically urgent same-day measure, judged against
+ * the 90% target.
+ */
+const urgentSameDayStanding = (value) => {
+  if (value == null) return { tone: 'slate', label: 'No data', ...STANDING_TONES.slate };
+  if (value >= URGENT_SAME_DAY_TARGET_PCT) {
+    return { tone: 'green', label: `Meeting ${URGENT_SAME_DAY_TARGET_PCT}% target`, ...STANDING_TONES.green };
+  }
+  if (value >= URGENT_SAME_DAY_AMBER_PCT) {
+    return { tone: 'amber', label: `Below ${URGENT_SAME_DAY_TARGET_PCT}% target`, ...STANDING_TONES.amber };
+  }
+  return { tone: 'red', label: `Well below ${URGENT_SAME_DAY_TARGET_PCT}% target`, ...STANDING_TONES.red };
+};
+
+/**
+ * Traffic-light styling for the non-urgent measures, judged against the England rate
+ * for the same month. NHS England has not set a numeric threshold for these, so
+ * "on track" means at or above the national rate rather than hitting a target.
  */
 const urgencyStanding = (value, nationalValue) => {
   if (value == null || nationalValue == null) {
-    return { tone: 'slate', label: 'No comparison', ring: 'border-slate-200 bg-slate-50', text: 'text-slate-700', bar: 'bg-slate-400' };
+    return { tone: 'slate', label: 'No comparison', ...STANDING_TONES.slate };
   }
   const gap = value - nationalValue;
-  if (gap >= 2) return { tone: 'green', label: 'Above England', ring: 'border-green-200 bg-green-50', text: 'text-green-700', bar: 'bg-green-500' };
-  if (gap >= -2) return { tone: 'amber', label: 'In line with England', ring: 'border-amber-200 bg-amber-50', text: 'text-amber-700', bar: 'bg-amber-500' };
-  return { tone: 'red', label: 'Below England', ring: 'border-red-200 bg-red-50', text: 'text-red-700', bar: 'bg-red-500' };
+  if (gap >= 2) return { tone: 'green', label: 'Above England', ...STANDING_TONES.green };
+  if (gap >= -2) return { tone: 'amber', label: 'In line with England', ...STANDING_TONES.amber };
+  return { tone: 'red', label: 'Below England', ...STANDING_TONES.red };
 };
 
 const InlineInfoTooltip = ({ text }) => {
@@ -1873,16 +1903,17 @@ const NationalDemandCapacity = ({
   // ========================================
   const [appointmentSubTab, setAppointmentSubTab] = useState('overview');
 
+  // Note: the 'leaderboards' sub-tab is intentionally hidden. Its render block is
+  // kept below so it can be restored by adding the entry back to this list.
   const APPOINTMENT_SUB_TABS = [
     { id: 'overview', label: 'Overview', icon: BarChart3 },
     { id: 'gp-metrics', label: 'GP Metrics', icon: UserCheck },
+    { id: 'clinically-urgent', label: 'Clinically Urgent', icon: HeartPulse },
     { id: 'other-staff', label: 'Other Staff', icon: Users },
     { id: 'breakdown', label: 'Breakdown', icon: BarChart3 },
     { id: 'trends', label: 'Trends', icon: TrendingUp },
     { id: 'dna', label: 'DNA Rates', icon: AlertTriangle },
-    { id: 'clinically-urgent', label: 'Clinically Urgent', icon: HeartPulse },
     { id: 'booking', label: 'Booking Waits', icon: Clock },
-    { id: 'leaderboards', label: 'Leaderboards', icon: Trophy },
   ];
 
   // ========================================
@@ -2580,11 +2611,13 @@ const NationalDemandCapacity = ({
                 <MetricCard
                   title="Urgent Same Day"
                   value={practiceMetrics.hasUrgencyData ? formatMetricValue(practiceMetrics.urgentSameDayPct, 'percent1') : 'N/A'}
-                  subtext={practiceMetrics.hasUrgencyData ? 'Clinically urgent' : 'From June 2026'}
-                  info="Clinically urgent appointments (General Consultation Acute) dealt with on the day of booking. Published by NHS England from the June 2026 GPAD release"
+                  subtext={practiceMetrics.hasUrgencyData
+                    ? `${URGENT_SAME_DAY_TARGET_PCT}% target`
+                    : `From ${URGENCY_DATA_FIRST_MONTH}`}
+                  info={`Clinically urgent appointments (General Consultation Acute) dealt with on the day of booking. Target is ${URGENT_SAME_DAY_TARGET_PCT}%`}
                   icon={HeartPulse}
-                  className="border-red-200 bg-red-50"
-                  color="text-red-700"
+                  className={urgentSameDayStanding(practiceMetrics.urgentSameDayPct).ring}
+                  color={urgentSameDayStanding(practiceMetrics.urgentSameDayPct).text}
                 />
                 <MetricCard
                   title="Non-Urgent ≤7 Days"
@@ -3473,26 +3506,21 @@ const NationalDemandCapacity = ({
           {/* CLINICALLY URGENT SUB-TAB */}
           {appointmentSubTab === 'clinically-urgent' && (
             <>
-              {/* NHS England Guidance Banner */}
+              {/* Header */}
               <Card className="bg-gradient-to-r from-red-50 to-orange-50 border-red-200">
                 <div className="flex items-start gap-3">
                   <HeartPulse className="text-red-600 flex-shrink-0 mt-0.5" size={20} />
                   <div>
-                    <h4 className="font-semibold text-red-800">2026/27 GP Contract — now measured directly in GPAD</h4>
+                    <h4 className="font-semibold text-red-800">Clinically Urgent &amp; Non-Urgent Access</h4>
                     <p className="text-sm text-red-700 mt-1">
-                      From the {URGENCY_DATA_FIRST_MONTH} publication (released 30 July 2026), NHS England publishes three access
-                      measures at practice level. CAIP reports these published figures rather than the whole-book proxies
-                      previously derived from Table 2a.
+                      How quickly urgent and routine appointments are dealt with after booking, against the{' '}
+                      <strong>{URGENT_SAME_DAY_TARGET_PCT}% same-day target</strong> for clinically urgent care.
+                      Data starts from {URGENCY_DATA_FIRST_MONTH}, the first month these measures were published.
                     </p>
-                    <ul className="text-sm text-red-700 mt-2 space-y-1 list-disc list-inside">
-                      <li>Clinically urgent appointments dealt with <strong>on the day of booking</strong></li>
-                      <li>Non-urgent appointments dealt with <strong>within 7 days</strong> of booking</li>
-                      <li>Non-urgent appointments dealt with <strong>within 14 days</strong> of booking</li>
-                    </ul>
                     <p className="text-xs text-red-600 mt-2">
-                      <strong>Definitions (NHS England):</strong> clinically urgent = <em>General Consultation Acute</em>.
-                      Non-clinically urgent = <em>General Consultation Routine</em> + <em>Care Home Visit</em>. Both are measured
-                      on time between booking and appointment, so accurate slot mapping drives the numbers.
+                      Clinically urgent = <em>General Consultation Acute</em>. Non-clinically urgent ={' '}
+                      <em>General Consultation Routine</em> + <em>Care Home Visit</em>. Both are measured on time between
+                      booking and appointment, so accurate slot mapping drives the numbers.
                     </p>
                   </div>
                 </div>
@@ -3516,21 +3544,17 @@ const NationalDemandCapacity = ({
               {/* Published urgency measures */}
               {practiceMetrics.hasUrgencyData && (
                 <Card>
-                  <h3 className="font-bold text-slate-700 mb-2 flex items-center gap-2">
+                  <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
                     <Clock size={18} className="text-green-600" />
                     Published Access Measures — {selectedMonth}
                   </h3>
-                  <p className="text-xs text-slate-500 mb-4">
-                    NHS England&apos;s own published percentages for this {isPcnSelected ? "PCN's member practices" : 'practice'}, shown against the
-                    England rate for the same month. NHS England has not set a numeric threshold for these measures, so the
-                    colour reflects position relative to England rather than pass/fail.
-                  </p>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {[
                       {
                         id: 'urgentSameDay',
                         label: 'Clinically Urgent — Same Day',
-                        detail: 'Dealt with on the day of booking',
+                        detail: `Dealt with on the day of booking · ${URGENT_SAME_DAY_TARGET_PCT}% target`,
+                        target: URGENT_SAME_DAY_TARGET_PCT,
                         value: practiceMetrics.urgentSameDayPct,
                         national: nationalUrgency?.urgent?.sameDayPct ?? null,
                         distribution: nationalMetricArrays.urgentSameDayPct,
@@ -3564,7 +3588,12 @@ const NationalDemandCapacity = ({
                         shortfallLabel: 'waited longer than 14 days',
                       },
                     ].map(measure => {
-                      const standing = urgencyStanding(measure.value, measure.national);
+                      // The urgent same-day measure has a hard 90% target, so it is
+                      // coloured against that. The non-urgent measures have no
+                      // published threshold and stay relative to England.
+                      const standing = measure.target
+                        ? urgentSameDayStanding(measure.value)
+                        : urgencyStanding(measure.value, measure.national);
                       const percentile = calculatePercentile(measure.value, measure.distribution || []);
                       const gap = measure.value != null && measure.national != null
                         ? measure.value - measure.national
@@ -3576,8 +3605,15 @@ const NationalDemandCapacity = ({
                           <p className={`text-4xl font-bold mt-2 ${standing.text}`}>
                             {formatMetricValue(measure.value, 'percent1')}
                           </p>
-                          <div className="mt-2 h-2.5 bg-white/70 rounded-full overflow-hidden border border-white">
+                          <div className="relative mt-2 h-2.5 bg-white/70 rounded-full overflow-hidden border border-white">
                             <div className={`h-full ${standing.bar} rounded-full`} style={{ width: `${Math.min(100, Math.max(0, measure.value || 0))}%` }} />
+                            {measure.target && (
+                              <div
+                                className="absolute top-0 h-full w-0.5 bg-slate-700/70"
+                                style={{ left: `${measure.target}%` }}
+                                title={`${measure.target}% target`}
+                              />
+                            )}
                           </div>
                           <div className="mt-3 space-y-1 text-xs text-slate-600">
                             <p>
@@ -4002,33 +4038,6 @@ const NationalDemandCapacity = ({
                 </Card>
               )}
 
-              {/* Action Checklist */}
-              <Card className="bg-slate-50 border-slate-200">
-                <h3 className="font-bold text-slate-700 mb-3 flex items-center gap-2">
-                  <CheckCircle size={18} className="text-green-600" />
-                  Practice Action Checklist
-                </h3>
-                <p className="text-xs text-slate-500 mb-3">
-                  NHS England recommended actions so the published urgency measures reflect what the practice actually delivers.
-                </p>
-                <div className="space-y-2">
-                  {[
-                    'Review appointment book slots for clinically urgent activity — ensure they are mapped to General Consultation Acute, as this is the cohort the same-day measure is calculated from',
-                    'Review slot mapping against the non-clinically urgent categories (General Consultation Routine, Care Home Visit) that feed the 7-day and 14-day measures',
-                    'Reduce Inconsistent Mapping and Unmapped activity — appointments outside the national categories are excluded from all three published measures',
-                    'Check where urgent appointments fall outside same day in the wait profile above, and whether those slots were booked ahead by choice',
-                    'Ensure clinically urgent patients presenting by telephone, walk-in, or online are all captured under General Consultation Acute',
-                    'Review individual GPAD dashboards to identify any potential issues unique to the practice',
-                  ].map((action, i) => (
-                    <div key={i} className="flex items-start gap-2 p-2 bg-white rounded border border-slate-100">
-                      <span className="flex-shrink-0 w-5 h-5 rounded-full bg-blue-100 text-blue-600 text-xs font-bold flex items-center justify-center mt-0.5">
-                        {i + 1}
-                      </span>
-                      <p className="text-sm text-slate-700">{action}</p>
-                    </div>
-                  ))}
-                </div>
-              </Card>
             </>
           )}
 
@@ -5539,7 +5548,7 @@ const NationalDemandCapacity = ({
                           )}
                         </button>
                       </th>
-                      <th className="px-3 py-2 text-right" title="Clinically urgent appointments dealt with on the day of booking (NHS England published measure, June 2026 onwards)">
+                      <th className="px-3 py-2 text-right" title={`Clinically urgent appointments dealt with on the day of booking. Target ${URGENT_SAME_DAY_TARGET_PCT}%. Available from ${URGENCY_DATA_FIRST_MONTH}`}>
                         <button
                           onClick={() => setCompareSort(prev => ({
                             key: 'urgentSameDayPct',
@@ -5669,7 +5678,7 @@ const NationalDemandCapacity = ({
                           <td className="px-3 py-2 text-right">
                             {formatMetricValue(metrics?.sameDayPct, 'percent1')}
                           </td>
-                          <td className="px-3 py-2 text-right">
+                          <td className={`px-3 py-2 text-right font-medium ${urgentSameDayStanding(metrics?.urgentSameDayPct).text}`}>
                             {formatMetricValue(metrics?.urgentSameDayPct, 'percent1')}
                           </td>
                           <td className="px-3 py-2 text-right">
