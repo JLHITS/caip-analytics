@@ -25,6 +25,38 @@ const dataCache = {
   workforceDefinitions: null,
 };
 
+// Appointments are loaded a month at a time. Fetching every month up front meant
+// ~117MB over the wire expanding to ~441MB of parsed objects, which stalls phones
+// and tablets, so the index and each month are cached separately here.
+const appointmentsCache = {
+  index: null,
+  months: new Map(),
+};
+
+const MONTH_NAME_INDEX = {
+  January: 0, February: 1, March: 2, April: 3, May: 4, June: 5,
+  July: 6, August: 7, September: 8, October: 9, November: 10, December: 11,
+};
+
+/**
+ * Sort key for month strings like "June 2026". The index lists months in
+ * filesystem order (alphabetical), so "September 2025" would otherwise look
+ * like the newest month.
+ */
+const monthRank = (month) => {
+  const [name, year] = String(month || '').trim().split(/\s+/);
+  const parsedYear = Number(year);
+  const parsedMonth = MONTH_NAME_INDEX[name];
+  if (!Number.isFinite(parsedYear) || parsedMonth === undefined) return -1;
+  return parsedYear * 12 + parsedMonth;
+};
+
+const newestMonth = (months) => (
+  (months || []).reduce((latest, month) => (
+    monthRank(month) > monthRank(latest) ? month : latest
+  ), (months || [])[0])
+);
+
 const LFS_PREFIX = 'version https://git-lfs.github.com/spec/v1';
 
 const isHtmlResponse = (text) => {
@@ -64,29 +96,87 @@ const fetchJsonIfAvailable = async (url, { signal } = {}) => {
  * Load appointments data from pre-processed JSON
  * @returns {Promise<Object>} Appointments data by month
  */
-export async function loadAppointmentsData({ signal } = {}) {
-  if (dataCache.appointments) {
-    return dataCache.appointments;
+export async function loadAppointmentsIndex({ signal } = {}) {
+  if (appointmentsCache.index) return appointmentsCache.index;
+
+  const result = await fetchJsonIfAvailable('/data/appointments-index.json', { signal });
+  if (!result?.data) return null;
+
+  appointmentsCache.index = result.data;
+  return result.data;
+}
+
+/**
+ * Load a single month of appointments data, cached across callers.
+ * @returns {Promise<Object|null>} The month's data, or null if unavailable
+ */
+export async function loadAppointmentMonth(month, { signal } = {}) {
+  if (!month) return null;
+  if (appointmentsCache.months.has(month)) {
+    return appointmentsCache.months.get(month);
   }
 
-  const indexResult = await fetchJsonIfAvailable('/data/appointments-index.json', { signal });
-  if (indexResult?.data) {
-    const indexData = indexResult.data;
-    const months = Array.isArray(indexData.months) ? indexData.months : Object.keys(indexData.files || {});
-    const fileMap = indexData.files || {};
+  const index = await loadAppointmentsIndex({ signal });
+  if (!index) return null;
 
-    const monthResults = await Promise.all(months.map(async (month) => {
-      const relativePath = fileMap[month] || `appointments/${month.replace(/\\s+/g, '_')}.json`;
-      const monthResult = await fetchJsonIfAvailable(`/data/${relativePath}`, { signal });
-      return monthResult?.data ? [month, monthResult.data] : null;
-    }));
+  const relativePath = index.files?.[month];
+  if (!relativePath) return null;
+
+  const result = await fetchJsonIfAvailable(`/data/${relativePath}`, { signal });
+  throwIfAborted(signal);
+  if (!result?.data) return null;
+
+  appointmentsCache.months.set(month, result.data);
+  return result.data;
+}
+
+/**
+ * Load appointments data for specific months.
+ *
+ * Only the requested months are fetched - defaulting to the newest available -
+ * because eagerly loading every month meant ~117MB over the wire expanding to
+ * ~441MB of parsed objects before the UI could show anything. Historical months
+ * are fetched on demand via loadAppointmentMonth as trends need them.
+ *
+ * @param {Object} [options]
+ * @param {string[]} [options.months] Months to load. Defaults to the newest month.
+ * @param {Function} [options.onProgress] Called with (loadedCount, totalCount) per month.
+ * @returns {Promise<Object|null>} Month-keyed data, plus metadata listing every
+ *   available month (not just the loaded ones).
+ */
+export async function loadAppointmentsData({ signal, months, onProgress } = {}) {
+  const index = await loadAppointmentsIndex({ signal });
+
+  if (index) {
+    const available = Array.isArray(index.months) && index.months.length > 0
+      ? index.months
+      : Object.keys(index.files || {});
+    const fileMap = index.files || {};
+
+    // Requested months that actually exist; otherwise fall back to the newest.
+    const requested = Array.isArray(months) && months.length > 0
+      ? months.filter(m => available.includes(m))
+      : [];
+    const toLoad = requested.length > 0 ? requested : [newestMonth(available)].filter(Boolean);
+
+    let loaded = 0;
+    onProgress?.(0, toLoad.length);
+
+    const entries = [];
+    for (const month of toLoad) {
+      throwIfAborted(signal);
+      const monthData = await loadAppointmentMonth(month, { signal });
+      if (monthData) entries.push([month, monthData]);
+      loaded++;
+      onProgress?.(loaded, toLoad.length);
+    }
 
     throwIfAborted(signal);
-    const entries = monthResults.filter(Boolean);
     if (entries.length > 0) {
-      const loadedMonths = entries.map(([month]) => month);
-      const data = Object.fromEntries(entries);
-      data.metadata = { ...(indexData.metadata || {}), months: loadedMonths, files: fileMap };
+      // Merge with anything already cached so repeat calls accumulate months
+      // rather than replacing them.
+      const data = { ...(dataCache.appointments || {}), ...Object.fromEntries(entries) };
+      data.metadata = { ...(index.metadata || {}), months: available, files: fileMap };
       dataCache.appointments = data;
       return data;
     }
@@ -339,6 +429,8 @@ export async function getAvailableMonths(dataType) {
  */
 export function clearDataCache() {
   dataCache.appointments = null;
+  appointmentsCache.index = null;
+  appointmentsCache.months.clear();
   dataCache.telephony = null;
   dataCache.onlineConsultations = null;
   dataCache.workforce = null;
@@ -347,6 +439,8 @@ export function clearDataCache() {
 
 export default {
   loadAppointmentsData,
+  loadAppointmentsIndex,
+  loadAppointmentMonth,
   loadTelephonyData,
   loadOnlineConsultationsData,
   loadWorkforceData,

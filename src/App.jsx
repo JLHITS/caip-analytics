@@ -2262,25 +2262,31 @@ export default function App() {
               setDataSource(null);
               window.history.pushState(null, '', '/');
             }}
-            className="flex items-center gap-2 sm:gap-4 hover:opacity-80 transition-opacity"
+            className="flex items-center gap-2 sm:gap-4 min-w-0 hover:opacity-80 transition-opacity"
             title="Back to Home"
           >
-            <img src={logo} alt="CAIP Logo" className="h-10 w-10 rounded-lg object-cover" />
-            <div className="text-left">
-              <h1 className="text-xl font-bold text-slate-900 leading-tight">CAIP Analytics <span className="text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full align-middle ml-2">{APP_VERSION}</span></h1>
+            <img src={logo} alt="CAIP Logo" className="h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-lg object-cover" />
+            <div className="text-left min-w-0">
+              {/* Title must stay on one line: the header is a fixed h-16 row, so
+                  wrapping pushes content out of the bar on narrow screens. */}
+              <h1 className="text-base sm:text-xl font-bold text-slate-900 leading-tight whitespace-nowrap">
+                CAIP Analytics
+                <span className="hidden sm:inline-block text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full align-middle ml-2">{APP_VERSION}</span>
+              </h1>
               <p className="text-[10px] sm:text-xs text-slate-500 font-medium hidden sm:block">Free data analytics to help you improve capacity and access in primary care</p>
             </div>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               onClick={() => setShowGame(true)}
               aria-label="Play Surgery Runner"
-              className="surgery-runner-button group relative inline-flex h-9 min-w-[88px] items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-teal-300 bg-gradient-to-br from-teal-50 via-white to-blue-50 px-2.5 py-1 text-slate-900 shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-500 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
+              className="surgery-runner-button group relative inline-flex h-9 min-w-0 sm:min-w-[88px] items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-teal-300 bg-gradient-to-br from-teal-50 via-white to-blue-50 px-2 sm:px-2.5 py-1 text-slate-900 shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-500 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
               title="Take a break - play Surgery Runner"
             >
               <GPManIcon size={22} className="relative z-10 shrink-0" />
-              <span className="pixel-play-text relative z-10">PLAY</span>
+              {/* Label is dropped on phones so the title keeps its space */}
+              <span className="pixel-play-text relative z-10 hidden sm:inline">PLAY</span>
               <span className="surgery-runner-glint" aria-hidden="true" />
             </button>
             <button

@@ -25,7 +25,8 @@
       "Bash(node analyze-triage-data.js:*)",
       "Bash(npm run preprocess:*)",
       "Bash(find:*)",
-      "Bash(node scripts/test-caip-metrics.js:*)"
+      "Bash(node scripts/test-caip-metrics.js:*)",
+      "PowerShell(git commit -F \"C:\\\\Users\\\\jason\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\c--Users-jason-Documents-apps-caip-analytics\\\\411ba8d4-0f4a-4f71-96e1-2b09e29204e8\\\\commitmsg4.txt\" 2>&1)"
     ],
     "deny": [],
     "ask": []

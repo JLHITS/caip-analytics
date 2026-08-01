@@ -32,7 +32,7 @@ import SimpleMarkdown from './markdown/SimpleMarkdown';
 
 // Utility imports
 import { parseNationalAppointmentsData, searchAppointmentPractices } from '../utils/parseNationalAppointments';
-import { loadAppointmentsData, loadTelephonyData, loadOnlineConsultationsData, loadWorkforceData } from '../data/dataLoader';
+import { loadAppointmentsData, loadAppointmentMonth, loadTelephonyData, loadOnlineConsultationsData, loadWorkforceData } from '../data/dataLoader';
 import {
   calculatePracticeMetrics,
   calculateNetworkAverages,
@@ -563,6 +563,23 @@ const NationalDemandCapacity = ({
       return parsed;
     }
 
+    // Fetch this month's pre-processed JSON on demand. Only the priority month is
+    // loaded up front, so trends and comparisons pull the months they need here.
+    const signalForJson = abortRef.current?.signal;
+    try {
+      const monthJson = await loadAppointmentMonth(month, { signal: signalForJson });
+      if (signalForJson?.aborted) return null;
+      if (monthJson) {
+        preloadedJsonRef.current = { ...(preloadedJsonRef.current || {}), [month]: monthJson };
+        setAppointmentData(prev => ({ ...prev, [month]: monthJson }));
+        setLoadedMonths(prev => new Set([...prev, month]));
+        return monthJson;
+      }
+    } catch (error) {
+      if (error?.name === 'AbortError' || signalForJson?.aborted) return null;
+      // Fall through to the XLSX path below.
+    }
+
     // Fallback to XLSX loading
     const fileUrl = getFileForMonth(month);
     if (!fileUrl) {
@@ -600,7 +617,17 @@ const NationalDemandCapacity = ({
       // Try to load pre-processed JSON first (much faster - 10-20x improvement)
       if (!jsonLoadAttemptedRef.current) {
         try {
-          const jsonData = await loadAppointmentsData({ signal });
+          const jsonData = await loadAppointmentsData({
+            signal,
+            months: PRIORITY_MONTHS,
+            // Real progress per month. The trickle effect below keeps the bar
+            // moving between these, so it never sits at 0% while a month downloads.
+            onProgress: (done, total) => {
+              if (total > 0) {
+                setLoadingProgress(prev => Math.max(prev, (done / total) * 95));
+              }
+            },
+          });
           if (signal?.aborted) return;
           jsonLoadAttemptedRef.current = true;
           if (jsonData) {
@@ -664,6 +691,17 @@ const NationalDemandCapacity = ({
 
     loadPriorityMonths();
   }, []);
+
+  // Ease the progress bar upward while appointments load. Real progress events set
+  // a floor, so this only fills the gaps between them - without it the bar reads a
+  // flat 0% for the whole download and looks stuck.
+  useEffect(() => {
+    if (!appointmentsLoading) return undefined;
+    const timer = setInterval(() => {
+      setLoadingProgress(prev => (prev >= 90 ? prev : prev + Math.max(0.4, (90 - prev) * 0.06)));
+    }, 250);
+    return () => clearInterval(timer);
+  }, [appointmentsLoading]);
 
   // ========================================
   // PRACTICE SEARCH
@@ -964,9 +1002,12 @@ const NationalDemandCapacity = ({
     }
   }, [comparePractices]);
 
+  // Months in range that are actually loaded. Both sources must be consulted:
+  // months fetched on demand land in appointmentData, so checking only the
+  // preloaded ref would silently shrink comparison charts to the priority month.
   const compareTrendMonths = useMemo(() => {
-    const source = preloadedJsonRef.current || appointmentData;
-    return timeRangeMonths.filter(month => source[month]);
+    const preloaded = preloadedJsonRef.current || {};
+    return timeRangeMonths.filter(month => preloaded[month] || appointmentData[month]);
   }, [appointmentData, timeRangeMonths]);
 
   const compareChartMonths = useMemo(() => {
