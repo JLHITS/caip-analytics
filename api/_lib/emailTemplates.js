@@ -4,6 +4,7 @@
 // fallbacks. Every template returns { subject, html, text }.
 
 const BRAND = {
+  brand: '#0065F8',        // CAIP.app brand blue — matches the logo and theme-color
   blue: '#005EB8',         // NHS Blue
   darkBlue: '#003087',     // NHS Dark Blue
   green: '#009639',        // NHS Green
@@ -22,17 +23,33 @@ const BRAND = {
 
 const FONT = `-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif`;
 
+// Product identity, kept in step with index.html / site.webmanifest / the app header.
+const PRODUCT_NAME = 'CAIP Analytics';
+const PRODUCT_TAGLINE = 'Free data analytics to help you improve capacity and access in primary care';
+
+/**
+ * Absolute URL of the logo. Served from /public so it keeps a stable address —
+ * bundled assets get content-hashed filenames, which would break every email
+ * already in someone's inbox on the next deploy.
+ */
+function logoUrl(appUrl) {
+  return `${(appUrl || 'https://caip.app').replace(/\/$/, '')}/email-logo.png`;
+}
+
 /* ----------------------------- Layout shell ----------------------------- */
 
-function layout({ previewText = '', bodyHtml, footerHtml, accentColor }) {
-  const accent = accentColor || BRAND.blue;
+function layout({ previewText = '', bodyHtml, footerHtml, accentColor, appUrl = 'https://caip.app' }) {
+  const accent = accentColor || BRAND.brand;
+  const home = appUrl.replace(/\/$/, '');
   return `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head>
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="x-apple-disable-message-reformatting" />
-  <title>CAIP Analytics</title>
+  <meta name="color-scheme" content="light" />
+  <meta name="supported-color-schemes" content="light" />
+  <title>${PRODUCT_NAME}</title>
   <!--[if mso]>
   <style type="text/css">
     table, td, div, p, a { font-family: Arial, Helvetica, sans-serif !important; }
@@ -48,20 +65,36 @@ function layout({ previewText = '', bodyHtml, footerHtml, accentColor }) {
       <td align="center" style="padding:24px 12px;">
         <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">
 
-          <!-- Header card -->
+          <!-- Header card: logo tile + wordmark, mirroring the in-app header.
+               The wordmark is live text, so the header still reads correctly in
+               clients that block remote images by default. -->
           <tr>
             <td style="padding:0 0 14px 0;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${BRAND.blue};background:linear-gradient(135deg,${BRAND.blue} 0%,${BRAND.darkBlue} 100%);border-radius:14px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${BRAND.brand}" style="background:${BRAND.brand};background:linear-gradient(135deg,${BRAND.brand} 0%,${BRAND.blue} 55%,${BRAND.darkBlue} 100%);border-radius:14px;">
                 <tr>
-                  <td style="padding:22px 28px;">
+                  <td style="padding:20px 26px;">
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                       <tr>
-                        <td valign="middle">
-                          <span style="display:inline-block;background:rgba(255,255,255,0.16);color:#ffffff;font-size:11px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;padding:4px 10px;border-radius:999px;">CAIP&nbsp;Analytics</span>
-                          <div style="margin-top:8px;color:#ffffff;font-size:13px;line-height:1.4;opacity:0.92;">General practice appointment insights</div>
+                        <td width="52" valign="middle" style="padding-right:14px;">
+                          <a href="${home}" target="_blank" style="text-decoration:none;">
+                            <table role="presentation" cellpadding="0" cellspacing="0" border="0" bgcolor="${BRAND.white}" style="background:${BRAND.white};border-radius:12px;">
+                              <tr>
+                                <td align="center" valign="middle" style="padding:7px;line-height:0;">
+                                  <img src="${logoUrl(appUrl)}" width="38" height="38" alt="${PRODUCT_NAME}"
+                                       style="display:block;width:38px;height:38px;border:0;outline:none;text-decoration:none;" />
+                                </td>
+                              </tr>
+                            </table>
+                          </a>
                         </td>
-                        <td align="right" valign="middle" style="font-size:11px;color:#ffffff;opacity:0.78;">
-                          caip.app
+                        <td valign="middle">
+                          <a href="${home}" target="_blank" style="text-decoration:none;">
+                            <div style="color:#ffffff;font-size:19px;font-weight:700;line-height:1.2;letter-spacing:-0.2px;">${PRODUCT_NAME}</div>
+                            <div style="margin-top:4px;color:#ffffff;font-size:12px;line-height:1.45;opacity:0.88;">${PRODUCT_TAGLINE}</div>
+                          </a>
+                        </td>
+                        <td align="right" valign="top" style="font-size:11px;font-weight:600;white-space:nowrap;padding-left:10px;">
+                          <a href="${home}" target="_blank" style="color:#ffffff;text-decoration:none;opacity:0.8;">caip.app</a>
                         </td>
                       </tr>
                     </table>
@@ -105,9 +138,11 @@ function layout({ previewText = '', bodyHtml, footerHtml, accentColor }) {
             <td style="padding:14px 28px 0 28px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td align="center" style="font-size:11px;color:${BRAND.slate400};line-height:1.6;">
-                    Built by Rushcliffe PCN &amp; Nottingham West PCN<br>
-                    Free to use &middot; data processed locally in-browser
+                  <td align="center" style="font-size:11px;color:${BRAND.slate400};line-height:1.7;">
+                    <a href="${home}" target="_blank" style="color:${BRAND.slate500};text-decoration:none;font-weight:600;">caip.app</a>
+                    &nbsp;&middot;&nbsp; Built by Rushcliffe PCN &amp; Nottingham West PCN<br>
+                    Free to use &middot; your data is processed locally in your browser<br>
+                    <span style="color:${BRAND.slate400};">For decision support only &mdash; not clinical advice.</span>
                   </td>
                 </tr>
               </table>
@@ -205,6 +240,7 @@ export function verificationEmail({ appUrl, verificationToken, summary }) {
       previewText: 'Confirm your subscription to CAIP Analytics — one click to activate.',
       bodyHtml: body,
       accentColor: BRAND.blue,
+      appUrl,
     }),
     text: `Confirm your CAIP Analytics subscription\n\nOpen this link to confirm:\n${confirmUrl}\n\nIf you didn't ask to subscribe, ignore this email.`,
   };
@@ -293,6 +329,7 @@ export function practiceDataEmail({
       bodyHtml: body,
       footerHtml: unsubscribeFooter({ appUrl, unsubscribeToken, email }),
       accentColor: BRAND.green,
+      appUrl,
     }),
     text: `New ${datasetLabel} data for ${practiceName} (${odsCode})\n\nThe ${month} release has been published.\n\nView data: ${practiceLink}\n${wantsAIAnalysis ? `Generate AI analysis: ${analysisLink}\n` : ''}\nUnsubscribe: ${appUrl}/?unsubscribe=${unsubscribeToken}&email=${encodeURIComponent(email)}`,
   };
@@ -324,6 +361,7 @@ export function newsBlastEmail({ appUrl, headline, newsBody, unsubscribeToken, e
       bodyHtml: body,
       footerHtml: unsubscribeFooter({ appUrl, unsubscribeToken, email }),
       accentColor: BRAND.amber,
+      appUrl,
     }),
     text: `${headline}\n\n${newsBody}\n\nOpen CAIP Analytics: ${appUrl}\n\nUnsubscribe: ${appUrl}/?unsubscribe=${unsubscribeToken}&email=${encodeURIComponent(email)}`,
   };
@@ -475,6 +513,7 @@ export function monthlyUpdateEmail({
       bodyHtml: body,
       footerHtml: unsubscribeToken && email ? unsubscribeFooter({ appUrl, unsubscribeToken, email }) : '',
       accentColor: BRAND.green,
+      appUrl,
     }),
     text: textBody,
   };
@@ -534,7 +573,7 @@ export function customUpdateEmail({
   const resolvedCtaLabel = (ctaLabel || '').trim();
 
   const body = `
-    <div style="font-size:13px;color:${BRAND.blue};font-weight:700;letter-spacing:0.5px;text-transform:uppercase;margin-bottom:8px;">&#128233; CAIP.app Update</div>
+    <div style="font-size:13px;color:${BRAND.brand};font-weight:700;letter-spacing:0.5px;text-transform:uppercase;margin-bottom:8px;">&#128233; CAIP.app Update</div>
     <h1 style="margin:0 0 18px 0;font-size:24px;line-height:1.3;font-weight:700;color:${BRAND.slate900};">${escapeHtml(safeHeading)}</h1>
 
     ${textToParagraphs(bodyText)}
@@ -551,6 +590,7 @@ export function customUpdateEmail({
       bodyHtml: body,
       footerHtml: unsubscribeToken && email ? unsubscribeFooter({ appUrl, unsubscribeToken, email }) : '',
       accentColor: BRAND.blue,
+      appUrl,
     }),
     text: `CAIP.app Update — ${safeHeading}\n\n${String(bodyText || '').trim()}${textCta}` +
       (unsubscribeToken && email
@@ -624,6 +664,7 @@ export function newsDigestEmail({
       bodyHtml: body,
       footerHtml: unsubscribeToken && email ? unsubscribeFooter({ appUrl, unsubscribeToken, email }) : '',
       accentColor: BRAND.amber,
+      appUrl,
     }),
     text: `${safeHeading}\n\n${intro ? `${String(intro).trim()}\n\n` : ''}${textItems}\n\nOpen CAIP Analytics: ${appUrl}` +
       (unsubscribeToken && email
@@ -674,6 +715,7 @@ export function allDataReleaseEmail({ appUrl, dataset, month, unsubscribeToken, 
       bodyHtml: body,
       footerHtml: unsubscribeFooter({ appUrl, unsubscribeToken, email }),
       accentColor: BRAND.aqua,
+      appUrl,
     }),
     text: `${month} ${datasetLabel} data has been released.\n\nExplore in CAIP Analytics: ${appUrl}\n\nUnsubscribe: ${appUrl}/?unsubscribe=${unsubscribeToken}&email=${encodeURIComponent(email)}`,
   };
