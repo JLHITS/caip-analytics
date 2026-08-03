@@ -84,6 +84,13 @@ import { commonOptions, donutOptions, gpBandOptions } from '../constants/chartCo
 // three distinct national months reachable after navigation on memory-tight iPads.
 const MAX_REACT_APPOINTMENT_SNAPSHOTS = 1;
 
+// Used when the failure never reached the API route (network drop, bad JSON).
+// Deliberately does not claim the team were notified, because no request got
+// far enough to raise an alert — the route supplies that wording itself when
+// it has actually emailed them.
+const AI_GENERATION_FALLBACK_ERROR =
+  'Something went wrong generating the analysis. Please check your connection and try again.';
+
 const getSeriesPointLabel = (point, fallbackLabel) => (
   point?.label
   || (MONTHS_ORDERED.includes(point?.month) ? point.month : null)
@@ -488,7 +495,6 @@ const NationalDemandCapacity = ({
   const [aiReport, setAiReport] = useState(null);
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiError, setAiError] = useState(null);
-  const [aiErrorType, setAiErrorType] = useState(null); // 'rate_limit' | 'quota' | 'general'
   const [savedAnalysis, setSavedAnalysis] = useState(null);
   const [hasExistingAnalysis, setHasExistingAnalysis] = useState(false);
   const [isAnalysisStale, setIsAnalysisStale] = useState(false);
@@ -1845,7 +1851,6 @@ const NationalDemandCapacity = ({
     aiRequestAbortRef.current = null;
     setIsAiLoading(false);
     setAiError(null);
-    setAiErrorType(null);
     setShowAIConsent(false);
 
     return () => {
@@ -1898,7 +1903,6 @@ const NationalDemandCapacity = ({
 
     setIsAiLoading(true);
     setAiError(null);
-    setAiErrorType(null);
 
     try {
       // CAIP needs only this practice's prior points, never national snapshots.
@@ -1936,19 +1940,33 @@ const NationalDemandCapacity = ({
         hasWorkforceData: Boolean(workforceMetrics),
       });
 
-      // Call OpenAI via server-side API route
+      // Call OpenAI via server-side API route. Practice context is sent so a
+      // failure alert to the team names the practice it happened to.
       const response = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ systemPrompt, userPrompt }),
+        body: JSON.stringify({
+          systemPrompt,
+          userPrompt,
+          practice: {
+            practiceName: analysisPractice.gpName || '',
+            odsCode: analysisPractice.odsCode || '',
+            pcn: analysisPractice.pcnName || '',
+            icb: analysisPractice.icbName || analysisPractice.subICBName || '',
+            month: analysisMonth || '',
+          },
+        }),
         signal,
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!isCurrentRequest()) return;
 
       if (!response.ok) {
-        throw new Error(data.error || `API error (${response.status})`);
+        // The API route already returns a message that is safe to show.
+        const serverError = new Error(data.error || AI_GENERATION_FALLBACK_ERROR);
+        serverError.userFacing = true;
+        throw serverError;
       }
 
       const text = data.text;
@@ -1997,22 +2015,10 @@ const NationalDemandCapacity = ({
       if (error?.name === 'AbortError' || !isCurrentRequest()) return;
       console.error('CAIP Analysis error:', error);
 
-      const errorMessage = error.message?.toLowerCase() || '';
-      const isQuota = errorMessage.includes('quota') || errorMessage.includes('billing');
-      const isRateLimit = errorMessage.includes('rate limit') ||
-                          errorMessage.includes('429') ||
-                          errorMessage.includes('too many requests');
-
-      if (isQuota) {
-        setAiErrorType('quota');
-        setAiError(error.message);
-      } else if (isRateLimit) {
-        setAiErrorType('rate_limit');
-        setAiError(error.message);
-      } else {
-        setAiErrorType('general');
-        setAiError(`Analysis failed: ${error.message}`);
-      }
+      // The API route returns a user-safe message and emails the team the real
+      // detail. Anything else (network drop, parse error) gets the same generic
+      // wording rather than leaking a raw browser error.
+      setAiError(error.userFacing ? error.message : AI_GENERATION_FALLBACK_ERROR);
       setIsAiLoading(false);
     } finally {
       if (aiRequestAbortRef.current === controller) {
@@ -6510,58 +6516,18 @@ const NationalDemandCapacity = ({
 
       {/* AI Error Display */}
       {aiError && (
-        <div className={`fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-[420px] p-4 rounded-xl shadow-lg z-50 ${
-          aiErrorType === 'rate_limit' ? 'bg-amber-50 border border-amber-200 text-amber-800' :
-          aiErrorType === 'quota' ? 'bg-orange-50 border border-orange-200 text-orange-800' :
-          'bg-red-50 border border-red-200 text-red-700'
-        }`}>
+        <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-[420px] p-4 rounded-xl shadow-lg z-50 bg-red-50 border border-red-200 text-red-700">
           <div className="flex items-start gap-3">
-            <div className={`p-2 rounded-lg shrink-0 ${
-              aiErrorType === 'rate_limit' ? 'bg-amber-100' :
-              aiErrorType === 'quota' ? 'bg-orange-100' :
-              'bg-red-100'
-            }`}>
-              {aiErrorType === 'rate_limit' ? (
-                <Clock size={20} />
-              ) : aiErrorType === 'quota' ? (
-                <Calendar size={20} />
-              ) : (
-                <AlertTriangle size={20} />
-              )}
+            <div className="p-2 rounded-lg shrink-0 bg-red-100">
+              <AlertTriangle size={20} />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="font-semibold">
-                {aiErrorType === 'rate_limit' ? 'Rate Limit Reached' :
-                 aiErrorType === 'quota' ? 'Daily Quota Exceeded' :
-                 'Analysis Error'}
-              </p>
+              <p className="font-semibold">AI Generation Error</p>
               <p className="text-sm mt-1">{aiError}</p>
-              {aiErrorType === 'rate_limit' && (
-                <div className="mt-2 text-xs opacity-75">
-                  <p>The AI provider is throttling requests. Consider:</p>
-                  <ul className="list-disc list-inside ml-1 space-y-0.5">
-                    <li>Waiting a minute before retrying</li>
-                    <li>Using a saved analysis where available</li>
-                  </ul>
-                </div>
-              )}
-              {aiErrorType === 'quota' && (
-                <div className="mt-2 text-xs opacity-75">
-                  <p>The AI account has run out of credit. Consider:</p>
-                  <ul className="list-disc list-inside ml-1 space-y-0.5">
-                    <li>Topping up billing on the API account</li>
-                    <li>Using a saved analysis where available</li>
-                  </ul>
-                </div>
-              )}
             </div>
             <button
-              onClick={() => { setAiError(null); setAiErrorType(null); }}
-              className={`p-1 rounded-lg shrink-0 ${
-                aiErrorType === 'rate_limit' ? 'hover:bg-amber-100' :
-                aiErrorType === 'quota' ? 'hover:bg-orange-100' :
-                'hover:bg-red-100'
-              }`}
+              onClick={() => setAiError(null)}
+              className="p-1 rounded-lg shrink-0 hover:bg-red-100"
             >
               <X size={16} />
             </button>

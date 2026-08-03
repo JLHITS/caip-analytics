@@ -132,6 +132,11 @@ GlobalWorkerOptions.workerSrc = pdfWorker;
 
 // Auto-versioning from package.json via Vite
 const APP_VERSION = __APP_VERSION__;
+// Shown when the failure never reached /api/analyze (network drop, bad JSON).
+// The route supplies its own wording — including the notified-the-team line —
+// whenever it has actually raised an alert.
+const AI_GENERATION_FALLBACK_ERROR =
+  'Something went wrong generating the analysis. Please check your connection and try again.';
 const LATEST_NATIONAL_EXTRACT = MONTHS_NEWEST_FIRST[0] || 'Unknown';
 const LOCAL_TOOL_BY_TAB = Object.freeze({
   demand: LOCAL_TOOL_IDS.DEMAND_CAPACITY,
@@ -1576,13 +1581,28 @@ export default function App() {
         Keep the tone professional, constructive, and specific to NHS Primary Care. Use British English.
       `;
 
+      // Practice context is sent so a failure alert to the team names the
+      // practice it happened to.
       const response = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ systemPrompt: prompt, userPrompt: '' }),
+        body: JSON.stringify({
+          systemPrompt: prompt,
+          userPrompt: '',
+          practice: {
+            practiceName: config.surgeryName || '',
+            odsCode: config.odsCode || '',
+            month: selectedMonth || '',
+          },
+        }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || `API error (${response.status})`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        // The API route already returns a message that is safe to show.
+        const serverError = new Error(data.error || AI_GENERATION_FALLBACK_ERROR);
+        serverError.userFacing = true;
+        throw serverError;
+      }
 
       const text = data.text;
       if (!text) throw new Error('No response generated from AI');
@@ -1591,7 +1611,7 @@ export default function App() {
       setIsAiLoading(false);
     } catch (err) {
       console.error("AI Error:", err.message);
-      setAiError(`AI analysis failed: ${err.message}`);
+      setAiError(err.userFacing ? err.message : AI_GENERATION_FALLBACK_ERROR);
       setIsAiLoading(false);
     }
   };
@@ -2812,9 +2832,12 @@ export default function App() {
             )}
 
             {aiError && (
-              <div className="mb-8 p-4 bg-red-50 text-red-700 rounded-xl flex items-center gap-2 text-sm">
-                <AlertCircle size={16} />
-                {aiError}
+              <div className="mb-8 p-4 bg-red-50 text-red-700 rounded-xl flex items-start gap-2 text-sm">
+                <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">AI Generation Error</p>
+                  <p className="mt-1">{aiError}</p>
+                </div>
               </div>
             )}
 
