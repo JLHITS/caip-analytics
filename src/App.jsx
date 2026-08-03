@@ -101,7 +101,8 @@ import logo from './assets/logo.png';
 import favicon from './assets/favicon.ico?url';
 import rushcliffeLogo from './assets/rushcliffe.png';
 import nottsWestLogo from './assets/nottswest.png';
-import { db, trackDataSourceSelected, trackTabView, trackPracticeLookup, trackExport, trackImport, trackDisclaimerAccepted, trackShareCreated, trackAIAnalysis, trackCoffeeClick } from './firebase/config';
+import { db, trackDataSourceSelected, trackTabView, trackPracticeLookup, trackDisclaimerAccepted, trackCoffeeClick } from './firebase/config';
+import { LOCAL_TOOL_IDS, trackLocalToolEvent } from './utils/localToolAnalytics';
 
 // Sample data imports
 import sampleAppt from './assets/sampledata/AppointmentReport.csv?url';
@@ -132,6 +133,12 @@ GlobalWorkerOptions.workerSrc = pdfWorker;
 // Auto-versioning from package.json via Vite
 const APP_VERSION = __APP_VERSION__;
 const LATEST_NATIONAL_EXTRACT = MONTHS_NEWEST_FIRST[0] || 'Unknown';
+const LOCAL_TOOL_BY_TAB = Object.freeze({
+  demand: LOCAL_TOOL_IDS.DEMAND_CAPACITY,
+  triage: LOCAL_TOOL_IDS.TRIAGE,
+  followup: LOCAL_TOOL_IDS.FOLLOW_UP,
+  gsf: LOCAL_TOOL_IDS.GSF,
+});
 
 // Register ChartJS components and custom backgroundBands plugin
 // backgroundBands plugin draws colored performance zones behind GP metrics charts
@@ -195,6 +202,25 @@ export default function App() {
   // Navigation state - two levels: dataSource (local/national) then subTab
   const [dataSource, setDataSource] = useState(null); // null = intro, 'local', 'national'
   const [mainTab, setMainTab] = useState('demand'); // Local: 'demand', 'triage', 'followup' | National: 'telephony', 'online-consultations'
+  const lastLocalToolOpenRef = useRef({ tool: '', at: 0 });
+
+  // A single navigation-level hook records genuine local-tool opens across
+  // home tiles, deep links and shared dashboards. Components stay mounted
+  // while hidden, so tracking on mount would over-count tools never opened.
+  useEffect(() => {
+    if (dataSource !== 'local') return;
+    const tool = LOCAL_TOOL_BY_TAB[mainTab];
+    if (!tool) return;
+    const now = Date.now();
+    if (lastLocalToolOpenRef.current.tool === tool && now - lastLocalToolOpenRef.current.at < 1000) return;
+    lastLocalToolOpenRef.current = { tool, at: now };
+    trackLocalToolEvent({
+      tool,
+      action: 'opened',
+      eventName: 'local_tool_opened',
+      surface: 'app',
+    });
+  }, [dataSource, mainTab]);
 
   // Disclaimer state - require acceptance before using the tool
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(() => {
@@ -1238,6 +1264,13 @@ export default function App() {
 
       setProcessedData(enrichedMonths);
 
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.DEMAND_CAPACITY,
+        action: 'analysis_completed',
+        eventName: 'local_demand_analysis_completed',
+        source: customFiles ? 'sample' : 'upload',
+      });
+
       // Generate forecast data using linear regression
       if (enrichedMonths.length >= 3) {
         const totalApptsData = enrichedMonths.map(m => m.totalAppts);
@@ -1757,6 +1790,13 @@ export default function App() {
       // Save PDF
       const filename = `CAIP-Analytics-${config.surgeryName?.replace(/\s+/g, '-') || 'Report'}-${new Date().toISOString().split('T')[0]}.pdf`;
       pdf.save(filename);
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.DEMAND_CAPACITY,
+        action: 'report_exported',
+        eventName: 'export',
+        surface: 'main',
+        params: { type: 'pdf', export_format: 'pdf' },
+      });
 
       // Restore previous selections
       setActiveTab(previousTab);
@@ -1802,7 +1842,13 @@ export default function App() {
       setShareExpiresAt(null);
       setShowShareOptions(false);
       setToast({ type: 'success', message: 'Excel file downloaded successfully!' });
-      trackExport('excel');
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.DEMAND_CAPACITY,
+        action: 'report_exported',
+        eventName: 'export',
+        surface: 'main',
+        params: { type: 'excel', export_format: 'xlsx' },
+      });
     } catch (error) {
       console.error('Excel export failed:', error);
       setToast({ type: 'error', message: `Export failed: ${error.message}` });
@@ -1847,7 +1893,13 @@ export default function App() {
       setShareExpiresAt(expiresAt);
       setShowShareOptions(false);
       setToast({ type: 'success', message: 'Link copied to clipboard!' });
-      trackShareCreated('firebase');
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.DEMAND_CAPACITY,
+        action: 'dashboard_shared',
+        eventName: 'share_created',
+        surface: 'main',
+        params: { type: 'firebase', share_type: 'firebase' },
+      });
     } catch (error) {
       console.error('Share link generation failed:', error);
       setToast({ type: 'error', message: error.message });
@@ -1881,7 +1933,13 @@ export default function App() {
       setDataSource('local');
       setMainTab('demand');
       setToast({ type: 'success', message: 'Dashboard restored from Excel!' });
-      trackImport();
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.DEMAND_CAPACITY,
+        action: 'dashboard_imported',
+        eventName: 'import_dashboard',
+        surface: 'main',
+        source: 'xlsx',
+      });
     } catch (error) {
       console.error('Import failed:', error);
       setToast({ type: 'error', message: `Import failed: ${error.message}` });
@@ -2386,6 +2444,7 @@ export default function App() {
                 trackDisclaimerAccepted();
               }}
               onLearnMore={() => setShowAbout(true)}
+              onOpenTestimonial={() => setShowTestimonial(true)}
               onSelectTool={({ dataSource: ds, mainTab: mt }) => {
                 setDataSource(ds);
                 setMainTab(mt);
@@ -3327,7 +3386,12 @@ export default function App() {
         onProceed={() => {
           setShowAIConsent(false);
           runAIAnalysis();
-          trackAIAnalysis();
+          trackLocalToolEvent({
+            tool: LOCAL_TOOL_IDS.DEMAND_CAPACITY,
+            action: 'ai_analysis_requested',
+            eventName: 'ai_analysis_requested',
+            surface: 'main',
+          });
         }}
       />
 

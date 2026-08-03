@@ -21,16 +21,35 @@ export const betaAccessCodesRef = collection(db, 'beta-access-codes');
 
 // Initialize Analytics (only in browser, not during SSR/build)
 let analytics = null;
+let analyticsState = 'pending';
+const pendingAnalyticsEvents = [];
+const MAX_PENDING_ANALYTICS_EVENTS = 100;
+
 isSupported().then(supported => {
   if (supported) {
     analytics = getAnalytics(app);
+    analyticsState = 'ready';
+    pendingAnalyticsEvents.splice(0).forEach(({ eventName, params }) => {
+      logEvent(analytics, eventName, params);
+    });
+  } else {
+    analyticsState = 'unsupported';
+    pendingAnalyticsEvents.length = 0;
   }
+}).catch(() => {
+  analyticsState = 'unsupported';
+  pendingAnalyticsEvents.length = 0;
 });
 
 // Analytics event tracking helper
 export const trackEvent = (eventName, params = {}) => {
   if (analytics) {
     logEvent(analytics, eventName, params);
+  } else if (analyticsState === 'pending') {
+    pendingAnalyticsEvents.push({ eventName, params: { ...params } });
+    if (pendingAnalyticsEvents.length > MAX_PENDING_ANALYTICS_EVENTS) {
+      pendingAnalyticsEvents.shift();
+    }
   }
 };
 

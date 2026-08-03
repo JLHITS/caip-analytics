@@ -24,6 +24,7 @@ import Card from './ui/Card';
 import FollowUpGuideModal from './modals/FollowUpGuideModal';
 import rptFileUrl from '../assets/FollowUpRatesReportS1.rpt?url';
 import { trackEvent } from '../firebase/config';
+import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../utils/localToolAnalytics';
 import {
   parseFollowUpCSV,
   mergeCSVTexts,
@@ -108,7 +109,13 @@ export default function FollowUpAnalysis() {
         setData(parsed);
         setFileNames(results.map(r => r.name));
         setError(null);
-        trackEvent('followup_file_uploaded', { file_count: results.length });
+        trackLocalToolEvent({
+          tool: LOCAL_TOOL_IDS.FOLLOW_UP,
+          action: 'analysis_completed',
+          eventName: 'followup_file_uploaded',
+          source: 'upload',
+          params: { file_count: results.length },
+        });
       } catch (err) {
         setError(`Error parsing file(s): ${err.message}`);
       }
@@ -130,7 +137,12 @@ export default function FollowUpAnalysis() {
       setData(parsed);
       setFileNames(['sample-data.csv']);
       setError(null);
-      trackEvent('followup_sample_loaded');
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.FOLLOW_UP,
+        action: 'analysis_completed',
+        eventName: 'followup_sample_loaded',
+        source: 'sample',
+      });
     } catch (err) {
       setError(`Error loading sample: ${err.message}`);
     }
@@ -143,7 +155,6 @@ export default function FollowUpAnalysis() {
     if (!analysisRef.current) return;
     const originalSection = activeSection;
     setExporting(true);
-    trackEvent('followup_pdf_exported');
 
     try {
       if (document.fonts?.ready) await document.fonts.ready;
@@ -288,6 +299,13 @@ export default function FollowUpAnalysis() {
 
       const fileName = `Follow-Up-Analysis${data?.orgName ? '-' + data.orgName.replace(/\s+/g, '-') : ''}.pdf`;
       pdf.save(fileName);
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.FOLLOW_UP,
+        action: 'report_exported',
+        eventName: 'followup_pdf_exported',
+        surface: 'main',
+        params: { export_format: 'pdf' },
+      });
     } catch (err) {
       console.error('PDF export error:', err);
       setError('Failed to export PDF. Please try again.');
@@ -369,14 +387,27 @@ export default function FollowUpAnalysis() {
             <a
               href={rptFileUrl}
               download="FollowUpRatesReportS1.rpt"
-              onClick={() => trackEvent('followup_rpt_downloaded')}
+              onClick={() => trackLocalToolEvent({
+                tool: LOCAL_TOOL_IDS.FOLLOW_UP,
+                action: 'rpt_downloaded',
+                eventName: 'followup_rpt_downloaded',
+                surface: 'main',
+              })}
               className="flex items-center justify-center gap-2 px-4 py-3 bg-emerald-600 border border-emerald-700 rounded-xl hover:bg-emerald-700 transition-colors text-sm font-semibold text-white shadow-sm"
             >
               <Download size={18} />
               Download SystmOne Report (.rpt)
             </a>
             <button
-              onClick={() => { setShowGuide(true); trackEvent('followup_guide_opened'); }}
+              onClick={() => {
+                setShowGuide(true);
+                trackLocalToolEvent({
+                  tool: LOCAL_TOOL_IDS.FOLLOW_UP,
+                  action: 'guide_opened',
+                  eventName: 'followup_guide_opened',
+                  surface: 'main',
+                });
+              }}
               className="flex items-center justify-center gap-2 px-4 py-3 bg-blue-50 border border-blue-200 rounded-xl hover:bg-blue-100 transition-colors text-sm font-medium text-blue-700"
             >
               <HelpCircle size={18} />
@@ -461,7 +492,15 @@ export default function FollowUpAnalysis() {
               {exporting ? 'Exporting...' : 'Export PDF'}
             </button>
             <button
-              onClick={() => { setShowGuide(true); trackEvent('followup_guide_opened'); }}
+              onClick={() => {
+                setShowGuide(true);
+                trackLocalToolEvent({
+                  tool: LOCAL_TOOL_IDS.FOLLOW_UP,
+                  action: 'guide_opened',
+                  eventName: 'followup_guide_opened',
+                  surface: 'analysis',
+                });
+              }}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 text-xs font-medium text-blue-600"
               title="How to get this data"
             >

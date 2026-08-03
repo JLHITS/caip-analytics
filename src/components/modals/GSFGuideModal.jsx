@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, Download, ChevronRight, MousePointer2, RefreshCw, FileText, AlertTriangle, HelpCircle, Upload } from 'lucide-react';
 import rptFileUrl from '../../assets/gsf.rpt?url';
+import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../../utils/localToolAnalytics';
 
 /* Full list of fields to tick in the Breakdown, mirroring the SystmOne guide. */
 const BREAKDOWN_GROUPS = [
@@ -65,6 +66,12 @@ const GSFGuideModal = ({ isOpen, onClose }) => {
           <a
             href={rptFileUrl}
             download="GSF Register All Patients.rpt"
+            onClick={() => trackLocalToolEvent({
+              tool: LOCAL_TOOL_IDS.GSF,
+              action: 'rpt_downloaded',
+              eventName: 'gsf_rpt_downloaded',
+              surface: 'guide',
+            })}
             className="inline-flex items-center gap-2 px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors font-medium text-sm shadow-sm"
           >
             <Download size={16} />

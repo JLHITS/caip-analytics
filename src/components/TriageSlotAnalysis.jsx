@@ -7,7 +7,7 @@ import {
   History, ChevronRight, ChevronLeft, Inbox, ArrowUpRight, ArrowDownRight, Share2
 } from 'lucide-react';
 import { Line, Bar, Doughnut } from 'react-chartjs-2';
-import { trackEvent, trackTabView, trackExport, trackShareCreated } from '../firebase/config';
+import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../utils/localToolAnalytics';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -986,7 +986,18 @@ export default function TriageSlotAnalysis() {
         setSystmConnectData({ rows: deduplicatedRows, analyzed, fileCount: uploadedFiles.length, duplicatesRemoved });
         setSystmConnectDataQuality(combinedDataQuality);
         setFiles(uploadedFiles.map(f => f.name));
-        trackEvent('systmconnect_data_uploaded', { file_count: uploadedFiles.length, row_count: deduplicatedRows.length, duplicates_removed: duplicatesRemoved });
+        trackLocalToolEvent({
+          tool: LOCAL_TOOL_IDS.TRIAGE,
+          action: 'analysis_completed',
+          eventName: 'systmconnect_data_uploaded',
+          source: 'upload',
+          system: 'systmconnect',
+          params: {
+            file_count: uploadedFiles.length,
+            row_count: deduplicatedRows.length,
+            duplicates_removed: duplicatesRemoved,
+          },
+        });
       } else {
         // Parse Rapid Health data
         let allRows = [];
@@ -1006,7 +1017,14 @@ export default function TriageSlotAnalysis() {
         setData(analysis);
         setFiles(uploadedFiles.map(f => f.name));
         setActiveTab('overview');
-        trackEvent('triage_data_uploaded', { file_count: uploadedFiles.length, row_count: allRows.length });
+        trackLocalToolEvent({
+          tool: LOCAL_TOOL_IDS.TRIAGE,
+          action: 'analysis_completed',
+          eventName: 'triage_data_uploaded',
+          source: 'upload',
+          system: 'rapid_health',
+          params: { file_count: uploadedFiles.length, row_count: allRows.length },
+        });
       }
     } catch (err) {
       setError(err.message);
@@ -1032,7 +1050,13 @@ export default function TriageSlotAnalysis() {
       setData(analysis);
       setFiles(['Rapid Health December Data Example - 20260106.xlsx (Sample)']);
       setActiveTab('overview');
-      trackEvent('triage_example_loaded');
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.TRIAGE,
+        action: 'analysis_completed',
+        eventName: 'triage_example_loaded',
+        source: 'sample',
+        system: 'rapid_health',
+      });
     } catch (err) {
       setError('Failed to load example data: ' + err.message);
     } finally {
@@ -1081,7 +1105,13 @@ export default function TriageSlotAnalysis() {
       setShareUrl(generatedUrl);
       setShareExpiresAt(expiresAt);
       setToast({ type: 'success', message: 'Link copied to clipboard!' });
-      trackShareCreated('triage-slots');
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.TRIAGE,
+        action: 'dashboard_shared',
+        eventName: 'share_created',
+        surface: 'main',
+        params: { type: 'triage-slots', share_type: 'triage-slots' },
+      });
     } catch (error) {
       console.error('Share link generation failed:', error);
       setToast({ type: 'error', message: error.message });

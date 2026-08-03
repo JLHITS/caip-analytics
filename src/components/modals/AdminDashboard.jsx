@@ -115,6 +115,13 @@ const DIMENSIONS = [
   { key: 'practice', label: 'Practice', field: 'practiceName', icon: Stethoscope },
 ];
 
+const LOCAL_TOOLS = [
+  { key: 'triage', label: 'Triage Analysis' },
+  { key: 'follow_up', label: 'Follow Up Rate Analysis' },
+  { key: 'gsf', label: 'GSF Report' },
+  { key: 'local_demand_capacity', label: 'Local Demand & Capacity' },
+];
+
 const AdminDashboard = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -171,9 +178,21 @@ const AdminDashboard = () => {
     return m;
   }, [practiceUsage]);
 
+  // Local-tool actions use the same deployed append-only collection as
+  // national look-ups, but are explicitly typed. Legacy records have no type
+  // and remain national look-ups for backwards compatibility.
+  const nationalUsageEvents = useMemo(
+    () => usageEvents.filter(e => e.eventType !== 'local_tool'),
+    [usageEvents],
+  );
+  const localToolEvents = useMemo(
+    () => usageEvents.filter(e => e.eventType === 'local_tool'),
+    [usageEvents],
+  );
+
   // Per-event stream (used for bounded/custom windows)
   const allEvents = useMemo(() => ([
-    ...usageEvents.map(e => ({
+    ...nationalUsageEvents.map(e => ({
       kind: 'check', odsCode: e.odsCode || '', practiceName: e.gpName || '',
       pcnName: e.pcnName || '', icbName: e.icbName || '', createdAt: e.createdAt || null,
     })),
@@ -181,24 +200,25 @@ const AdminDashboard = () => {
       kind: 'analysis', odsCode: e.odsCode || '', practiceName: e.practiceName || '',
       pcnName: e.pcnName || '', icbName: e.icbName || '', createdAt: e.createdAt || null,
     })),
-  ]), [usageEvents, analysisEvents]);
+  ]), [nationalUsageEvents, analysisEvents]);
 
   // Earliest activity across every source (for the All-time range + chart)
   const earliestActivity = useMemo(() => {
     let min = null;
     const consider = (v) => { const d = toDate(v); if (d && (!min || d < min)) min = d; };
     allEvents.forEach(e => consider(e.createdAt));
+    localToolEvents.forEach(e => consider(e.createdAt));
     practiceUsage.forEach(p => consider(p.lastUsed));
     analysesCache.forEach(a => consider(a.generatedAt));
     return min;
-  }, [allEvents, practiceUsage, analysesCache]);
+  }, [allEvents, localToolEvents, practiceUsage, analysesCache]);
 
   // Resolve the active date range
   const { rangeStart, rangeEnd, rangeValid } = useMemo(() => {
     const end = new Date();
     if (timeframe === 'custom') {
       const start = customStart ? new Date(`${customStart}T00:00:00`) : null;
-      const ce = customEnd ? new Date(`${customEnd}T23:59:59`) : end;
+      const ce = customEnd ? new Date(`${customEnd}T23:59:59.999`) : end;
       return { rangeStart: start, rangeEnd: ce, rangeValid: !!start && ce >= start };
     }
     if (timeframe === 'all') {
@@ -207,6 +227,43 @@ const AdminDashboard = () => {
     const preset = TIMEFRAME_PRESETS.find(p => p.key === timeframe);
     return { rangeStart: new Date(end.getTime() - (preset?.days || 30) * DAY_MS), rangeEnd: end, rangeValid: true };
   }, [timeframe, customStart, customEnd, earliestActivity]);
+
+  const localEventsInWindow = useMemo(() => {
+    if (isAllTime) return localToolEvents;
+    if (!rangeValid || !rangeStart) return [];
+    return localToolEvents.filter(e => (
+      e.createdAt && e.createdAt >= rangeStart && e.createdAt <= rangeEnd
+    ));
+  }, [isAllTime, localToolEvents, rangeStart, rangeEnd, rangeValid]);
+
+  const localToolKpis = useMemo(() => {
+    const count = (action, surface = '') => localEventsInWindow.filter(e => (
+      e.action === action && (!surface || e.surface === surface)
+    )).length;
+    return {
+      opens: count('opened'),
+      analyses: count('analysis_completed'),
+      rptDownloads: count('rpt_downloaded'),
+      rptMain: count('rpt_downloaded', 'main'),
+      rptGuide: count('rpt_downloaded', 'guide'),
+      exports: count('report_exported'),
+    };
+  }, [localEventsInWindow]);
+
+  const localToolBreakdown = useMemo(() => LOCAL_TOOLS.map(tool => {
+    const events = localEventsInWindow.filter(e => e.tool === tool.key);
+    const actionCount = (action) => events.filter(e => e.action === action).length;
+    const opens = actionCount('opened');
+    const analyses = actionCount('analysis_completed');
+    const rptDownloads = actionCount('rpt_downloaded');
+    const exports = actionCount('report_exported');
+    const other = events.length - opens - analyses - rptDownloads - exports;
+    const lastActive = events.reduce(
+      (latest, event) => (!latest || event.createdAt > latest ? event.createdAt : latest),
+      null,
+    );
+    return { ...tool, opens, analyses, rptDownloads, exports, other, lastActive };
+  }), [localEventsInWindow]);
 
   const passFilters = useCallback((r) => {
     if (icbFilter && r.icbName !== icbFilter) return false;
@@ -501,6 +558,59 @@ const AdminDashboard = () => {
               <X size={12} /> Clear
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Local browser tools: kept separate from national lookup totals. */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <Activity size={16} className="text-emerald-600" />
+          <div>
+            <h4 className="text-sm font-bold text-slate-700">Local tool usage</h4>
+            <p className="text-[11px] text-slate-400">Selected timeframe · recorded from this release onward</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <StatCard icon={Activity} tone="emerald" label="Tool opens" value={num(localToolKpis.opens)} sub="navigation entries" />
+          <StatCard icon={TrendingUp} tone="blue" label="Analyses run" value={num(localToolKpis.analyses)} sub="upload or sample" />
+          <StatCard
+            icon={Download}
+            tone="amber"
+            label="RPT downloads"
+            value={num(localToolKpis.rptDownloads)}
+            sub={`${num(localToolKpis.rptMain)} main · ${num(localToolKpis.rptGuide)} guide`}
+          />
+          <StatCard icon={Download} tone="purple" label="Report exports" value={num(localToolKpis.exports)} sub="PDF or workbook" />
+        </div>
+
+        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-100 text-slate-600">
+              <tr>
+                <th className="text-left px-3 py-2">Local tool</th>
+                <th className="text-right px-3 py-2">Opens</th>
+                <th className="text-right px-3 py-2">Analyses</th>
+                <th className="text-right px-3 py-2">RPT downloads</th>
+                <th className="text-right px-3 py-2">Exports</th>
+                <th className="text-right px-3 py-2">Other actions</th>
+                <th className="text-left px-3 py-2">Last active</th>
+              </tr>
+            </thead>
+            <tbody>
+              {localToolBreakdown.map(tool => (
+                <tr key={tool.key} className="border-t border-slate-100 hover:bg-slate-50">
+                  <td className="px-3 py-2 font-medium text-slate-800">{tool.label}</td>
+                  <td className="px-3 py-2 text-right text-slate-600">{num(tool.opens)}</td>
+                  <td className="px-3 py-2 text-right text-blue-700 font-medium">{num(tool.analyses)}</td>
+                  <td className="px-3 py-2 text-right text-amber-700 font-medium">{num(tool.rptDownloads)}</td>
+                  <td className="px-3 py-2 text-right text-purple-700">{num(tool.exports)}</td>
+                  <td className="px-3 py-2 text-right text-slate-500">{num(tool.other)}</td>
+                  <td className="px-3 py-2 text-slate-500">{fmtDate(tool.lastActive)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
 

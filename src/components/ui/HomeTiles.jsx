@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   ArrowRight, BarChart3, Activity, Users, Upload,
-  AlertTriangle, Sparkles, Info, FileSpreadsheet,
+  AlertTriangle, Sparkles, Info, FileSpreadsheet, Heart,
 } from 'lucide-react';
 import logo from '../../assets/logo.png';
 
@@ -15,12 +15,14 @@ import logo from '../../assets/logo.png';
  *   disclaimerAccepted                    — bool
  *   onAcceptDisclaimer                    — () => void
  *   onLearnMore                           — () => void (opens AboutModal)
+ *   onOpenTestimonial                     — () => void (opens TestimonialModal)
  */
 const HomeTiles = ({
   onSelectTool,
   disclaimerAccepted,
   onAcceptDisclaimer,
   onLearnMore,
+  onOpenTestimonial,
 }) => {
   const handleSelect = (dataSource, mainTab) => {
     if (!disclaimerAccepted) return;
@@ -46,6 +48,18 @@ const HomeTiles = ({
           <Info size={14} />
           Learn more
         </button>
+        {onOpenTestimonial && (
+          <div className="mt-1.5">
+            <button
+              type="button"
+              onClick={onOpenTestimonial}
+              className="inline-flex items-center gap-1.5 rounded text-xs text-slate-500 hover:text-rose-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
+            >
+              <Heart size={13} aria-hidden="true" />
+              Has CAIP helped you? You’re welcome to share a short testimonial.
+            </button>
+          </div>
+        )}
         <p className="mt-3 text-sm sm:text-base text-slate-500 sm:whitespace-nowrap">
           Pick the tool you'd like to use. Each one is free, browser-based, and built for general practice.
         </p>

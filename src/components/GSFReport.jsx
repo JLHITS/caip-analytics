@@ -10,6 +10,7 @@ import html2canvas from 'html2canvas';
 import Card from './ui/Card';
 import GSFGuideModal from './modals/GSFGuideModal';
 import { trackEvent } from '../firebase/config';
+import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../utils/localToolAnalytics';
 import tppLogo from '../assets/tpp.webp';
 import rptFileUrl from '../assets/gsf.rpt?url';
 import {
@@ -88,7 +89,13 @@ export default function GSFReport() {
       setIsViewingExample(false);
       setFileName(file.name);
       setActiveTab('overview');
-      trackEvent('gsf_file_uploaded', { patient_count: parsed.patients.length });
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.GSF,
+        action: 'analysis_completed',
+        eventName: 'gsf_file_uploaded',
+        source: 'upload',
+        params: { file_count: 1 },
+      });
     } catch (err) {
       setError(err.message || 'Failed to parse file.');
     } finally {
@@ -124,7 +131,12 @@ export default function GSFReport() {
     setFileName('Example GSF register');
     setActiveTab('overview');
     setError(null);
-    trackEvent('gsf_sample_loaded');
+    trackLocalToolEvent({
+      tool: LOCAL_TOOL_IDS.GSF,
+      action: 'analysis_completed',
+      eventName: 'gsf_sample_loaded',
+      source: 'sample',
+    });
   }, []);
 
   const handleReset = useCallback(() => {
@@ -153,7 +165,6 @@ export default function GSFReport() {
 
   const exportToPDF = useCallback(async () => {
     setExporting(true);
-    trackEvent('gsf_pdf_exported');
     const previousTab = activeTab;
     try {
       // Ensure the printable report is rendered (it only mounts on the print tab)
@@ -219,6 +230,13 @@ export default function GSFReport() {
       }
 
       pdf.save('GSF-Register-Summary.pdf');
+      trackLocalToolEvent({
+        tool: LOCAL_TOOL_IDS.GSF,
+        action: 'report_exported',
+        eventName: 'gsf_pdf_exported',
+        surface: 'main',
+        params: { export_format: 'pdf' },
+      });
     } catch (err) {
       console.error('GSF PDF export error:', err);
       setError('Failed to export PDF. Please try again.');
@@ -340,14 +358,27 @@ export default function GSFReport() {
             <a
               href={rptFileUrl}
               download="GSF Register All Patients.rpt"
-              onClick={() => trackEvent('gsf_rpt_downloaded')}
+              onClick={() => trackLocalToolEvent({
+                tool: LOCAL_TOOL_IDS.GSF,
+                action: 'rpt_downloaded',
+                eventName: 'gsf_rpt_downloaded',
+                surface: 'main',
+              })}
               className="flex items-center justify-center gap-2 px-4 py-3 bg-amber-600 border border-amber-600 rounded-xl text-sm font-semibold text-white hover:bg-amber-700 transition-colors shadow-sm"
             >
               <Download size={18} />
               Download SystmOne Report (.rpt)
             </a>
             <button
-              onClick={() => { setShowGuide(true); trackEvent('gsf_guide_opened'); }}
+              onClick={() => {
+                setShowGuide(true);
+                trackLocalToolEvent({
+                  tool: LOCAL_TOOL_IDS.GSF,
+                  action: 'guide_opened',
+                  eventName: 'gsf_guide_opened',
+                  surface: 'main',
+                });
+              }}
               className="flex items-center justify-center gap-2 px-4 py-3 bg-white border border-amber-300 rounded-xl text-sm font-medium text-amber-700 hover:bg-amber-50 transition-colors"
             >
               <HelpCircle size={18} />

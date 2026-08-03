@@ -20,7 +20,6 @@ import MetricCard from './ui/MetricCard';
 import Toast from './ui/Toast';
 import NationalLoader from './ui/NationalLoader';
 import SubscribeButton from './ui/SubscribeButton';
-import NationalScorecard from './NationalScorecard';
 import NationalTelephony from './NationalTelephony';
 import NationalOnlineConsultations from './NationalOnlineConsultations';
 import NationalWorkforce from './NationalWorkforce';
@@ -80,8 +79,6 @@ import { commonOptions, donutOptions, gpBandOptions } from '../constants/chartCo
  * Unified hub combining appointment, telephony, and online consultation data
  * All data is loaded upfront for seamless tab switching
  */
-// localStorage key for the new-vs-legacy view preference (opt-in beta)
-const VIEW_MODE_STORAGE_KEY = 'caipNationalViewMode';
 // React only needs the active full snapshot. The repository keeps the current
 // and previous snapshots in its LRU, so retaining another React copy could leave
 // three distinct national months reachable after navigation on memory-tight iPads.
@@ -453,33 +450,8 @@ const NationalDemandCapacity = ({
   const [selectedPractice, setSelectedPractice] = useState(null);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
 
-  // View mode: 'new' scorecard overview vs 'legacy' tabbed view (opt-in beta)
-  const [viewMode, setViewMode] = useState(() => {
-    try {
-      return localStorage.getItem(VIEW_MODE_STORAGE_KEY) === 'new' ? 'new' : 'legacy';
-    } catch {
-      return 'legacy';
-    }
-  });
-
   // Sub-tab navigation
-  const [activeSubTab, setActiveSubTab] = useState(viewMode === 'new' ? 'overview' : 'appointments');
-
-  const switchViewMode = useCallback((mode) => {
-    setViewMode(mode);
-    try {
-      localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
-    } catch {
-      // localStorage unavailable (private browsing) - preference just won't persist
-    }
-    trackEvent('national_view_mode_changed', { mode });
-    setActiveSubTab(prev => {
-      if (mode === 'new') {
-        return ['compare', 'analysis'].includes(prev) ? prev : 'overview';
-      }
-      return prev === 'overview' ? 'appointments' : prev;
-    });
-  }, []);
+  const [activeSubTab, setActiveSubTab] = useState('appointments');
 
   // Workforce cross-over metrics (exposed from NationalWorkforce component)
   const [loadedWorkforceMetrics, setLoadedWorkforceMetrics] = useState(null);
@@ -528,21 +500,8 @@ const NationalDemandCapacity = ({
   // SUB-TABS CONFIGURATION
   // ========================================
 
-  // Build SUB_TABS dynamically to include Analysis when available.
-  // The new scorecard view collapses the data-source tabs into Overview;
-  // trends and forecasts live inside each metric's drill-in panel there.
+  // Build the classic data-source tabs dynamically to include Analysis when available.
   const SUB_TABS = useMemo(() => {
-    if (viewMode === 'new') {
-      const tabs = [
-        { id: 'overview', label: 'Overview', icon: BarChart3, color: 'blue' },
-        { id: 'compare', label: 'Compare', icon: Users, color: 'blue' },
-      ];
-      if (hasExistingAnalysis) {
-        tabs.push({ id: 'analysis', label: 'Analysis', icon: Sparkles, color: 'purple' });
-      }
-      return tabs;
-    }
-
     const tabs = [
       { id: 'appointments', label: 'Appointments', icon: Calendar, color: 'blue' },
       { id: 'telephony', label: 'Telephony', icon: Phone, color: 'blue' },
@@ -559,7 +518,7 @@ const NationalDemandCapacity = ({
     }
 
     return tabs;
-  }, [hasExistingAnalysis, viewMode]);
+  }, [hasExistingAnalysis]);
 
   // ========================================
   // DATA LOADING
@@ -1605,20 +1564,6 @@ const NationalDemandCapacity = ({
     }).sort((a, b) => (b.listSize || 0) - (a.listSize || 0));
   }, [isPcnSelected, currentPcnMemberOdsCodes, appointmentData, selectedMonth, telephonyByOds, ocByOds, workforceByOds]);
 
-  // Workforce snapshot for the scorecard overview (new view)
-  const scorecardWorkforce = useMemo(() => {
-    if (!selectedPractice) return null;
-    const workforcePractice = isPcnSelected
-      ? pcnWorkforceRecord
-      : workforceByOds.get(selectedPractice.odsCode);
-    const gpWte = workforcePractice?.workforce?.totals?.totalWteGP || 0;
-    const listSize = practiceMetrics?.listSize || workforcePractice?.listSize || 0;
-    return {
-      gpWte,
-      patientsPerGpWte: gpWte > 0 && listSize > 0 ? listSize / gpWte : null,
-    };
-  }, [selectedPractice, workforceByOds, practiceMetrics, isPcnSelected, pcnWorkforceRecord]);
-
   const pcnAverages = useMemo(() => {
     if (!appointmentData[selectedMonth] || !selectedPractice) return null;
     const currentData = appointmentData[selectedMonth];
@@ -2355,31 +2300,6 @@ const NationalDemandCapacity = ({
                 </button>
               )}
             </div>
-            {/* New / Legacy view toggle */}
-            <div
-              className="flex items-center flex-shrink-0 rounded-lg bg-white/15 border border-white/30 p-0.5"
-              title="Switch between the new scorecard overview (beta) and the classic tabbed view"
-            >
-              <button
-                onClick={() => switchViewMode('new')}
-                className={`px-3 py-2 rounded-md text-xs font-semibold transition-colors ${
-                  viewMode === 'new' ? 'bg-white text-blue-700 shadow-sm' : 'text-blue-100 hover:text-white'
-                }`}
-              >
-                <span className="inline-flex items-center gap-1">
-                  <Sparkles size={12} />
-                  New
-                </span>
-              </button>
-              <button
-                onClick={() => switchViewMode('legacy')}
-                className={`px-3 py-2 rounded-md text-xs font-semibold transition-colors ${
-                  viewMode === 'legacy' ? 'bg-white text-blue-700 shadow-sm' : 'text-blue-100 hover:text-white'
-                }`}
-              >
-                Classic
-              </button>
-            </div>
           </div>
 
           {/* Search Results & Bookmarks Dropdown */}
@@ -2787,7 +2707,7 @@ const NationalDemandCapacity = ({
           const Icon = tab.icon;
           const isActive = activeSubTab === tab.id;
           // Disable data tabs until a practice is selected
-          const requiresPractice = ['overview', 'appointments', 'telephony', 'online-consultations', 'workforce', 'trends', 'forecasting', 'compare'].includes(tab.id);
+          const requiresPractice = ['appointments', 'telephony', 'online-consultations', 'workforce', 'trends', 'forecasting', 'compare'].includes(tab.id);
           const isDisabled = tab.disabled || (requiresPractice && !selectedPractice);
 
           return (
@@ -2859,25 +2779,6 @@ const NationalDemandCapacity = ({
             </div>
           </div>
         </Card>
-      )}
-
-      {/* ========================================
-          OVERVIEW TAB (new scorecard view)
-          ======================================== */}
-      {viewMode === 'new' && activeSubTab === 'overview' && selectedPractice && practiceMetrics && (
-        <NationalScorecard
-          practiceMetrics={practiceMetrics}
-          nationalMetricArrays={nationalMetricArrays}
-          historicalData={historicalTimelineData}
-          workforce={scorecardWorkforce}
-          selectedMonth={selectedMonth}
-          entityLabel={isPcnSelected ? 'PCNs' : 'practices'}
-          onOpenLegacyTab={(tabId) => {
-            switchViewMode('legacy');
-            setActiveSubTab(tabId);
-            trackTabView('national', tabId);
-          }}
-        />
       )}
 
       {/* ========================================
@@ -3921,6 +3822,103 @@ const NationalDemandCapacity = ({
                         Select {URGENCY_DATA_FIRST_MONTH} or later to see them. The national category mix below is available for every month.
                       </p>
                     </div>
+                  </div>
+                </Card>
+              )}
+
+              {/* Current-month member practice access measures for a selected PCN */}
+              {isPcnSelected && pcnMemberRows.length > 0 && (
+                <Card>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between mb-4">
+                    <div>
+                      <h3 className="font-bold text-slate-700 flex items-center gap-2">
+                        <Users size={18} className="text-red-600" />
+                        Member Practice Urgent Access
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-1">
+                        All {pcnMemberRows.length} practices in this PCN for {selectedMonth}. Membership updates with the selected month.
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-slate-500 sm:text-right">
+                      Urgent same-day is coloured against the {URGENT_SAME_DAY_TARGET_PCT}% target;<br className="hidden sm:block" />
+                      other access percentages are coloured against England.
+                    </p>
+                  </div>
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full min-w-[1050px] text-sm">
+                      <caption className="sr-only">
+                        Clinically urgent and non-urgent access measures for every member practice in the selected PCN
+                      </caption>
+                      <thead className="bg-slate-50 text-xs text-slate-600">
+                        <tr>
+                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">Practice</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Urgent appointments</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold" title={`Clinically urgent appointments dealt with on the day of booking. Target ${URGENT_SAME_DAY_TARGET_PCT}%`}>
+                            Urgent same day
+                          </th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Urgent within 7 days</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Urgent within 14 days</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Non-urgent appointments</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Non-urgent within 7 days</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Non-urgent within 14 days</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {pcnMemberRows.map(row => {
+                          const sameDayStanding = urgentSameDayStanding(row.urgentSameDayPct);
+                          const within7Standing = urgencyStanding(
+                            row.nonUrgentWithin7DaysPct,
+                            nationalUrgency?.nonUrgent?.within7DaysPct ?? null,
+                          );
+                          const within14Standing = urgencyStanding(
+                            row.nonUrgentWithin14DaysPct,
+                            nationalUrgency?.nonUrgent?.within14DaysPct ?? null,
+                          );
+                          const urgentWithin7Standing = urgencyStanding(
+                            row.urgentWithin7DaysPct,
+                            nationalUrgency?.urgent?.within7DaysPct ?? null,
+                          );
+                          const urgentWithin14Standing = urgencyStanding(
+                            row.urgentBookingWait?.within14DaysPct ?? null,
+                            nationalUrgency?.urgent?.within14DaysPct ?? null,
+                          );
+                          return (
+                            <tr key={row.odsCode} className="hover:bg-slate-50/70">
+                              <th scope="row" className="px-3 py-2.5 text-left font-medium text-slate-800">
+                                <span className="block max-w-xs truncate" title={row.gpName}>{row.gpName}</span>
+                                <span className="block text-[11px] font-normal text-slate-500">{row.odsCode}</span>
+                              </th>
+                              <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
+                                {row.urgentAppts != null ? row.urgentAppts.toLocaleString() : 'N/A'}
+                              </td>
+                              <td className="px-3 py-2.5 text-right tabular-nums">
+                                <span
+                                  className={`inline-flex min-w-14 justify-end rounded border px-2 py-0.5 font-semibold ${sameDayStanding.ring} ${sameDayStanding.text}`}
+                                  title={sameDayStanding.label}
+                                >
+                                  {formatMetricValue(row.urgentSameDayPct, 'percent1')}
+                                </span>
+                              </td>
+                              <td className={`px-3 py-2.5 text-right tabular-nums font-semibold ${urgentWithin7Standing.text}`} title={urgentWithin7Standing.label}>
+                                {formatMetricValue(row.urgentWithin7DaysPct, 'percent1')}
+                              </td>
+                              <td className={`px-3 py-2.5 text-right tabular-nums font-semibold ${urgentWithin14Standing.text}`} title={urgentWithin14Standing.label}>
+                                {formatMetricValue(row.urgentBookingWait?.within14DaysPct ?? null, 'percent1')}
+                              </td>
+                              <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
+                                {row.nonUrgentPublishedAppts != null ? row.nonUrgentPublishedAppts.toLocaleString() : 'N/A'}
+                              </td>
+                              <td className={`px-3 py-2.5 text-right tabular-nums font-semibold ${within7Standing.text}`} title={within7Standing.label}>
+                                {formatMetricValue(row.nonUrgentWithin7DaysPct, 'percent1')}
+                              </td>
+                              <td className={`px-3 py-2.5 text-right tabular-nums font-semibold ${within14Standing.text}`} title={within14Standing.label}>
+                                {formatMetricValue(row.nonUrgentWithin14DaysPct, 'percent1')}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </Card>
               )}

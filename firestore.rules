@@ -21,7 +21,8 @@ service cloud.firestore {
       allow write: if true;
     }
 
-    // Append-only data look-up event log (admin dashboard analytics).
+    // Append-only national look-up + local-tool event log (admin analytics).
+    // `eventType` keeps the two streams separate in the dashboard.
     // Immutable: clients may append and read, but never edit or delete.
     match /usageEvents/{doc} {
       allow read: if true;
