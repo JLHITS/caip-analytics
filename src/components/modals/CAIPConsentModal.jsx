@@ -1,6 +1,10 @@
 import React from 'react';
-import { AlertTriangle, Sparkles, ExternalLink } from 'lucide-react';
+import { AlertTriangle, Sparkles, ExternalLink, BadgeCheck } from 'lucide-react';
 import { NHS_BLUE } from '../../constants/colors';
+import {
+  CAIP_ANALYSIS_INFO_HEADING,
+  CAIP_ANALYSIS_INFO_PARAGRAPHS,
+} from '../../constants/caipAnalysisInfo';
 
 /**
  * CAIP Analysis Consent Modal
@@ -17,7 +21,7 @@ const CAIPConsentModal = ({ isOpen, onClose, onProceed, onOpenFeedback, practice
       onClick={onClose}
     >
       <div
-        className="relative bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 animate-in zoom-in-95 duration-200"
+        className="relative bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
         onClick={e => e.stopPropagation()}
       >
         {/* Header with gradient background */}
@@ -28,6 +32,21 @@ const CAIPConsentModal = ({ isOpen, onClose, onProceed, onOpenFeedback, practice
           <div>
             <h3 className="text-xl font-bold text-slate-800">CAIP Analysis</h3>
             <p className="text-sm text-slate-500">AI-Powered Demand & Capacity Analysis</p>
+          </div>
+        </div>
+
+        {/* What this analysis actually is */}
+        <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-3 mb-4">
+          <div className="flex items-start gap-2">
+            <BadgeCheck className="text-indigo-500 flex-shrink-0 mt-0.5" size={18} />
+            <div className="text-sm">
+              <p className="font-semibold text-indigo-800">{CAIP_ANALYSIS_INFO_HEADING}</p>
+              <div className="text-indigo-700 space-y-1.5 mt-1">
+                {CAIP_ANALYSIS_INFO_PARAGRAPHS.map(paragraph => (
+                  <p key={paragraph}>{paragraph}</p>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 

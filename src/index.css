@@ -7,6 +7,24 @@
   100% { background-position: -200% 0; }
 }
 
+/* Indeterminate progress stripe on the CAIP analysis banner while it generates. */
+@keyframes caip-progress {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(400%); }
+}
+
+.animate-caip-progress {
+  animation: caip-progress 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-caip-progress {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+}
+
 .surgery-runner-button {
   image-rendering: pixelated;
   box-shadow:

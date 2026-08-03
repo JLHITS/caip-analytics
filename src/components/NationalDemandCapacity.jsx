@@ -70,6 +70,10 @@ import {
 } from '../utils/pcnAggregation';
 
 // Constants imports
+import {
+  CAIP_ANALYSIS_INFO_HEADING,
+  CAIP_ANALYSIS_INFO_PARAGRAPHS,
+} from '../constants/caipAnalysisInfo';
 import { NHS_BLUE, NHS_GREEN, NHS_RED, NHS_AMBER, GP_BAND_RED, GP_BAND_AMBER, GP_BAND_GREEN, GP_BAND_BLUE } from '../constants/colors';
 import { COMPARISON_COLORS } from '../constants/colors';
 import { commonOptions, donutOptions, gpBandOptions } from '../constants/chartConfigs';
@@ -495,6 +499,8 @@ const NationalDemandCapacity = ({
   const [aiReport, setAiReport] = useState(null);
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiError, setAiError] = useState(null);
+  const [showAnalysisInfo, setShowAnalysisInfo] = useState(false);
+  const analysisInfoRef = useRef(null);
   const [savedAnalysis, setSavedAnalysis] = useState(null);
   const [hasExistingAnalysis, setHasExistingAnalysis] = useState(false);
   const [isAnalysisStale, setIsAnalysisStale] = useState(false);
@@ -1063,6 +1069,25 @@ const NationalDemandCapacity = ({
       gaps: supplementalGaps,
     };
   }, [telephonyData, ocData, telephonyDataGaps, ocDataGaps]);
+
+  // Dismiss the analysis info popover on outside click or Escape.
+  useEffect(() => {
+    if (!showAnalysisInfo) return undefined;
+
+    const handlePointerDown = (event) => {
+      if (!analysisInfoRef.current?.contains(event.target)) setShowAnalysisInfo(false);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setShowAnalysisInfo(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showAnalysisInfo]);
 
   const caipAnalysisDisabledReason = !selectedPractice
     ? 'Select a practice first'
@@ -1851,6 +1876,7 @@ const NationalDemandCapacity = ({
     aiRequestAbortRef.current = null;
     setIsAiLoading(false);
     setAiError(null);
+    setShowAnalysisInfo(false);
     setShowAIConsent(false);
 
     return () => {
@@ -2658,57 +2684,116 @@ const NationalDemandCapacity = ({
 
       {/* CAIP AI Analysis Banner - prominent call-to-action above the tab menu */}
       {selectedPractice && (
-        <button
-          onClick={handleCAIPAnalysisClick}
-          disabled={isCAIPAnalysisDisabled}
-          className={`group relative w-full overflow-hidden rounded-xl px-5 py-4 text-left transition-all duration-300
-            ${isCAIPAnalysisDisabled && !isAiLoading
-              ? 'bg-slate-100 cursor-not-allowed'
-              : hasExistingAnalysis
-                ? 'bg-gradient-to-r from-green-600 to-emerald-600 shadow-lg shadow-green-500/25 hover:shadow-green-500/40'
-                : 'bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 shadow-lg shadow-purple-500/25 hover:shadow-purple-500/40'
-            }`}
-          title={caipAnalysisDisabledReason}
-        >
-          {/* Animated sparkle background */}
-          {!isCAIPAnalysisDisabled && !hasExistingAnalysis && (
-            <div className="absolute inset-0 bg-gradient-to-r from-purple-400/20 via-pink-400/20 to-blue-400/20 animate-pulse" />
-          )}
+        <div className="relative">
+          <button
+            onClick={handleCAIPAnalysisClick}
+            disabled={isCAIPAnalysisDisabled}
+            aria-busy={isAiLoading}
+            className={`group relative w-full overflow-hidden rounded-xl px-5 py-5 text-left transition-all duration-300
+              ${isAiLoading
+                ? 'bg-gradient-to-r from-indigo-500/70 to-blue-500/70 cursor-wait'
+                : isCAIPAnalysisDisabled
+                  ? 'bg-slate-100 cursor-not-allowed'
+                  : hasExistingAnalysis
+                    ? 'bg-gradient-to-r from-green-600 to-emerald-600 shadow-lg shadow-green-500/25 hover:shadow-green-500/40'
+                    : 'bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 shadow-lg shadow-purple-500/25 hover:shadow-purple-500/40'
+              }`}
+            title={isAiLoading ? 'Analysis in progress — please wait' : caipAnalysisDisabledReason}
+          >
+            {/* Animated sparkle background */}
+            {!isCAIPAnalysisDisabled && !hasExistingAnalysis && (
+              <div className="absolute inset-0 bg-gradient-to-r from-purple-400/20 via-pink-400/20 to-blue-400/20 animate-pulse" />
+            )}
 
-          <div className="relative flex items-center gap-4">
-            <div className={`flex-shrink-0 w-12 h-12 rounded-xl flex items-center justify-center ${isCAIPAnalysisDisabled && !isAiLoading ? 'bg-slate-200' : 'bg-white/20'}`}>
-              {isAiLoading || (workforceLoading && selectedPractice) ? (
-                <Loader2 size={24} className={`animate-spin ${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-400' : 'text-white'}`} />
-              ) : (
-                <Sparkles size={24} className={`${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-400' : 'text-white'} ${!isCAIPAnalysisDisabled && !hasExistingAnalysis ? 'animate-pulse' : ''}`} />
+            <div className="relative flex items-center gap-4">
+              <div className={`flex-shrink-0 w-12 h-12 rounded-xl flex items-center justify-center ${isCAIPAnalysisDisabled && !isAiLoading ? 'bg-slate-200' : 'bg-white/20'}`}>
+                {isAiLoading || (workforceLoading && selectedPractice) ? (
+                  <Loader2 size={24} className={`animate-spin ${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-400' : 'text-white'}`} />
+                ) : (
+                  <Sparkles size={24} className={`${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-400' : 'text-white'} ${!isCAIPAnalysisDisabled && !hasExistingAnalysis ? 'animate-pulse' : ''}`} />
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <div className={`font-bold text-base sm:text-lg ${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-500' : 'text-white'}`}>
+                  {isAiLoading
+                    ? 'Generating CAIP AI Analysis…'
+                    : workforceLoading
+                      ? 'Loading practice data…'
+                      : hasExistingAnalysis
+                        ? 'View CAIP AI Analysis'
+                        : 'Generate CAIP AI Analysis'}
+                </div>
+                <div className={`text-xs sm:text-sm ${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-400' : 'text-white/85'}`}>
+                  {isAiLoading
+                    ? 'This usually takes up to a minute. Please stay on this page — the button is locked until it finishes.'
+                    : hasExistingAnalysis
+                      ? 'View the AI-written summary of this practice’s demand & capacity across all data sources.'
+                      : 'Get an AI-written summary of this practice’s demand & capacity across appointments, telephony, online consultations and workforce.'}
+                </div>
+              </div>
+
+              {isAiLoading ? (
+                <span className="relative flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-sm font-semibold text-white/90">
+                  <Loader2 size={16} className="animate-spin" />
+                  Working…
+                </span>
+              ) : !isCAIPAnalysisDisabled && (
+                <span className="relative flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-sm font-semibold text-white group-hover:bg-white/25 transition-colors">
+                  {hasExistingAnalysis ? 'View' : 'Generate'}
+                  <ChevronRight size={16} />
+                </span>
               )}
             </div>
 
-            <div className="flex-1 min-w-0">
-              <div className={`font-bold text-base sm:text-lg ${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-500' : 'text-white'}`}>
-                {isAiLoading
-                  ? 'Generating CAIP AI Analysis…'
-                  : workforceLoading
-                    ? 'Loading practice data…'
-                    : hasExistingAnalysis
-                      ? 'View CAIP AI Analysis'
-                      : 'Generate CAIP AI Analysis'}
+            {/* Indeterminate progress stripe so the wait reads as active work */}
+            {isAiLoading && (
+              <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/20 overflow-hidden">
+                <div className="h-full w-1/3 bg-white/70 animate-caip-progress" />
               </div>
-              <div className={`text-xs sm:text-sm ${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-400' : 'text-white/85'}`}>
-                {hasExistingAnalysis
-                  ? 'View the AI-written summary of this practice’s demand & capacity across all data sources.'
-                  : 'Get an AI-written summary of this practice’s demand & capacity across appointments, telephony, online consultations and workforce.'}
-              </div>
-            </div>
+            )}
+          </button>
 
-            {!(isCAIPAnalysisDisabled && !isAiLoading) && (
-              <span className="relative flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-sm font-semibold text-white group-hover:bg-white/25 transition-colors">
-                {hasExistingAnalysis ? 'View' : 'Generate'}
-                <ChevronRight size={16} />
-              </span>
+          {/* Sits outside the button above: a button cannot legally nest in a button */}
+          <div className="absolute top-1.5 right-2 z-10" ref={analysisInfoRef}>
+            <button
+              type="button"
+              onClick={() => setShowAnalysisInfo(value => !value)}
+              aria-expanded={showAnalysisInfo}
+              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors
+                ${isCAIPAnalysisDisabled && !isAiLoading
+                  ? 'text-slate-400 hover:bg-slate-200'
+                  : 'text-white/80 hover:text-white hover:bg-white/20'}`}
+            >
+              <Info size={12} />
+              <span className="hidden sm:inline">More info about the analysis</span>
+            </button>
+
+            {showAnalysisInfo && (
+              <div
+                role="tooltip"
+                className="absolute right-0 top-full mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xl"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-sm font-semibold text-slate-800">{CAIP_ANALYSIS_INFO_HEADING}</p>
+                  <button
+                    type="button"
+                    onClick={() => setShowAnalysisInfo(false)}
+                    className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                    aria-label="Close"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <div className="mt-1.5 space-y-1.5 text-xs leading-relaxed text-slate-600">
+                  {CAIP_ANALYSIS_INFO_PARAGRAPHS.map(paragraph => (
+                    <p key={paragraph}>{paragraph}</p>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
-        </button>
+        </div>
       )}
 
       {/* Sub-Tab Navigation */}
