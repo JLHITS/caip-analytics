@@ -14,30 +14,34 @@ const __dirname = path.dirname(__filename);
 const PRACTICE_ODS = 'C82040';
 const MONTH = 'December 2025';
 
+const loadIndexedSnapshot = (dataset, month) => {
+  const index = JSON.parse(fs.readFileSync(
+    path.join(__dirname, `../public/data/v2/${dataset}/index.json`),
+    'utf-8',
+  ));
+  const entry = index.months.find((candidate) => candidate.label === month);
+  if (!entry?.snapshot?.url) {
+    throw new Error(`${dataset} has no published snapshot for ${month}`);
+  }
+  return JSON.parse(fs.readFileSync(
+    path.join(__dirname, '../public', entry.snapshot.url.replace(/^\//, '')),
+    'utf-8',
+  ));
+};
+
 console.log(`\nTesting with ACTUAL calculatePracticeMetrics function\n`);
 console.log(`Practice: ${PRACTICE_ODS}`);
 console.log(`Month: ${MONTH}\n`);
 
 // Load data
-const apptData = JSON.parse(fs.readFileSync(
-  path.join(__dirname, '../public/data/appointments/December_2025.json'),
-  'utf-8'
-));
-
-const telData = JSON.parse(fs.readFileSync(
-  path.join(__dirname, '../public/data/telephony.json'),
-  'utf-8'
-));
-
-const ocData = JSON.parse(fs.readFileSync(
-  path.join(__dirname, '../public/data/online-consultations.json'),
-  'utf-8'
-));
+const apptData = loadIndexedSnapshot('appointments', MONTH);
+const telData = loadIndexedSnapshot('telephony', MONTH);
+const ocData = loadIndexedSnapshot('online-consultations', MONTH);
 
 // Find practice data
 const practice = apptData.practices.find(p => p.odsCode === PRACTICE_ODS);
-const telPractice = telData[MONTH]?.practices?.find(p => p.odsCode === PRACTICE_ODS);
-const ocPractice = ocData[MONTH]?.practices?.find(p => p.odsCode === PRACTICE_ODS);
+const telPractice = telData.practices?.find(p => p.odsCode === PRACTICE_ODS);
+const ocPractice = ocData.practices?.find(p => p.odsCode === PRACTICE_ODS);
 
 if (!practice) {
   console.error('Practice not found!');

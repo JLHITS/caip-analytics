@@ -15,26 +15,42 @@ The React Compiler is not enabled on this template because of its impact on dev 
 
 If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
 
-## Workforce Module (National Data)
+## National data artifacts
 
-The Workforce tab uses NHS England "General Practice workforce" practice-level data. Raw assets live in `src/assets/workforce/`:
+NHS source spreadsheets and CSVs under `src/assets/` are build-time inputs. The
+browser reads versioned JSON artifacts under `public/data/v2/`:
 
-- Workforce snapshot CSVs (monthly).
-- Definitions XLSX (column metadata).
+- Appointments: one content-hashed full snapshot on demand plus compact
+  content-hashed per-month trend slices.
+- Telephony and online consultations: one full selected snapshot plus compact
+  historical slices.
+- Workforce: a trimmed full snapshot for the requested or latest month.
 
-During `npm run preprocess` / `npm run build`, `scripts/preprocess-data.js` generates:
+Stable dataset indexes are revalidated by clients. Content-hashed snapshot and
+trend files are immutable, so a monthly release only downloads new artifacts for
+returning visitors. `public/data/workforce-definitions.json` remains the separate
+data dictionary.
 
-- `public/data/workforce-index.json` (month index)
-- `public/data/workforce/<Month>.json` (normalized workforce data)
-- `public/data/workforce-definitions.json` (data dictionary + mapping)
+The production build compares a deterministic SHA-256 fingerprint of every
+national source file and its producer/parser code with
+`public/data/v2/build-inputs.json`. Matching, fully verified committed artifacts
+skip preprocessing; changed inputs trigger an all-dataset verified rebuild.
+`SKIP_PREPROCESS=1` never bypasses fingerprint or integrity failures.
 
-Key logic:
+Useful commands:
 
-- Schema + role mapping: `src/utils/workforceSchema.js`
-- Parsing + normalization: `src/utils/workforceParser.js`
-- Metrics + capacity model: `src/utils/workforceMetrics.js`
-- UI: `src/components/NationalWorkforce.jsx`
+- `npm run preprocess` — rebuild and verify every national dataset, then update
+  the committed input fingerprint.
+- `npm run preprocess:appointments` — rebuild and verify appointments only.
+- `npm run verify:data` — verify every published v2 artifact, manifest, size
+  budget and the input fingerprint.
+- `npm test` — run the Node test suite.
 
-Tests (no need to run unless desired):
+Key implementation files:
 
-- `npm test` (Node's built-in test runner)
+- Runtime repositories: `src/data/nationalDataRepository.js` and
+  `src/data/supplementalDataRepository.js`.
+- Artifact contracts: `src/data/appointmentTrendSchema.js` and
+  `src/data/supplementalDataSchema.js`.
+- Build pipeline: `scripts/preprocess-data.js` and `scripts/lib/`.
+- Monthly release instructions: `docs/MONTHLY_DATA_UPDATE.md`.

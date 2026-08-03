@@ -17,7 +17,7 @@ import {
 import Card from './ui/Card';
 import PracticeCentricLeaderboard from './ui/PracticeCentricLeaderboard';
 import { NHS_GREEN, NHS_RED } from '../constants/colors';
-import { parseNationalTelephonyData, getAverageWaitTimeBin, getAverageDurationBin } from '../utils/parseNationalTelephony';
+import { getAverageWaitTimeBin, getAverageDurationBin } from '../utils/parseNationalTelephony';
 import {
   calculateNationalRanking,
   calculateICBRanking,
@@ -30,7 +30,8 @@ import {
   getNationalMissedPct,
   calculateCallsSavedRanking
 } from '../utils/telephonyAnalysis';
-import { parsePopulationData, calculatePer1000, getWorkloadInterpretation } from '../utils/parsePopulationData';
+import { calculatePer1000, getWorkloadInterpretation } from '../utils/parsePopulationData';
+import { loadTelephonyDataSet } from '../data/supplementalDataRepository';
 
 // Register Chart.js components
 ChartJS.register(
@@ -43,44 +44,6 @@ ChartJS.register(
   Tooltip,
   Legend
 );
-
-// Import the Excel files
-import octData from '../assets/telephony/Cloud Based Telephony Publication Summary October 2025_v2.xlsx?url';
-import novData from '../assets/telephony/Cloud Based Telephony Publication Summary November 2025.xlsx?url';
-import decData from '../assets/telephony/Cloud Based Telephony Publication Summary December 2025.xlsx?url';
-import jan26Data from '../assets/telephony/Cloud Based Telephony Publication Summary January 2026.xlsx?url';
-import feb26Data from '../assets/telephony/Cloud Based Telephony Publication Summary February 2026.xlsx?url';
-import mar26Data from '../assets/telephony/Cloud Based Telephony Publication Summary March 2026.xlsx?url';
-import apr26Data from '../assets/telephony/Cloud Based Telephony Publication Summary April 2026.xlsx?url';
-import may26Data from '../assets/telephony/Cloud Based Telephony Publication Summary May 2026.xlsx?url';
-import jun26Data from '../assets/telephony/Cloud Based Telephony Publication Summary June 2026.xlsx?url';
-
-// Import population CSV files
-import octPopData from '../assets/population/PracPopOct.csv?url';
-import novPopData from '../assets/population/PracPopNov.csv?url';
-import decPopData from '../assets/population/PracPopDec.csv?url';
-import jan26PopData from '../assets/population/PracPopJan26.csv?url';
-import feb26PopData from '../assets/population/PracPopFeb26.csv?url';
-import mar26PopData from '../assets/population/PracPopMar26.csv?url';
-import apr26PopData from '../assets/population/PracPopApr26.csv?url';
-import may26PopData from '../assets/population/PracPopMay26.csv?url';
-import jun26PopData from '../assets/population/PracPopJun26.csv?url';
-
-// Month data mapping - ordered from oldest to newest for charts
-const MONTH_DATA = {
-  'June 2026': { telephony: jun26Data, population: jun26PopData },
-  'May 2026': { telephony: may26Data, population: may26PopData },
-  'April 2026': { telephony: apr26Data, population: apr26PopData },
-  'March 2026': { telephony: mar26Data, population: mar26PopData },
-  'February 2026': { telephony: feb26Data, population: feb26PopData },
-  'January 2026': { telephony: jan26Data, population: jan26PopData },
-  'December 2025': { telephony: decData, population: decPopData },
-  'November 2025': { telephony: novData, population: novPopData },
-  'October 2025': { telephony: octData, population: octPopData }
-};
-
-// Ordered months for charts (oldest first)
-const MONTHS_ORDERED = ['October 2025', 'November 2025', 'December 2025', 'January 2026', 'February 2026', 'March 2026', 'April 2026', 'May 2026', 'June 2026'];
 
 function getNationalTelephonySummary(monthData) {
   if (!monthData) return null;
@@ -139,15 +102,22 @@ const NationalTelephony = ({
   parentCompareMode, // Optional: controlled compare mode from parent component
   parentTimeRangeMonths, // Optional: controlled time range months from parent component
   workforceMetrics, // Optional: workforce cross-over metrics from parent
+  retryToken = 0, // Parent-visible retry control for hidden embedded tabs
 }) => {
   const [allMonthsData, setAllMonthsData] = useState({}); // Store all months data
+  const [availableMonths, setAvailableMonths] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [initialRetry, setInitialRetry] = useState(0);
+  const [snapshotRetry, setSnapshotRetry] = useState(0);
+  const [dataGaps, setDataGaps] = useState([]);
+  const [dataSetVersion, setDataSetVersion] = useState(0);
   const [showCallsSavedTooltip, setShowCallsSavedTooltip] = useState(false);
   const [showInterpretationTooltip, setShowInterpretationTooltip] = useState(false);
   const [showCoveragePopup, setShowCoveragePopup] = useState(false);
   const [showBookmarks, setShowBookmarks] = useState(true);
-  const [localSelectedMonth, setLocalSelectedMonth] = useState('June 2026');
+  const [localSelectedMonth, setLocalSelectedMonth] = useState(null);
   const [localCompareWithPrevious, setLocalCompareWithPrevious] = useState(true);
 
   // Use parent-controlled values if provided, otherwise use local state
@@ -167,6 +137,15 @@ const NationalTelephony = ({
 
   // Local selected practice - synced with shared state
   const [selectedPractice, setSelectedPracticeLocal] = useState(null);
+  const dataSetReadyRef = useRef(false);
+  const activeFullMonthRef = useRef(null);
+  const initialSelectedMonthRef = useRef(parentSelectedMonth || null);
+  const initialLoadGenerationRef = useRef(0);
+  const snapshotLoadGenerationRef = useRef(0);
+  const onDataLoadedRef = useRef(onDataLoaded);
+  const onLoadingChangeRef = useRef(onLoadingChange);
+  onDataLoadedRef.current = onDataLoaded;
+  onLoadingChangeRef.current = onLoadingChange;
 
   // Sync local practice with shared state when data loads or shared practice changes.
   // Runs before paint (useLayoutEffect) so that switching to a practice with no
@@ -215,7 +194,11 @@ const NationalTelephony = ({
   ];
 
   // Get current data based on selected month
-  const data = allMonthsData[selectedMonth] || null;
+  const selectedMonthData = allMonthsData[selectedMonth] || null;
+  const data = selectedMonthData?.dataKind === 'snapshot' ? selectedMonthData : null;
+  const selectedMonthNotPublished = Boolean(
+    selectedMonth && availableMonths.length > 0 && !availableMonths.includes(selectedMonth),
+  );
   const nationalSummary = useMemo(() => getNationalTelephonySummary(data), [data]);
   const recentPractices = usageStats.recentPractices || [];
 
@@ -238,17 +221,14 @@ const NationalTelephony = ({
   }, [compareWithPrevious, activeTab]);
 
   // Get previous month data for comparison
-  const availableChartMonths = useMemo(() => (
-    MONTHS_ORDERED.filter(month => allMonthsData[month])
-  ), [allMonthsData]);
-
   const chartMonths = useMemo(() => {
     if (parentTimeRangeMonths && parentTimeRangeMonths.length > 0) {
-      const filtered = parentTimeRangeMonths.filter(month => availableChartMonths.includes(month));
-      return filtered.length > 0 ? filtered : availableChartMonths;
+      const indexed = new Set(availableMonths);
+      const requested = parentTimeRangeMonths.filter(month => indexed.has(month));
+      return requested.length > 0 ? requested : availableMonths;
     }
-    return availableChartMonths;
-  }, [parentTimeRangeMonths, availableChartMonths]);
+    return availableMonths;
+  }, [parentTimeRangeMonths, availableMonths]);
 
   const previousMonth = useMemo(() => {
     const currentIndex = chartMonths.indexOf(selectedMonth);
@@ -443,124 +423,160 @@ const NationalTelephony = ({
     return bookmarkedPractices.some(p => p.odsCode === odsCode);
   };
 
-  // Track if data has been loaded to prevent re-loading
-  const dataLoadedRef = useRef(false);
-
-  // Load and parse all Excel files and population data on mount (only once)
+  // Load the compact history and one full selected-month snapshot on mount.
   useEffect(() => {
-    // Prevent re-loading if already loaded
-    if (dataLoadedRef.current) return;
-    dataLoadedRef.current = true;
-
     const controller = new AbortController();
     const { signal } = controller;
-    let isMounted = true;
-    const isAbortError = (error) => error?.name === 'AbortError' || signal.aborted;
+    const generation = ++initialLoadGenerationRef.current;
 
     const loadAllData = async () => {
+      let publishedData = false;
       try {
         setLoading(true);
-        const allData = {};
+        setLoadError(null);
+        onLoadingChangeRef.current?.(true);
+        const result = await loadTelephonyDataSet({
+          selectedMonth: initialSelectedMonthRef.current || undefined,
+          signal,
+        });
+        if (signal.aborted || generation !== initialLoadGenerationRef.current) return;
 
-        // Try to load pre-processed JSON first (much faster - 10-20x improvement)
-        let jsonData = null;
-        try {
-          const jsonResponse = await fetch('/data/telephony.json', { signal });
-          if (jsonResponse.ok) {
-            jsonData = await jsonResponse.json();
-          }
-        } catch (e) {
-          if (isAbortError(e)) return;
-          // Fallback to XLSX parsing
+        const allData = result.dataByMonth || {};
+        if (Object.keys(allData).length === 0) {
+          throw new Error('No telephony months were available');
         }
-        if (signal.aborted) return;
-
-        if (jsonData) {
-          // Use pre-processed JSON data where available, and fill any gaps from the bundled XLSX files.
-          const loadPromises = Object.entries(MONTH_DATA).map(async ([month, { telephony, population }]) => {
-            const populationMap = await parsePopulationData(population, { signal });
-            if (signal.aborted) return null;
-
-            if (jsonData[month]) {
-              return {
-                month,
-                data: jsonData[month],
-                populationMap,
-              };
-            }
-
-            const cacheBuster = `?v=${Date.now()}`;
-            const response = await fetch(telephony + cacheBuster, { signal });
-            const arrayBuffer = await response.arrayBuffer();
-            if (signal.aborted) return null;
-            const parsedData = parseNationalTelephonyData(arrayBuffer);
-            if (signal.aborted) return null;
-
-            return {
-              month,
-              data: parsedData,
-              populationMap,
-            };
-          });
-
-          const results = (await Promise.all(loadPromises)).filter(Boolean);
-          if (!isMounted || signal.aborted) return;
-          results.forEach(({ month, data, populationMap }) => {
-            allData[month] = {
-              ...data,
-              populationMap
-            };
-          });
-        } else {
-          // Fallback: Load all months in parallel (telephony + population) using XLSX parsing
-          const loadPromises = Object.entries(MONTH_DATA).map(async ([month, { telephony, population }]) => {
-            const cacheBuster = `?v=${Date.now()}`;
-
-            // Load telephony data
-            const response = await fetch(telephony + cacheBuster, { signal });
-            const arrayBuffer = await response.arrayBuffer();
-            if (signal.aborted) return null;
-            const parsedData = parseNationalTelephonyData(arrayBuffer);
-
-            // Load population data
-            const populationMap = await parsePopulationData(population + cacheBuster, { signal });
-            if (signal.aborted) return null;
-
-            return { month, data: parsedData, populationMap };
-          });
-
-          const results = (await Promise.all(loadPromises)).filter(Boolean);
-          if (!isMounted || signal.aborted) return;
-          results.forEach(({ month, data, populationMap }) => {
-            allData[month] = {
-              ...data,
-              populationMap
-            };
-          });
-        }
-
-        console.log(`=== TELEPHONY DATA LOADED === ${Object.keys(allData).length} months`);
-
-        if (!isMounted || signal.aborted) return;
+        const gaps = result.gaps || [];
+        setDataGaps(gaps);
+        setAvailableMonths(result.months || Object.keys(allData));
         setAllMonthsData(allData);
-        onDataLoaded?.(allData);
+        dataSetReadyRef.current = true;
+        setDataSetVersion(value => value + 1);
+        activeFullMonthRef.current = null;
+        if (!initialSelectedMonthRef.current && result.selectedMonth) {
+          setLocalSelectedMonth(result.selectedMonth);
+        }
+        onDataLoadedRef.current?.(allData, {
+          gaps,
+          selectedMonth: result.selectedMonth,
+          selectedMonthPublished: result.selectedMonthPublished,
+          snapshotMonth: result.snapshotMonth || null,
+        });
+        publishedData = true;
+        if (result.selectedMonthPublished && !allData[result.selectedMonth]) {
+          const selectedGap = gaps.find((gap) => gap.label === result.selectedMonth);
+          throw new Error(
+            selectedGap?.error?.message
+              || `Telephony data for ${result.selectedMonth} could not be loaded`,
+          );
+        }
+
+        activeFullMonthRef.current = result.selectedMonth;
         setLoading(false);
-        onLoadingChange?.(false);
+        onLoadingChangeRef.current?.(false);
       } catch (error) {
-        if (isAbortError(error) || !isMounted) return;
+        if (error?.name === 'AbortError' || signal.aborted) return;
+        if (!publishedData) {
+          const gaps = [{
+            dataset: 'telephony',
+            label: initialSelectedMonthRef.current || '',
+            error: { message: error.message || 'Telephony data could not be loaded' },
+          }];
+          activeFullMonthRef.current = null;
+          setAllMonthsData({});
+          setDataGaps(gaps);
+          onDataLoadedRef.current?.({}, {
+            gaps,
+            selectedMonth: initialSelectedMonthRef.current || null,
+            snapshotMonth: null,
+          });
+        }
         console.error('Error loading telephony data:', error);
+        setLoadError(error);
         setLoading(false);
-        onLoadingChange?.(false);
+        onLoadingChangeRef.current?.(false);
       }
     };
     loadAllData();
 
     return () => {
-      isMounted = false;
-      dataLoadedRef.current = false;
+      dataSetReadyRef.current = false;
+      initialLoadGenerationRef.current += 1;
       controller.abort();
     };
-  }, []);
+  }, [initialRetry, retryToken]);
+
+  // Rebuild the label map for the selected month so exactly one full snapshot is
+  // reachable from React state; compact months are reused from repository caches.
+  useEffect(() => {
+    if (!dataSetReadyRef.current || !selectedMonth) return undefined;
+    if (activeFullMonthRef.current === selectedMonth) {
+      setLoadError(null);
+      setLoading(false);
+      onLoadingChangeRef.current?.(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const generation = ++snapshotLoadGenerationRef.current;
+
+    const loadSelectedSnapshot = async () => {
+      let publishedData = false;
+      try {
+        setLoading(true);
+        setLoadError(null);
+        onLoadingChangeRef.current?.(true);
+        const result = await loadTelephonyDataSet({ selectedMonth, signal });
+        if (signal.aborted || generation !== snapshotLoadGenerationRef.current) return;
+        const nextData = result.dataByMonth || {};
+        const gaps = result.gaps || [];
+        setDataGaps(gaps);
+        setAvailableMonths(result.months || Object.keys(nextData));
+        setAllMonthsData(nextData);
+        activeFullMonthRef.current = null;
+        onDataLoadedRef.current?.(nextData, {
+          gaps,
+          selectedMonth: result.selectedMonth,
+          selectedMonthPublished: result.selectedMonthPublished,
+          snapshotMonth: result.snapshotMonth || null,
+        });
+        publishedData = true;
+        if (result.selectedMonthPublished && !nextData[result.selectedMonth]) {
+          const selectedGap = gaps.find((gap) => gap.label === result.selectedMonth);
+          throw new Error(
+            selectedGap?.error?.message
+              || `Telephony data for ${result.selectedMonth} could not be loaded`,
+          );
+        }
+        activeFullMonthRef.current = result.selectedMonth;
+        setLoading(false);
+        onLoadingChangeRef.current?.(false);
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal.aborted) return;
+        if (!publishedData) {
+          const gaps = [{
+            dataset: 'telephony',
+            label: selectedMonth,
+            error: { message: error.message || 'Telephony data could not be loaded' },
+          }];
+          activeFullMonthRef.current = null;
+          setAllMonthsData({});
+          setDataGaps(gaps);
+          onDataLoadedRef.current?.({}, { gaps, selectedMonth, snapshotMonth: null });
+        }
+        console.error(`Error loading telephony data for ${selectedMonth}:`, error);
+        setLoadError(error);
+        setLoading(false);
+        onLoadingChangeRef.current?.(false);
+      }
+    };
+    loadSelectedSnapshot();
+
+    return () => {
+      snapshotLoadGenerationRef.current += 1;
+      controller.abort();
+    };
+  }, [selectedMonth, snapshotRetry, dataSetVersion]);
 
   // Filter practices based on search (including PCN name search)
   const filteredPractices = useMemo(() => {
@@ -600,10 +616,30 @@ const NationalTelephony = ({
     return null;
   }
 
-  if (!data) {
+  if (!loadError && !data && selectedMonthNotPublished) {
+    return (
+      <Card className="bg-amber-50 border-amber-200 text-center py-10">
+        <Info size={36} className="mx-auto text-amber-500 mb-3" />
+        <h3 className="font-semibold text-amber-900">Telephony data was not published for {selectedMonth}</h3>
+        <p className="mt-1 text-sm text-amber-700">Choose a published month to view telephony metrics.</p>
+      </Card>
+    );
+  }
+
+  if (loadError || !data) {
     return (
       <div className="text-center py-20 text-red-600">
         <p>Error loading telephony data</p>
+        <button
+          type="button"
+          onClick={() => {
+            if (dataSetReadyRef.current) setSnapshotRetry(value => value + 1);
+            else setInitialRetry(value => value + 1);
+          }}
+          className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -618,6 +654,20 @@ const NationalTelephony = ({
 
   return (
     <div className="space-y-6">
+      {dataGaps.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
+          <p>
+            {dataGaps.length} historical telephony month{dataGaps.length === 1 ? '' : 's'} could not be loaded. Trends keep those months as gaps.
+          </p>
+          <button
+            type="button"
+            onClick={() => setInitialRetry(value => value + 1)}
+            className="mt-2 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+          >
+            Retry missing months
+          </button>
+        </div>
+      )}
       {/* Month Selection Card - Hidden when embedded in unified view */}
       {!hideSearch && (
         <Card>
@@ -633,7 +683,7 @@ const NationalTelephony = ({
                   }}
                   className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 >
-                  {Object.keys(MONTH_DATA).map(month => (
+                  {[...availableMonths].reverse().map(month => (
                     <option key={month} value={month}>{month}</option>
                   ))}
                 </select>
@@ -1142,11 +1192,6 @@ const NationalTelephony = ({
         const pcnRanking = calculatePCNRanking(selectedPractice, data.practices);
         const interpretation = getPerformanceInterpretation(nationalRanking.percentile);
 
-        // Calculate Calls Saved metrics
-        const nationalMissedPct = getNationalMissedPct(data.practices);
-        const practiceCallsSaved = calculateCallsSaved(selectedPractice, nationalMissedPct);
-        const callsSavedRanking = calculateCallsSavedRanking(selectedPractice, data.practices);
-
         // Calculate previous month interpretation for comparison
         const prevPractice = compareWithPrevious ? getPreviousPracticeData(selectedPractice.odsCode) : null;
         let prevInterpretation = null;
@@ -1353,7 +1398,7 @@ const NationalTelephony = ({
             {activeTab === 'trends' && (
               <>
             {/* Monthly Trends Charts - Only show when comparison enabled and data exists */}
-            {compareWithPrevious && previousData && selectedPractice && (
+            {compareWithPrevious && selectedPractice && (
               <Card>
                 <h3 className="text-lg font-bold text-slate-800 mb-4">📊 Your Practice's Monthly Trends</h3>
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1368,9 +1413,9 @@ const NationalTelephony = ({
                             label: 'Missed Calls',
                             data: chartMonths.map(month => {
                               const monthData = allMonthsData[month];
-                              if (!monthData) return 0;
+                              if (!monthData) return null;
                               const practice = monthData.practices.find(p => p.odsCode === selectedPractice.odsCode);
-                              return practice ? practice.missed : 0;
+                              return practice ? practice.missed : null;
                             }),
                             backgroundColor: 'rgba(239, 68, 68, 0.7)',
                             borderColor: 'rgb(239, 68, 68)',

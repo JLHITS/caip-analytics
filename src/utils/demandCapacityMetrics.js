@@ -55,6 +55,18 @@ export const CALENDAR_DAYS_IN_MONTH = {
 export const DAYS_IN_MONTH = WORKING_DAYS_IN_MONTH;
 
 /**
+ * Resolve the historical GP + medical-OC series without hiding data failures.
+ * Appointment-only fallback is valid before OC publication; a published-month
+ * omission or failed OC artifact remains an explicit null gap.
+ */
+export function resolveGpAppointmentOrOcValue(point) {
+  if (point?.gpApptOrOCPerDayPct != null) return point.gpApptOrOCPerDayPct;
+  return point?.ocDataStatus === 'not-published'
+    ? (point?.gpApptPerDayPct ?? null)
+    : null;
+}
+
+/**
  * Get working days in a month from a month string like "November 2025"
  * Counts actual weekdays in that month-year minus England bank holidays,
  * since GP practices operate Monday-Friday. Falls back to the approximate
@@ -202,16 +214,19 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
   const dnaPct = appointmentStatus ? (appointmentStatus.dnaPct || 0) : null;
 
   // Extract telephony data (may be null if not available)
-  const answeredCalls = telephonyData?.answered || 0;
-  const inboundCalls = telephonyData?.inboundCalls || 0;
-  const missedCalls = telephonyData?.missed || 0;
+  const hasTelephonyRecord = Boolean(telephonyData);
+  const answeredCalls = hasTelephonyRecord ? (telephonyData.answered ?? 0) : null;
+  const inboundCalls = hasTelephonyRecord ? (telephonyData.inboundCalls ?? 0) : null;
+  const missedCalls = hasTelephonyRecord ? (telephonyData.missed ?? 0) : null;
   const missedCallPct = telephonyData?.missedPct !== undefined ? telephonyData.missedPct * 100 : null;
-  const hasTelephonyData = Boolean(telephonyData && telephonyData.inboundCalls > 0);
+  const hasTelephonyData = hasTelephonyRecord;
 
   // Extract OC data (may be null if not available)
-  const ocSubmissions = ocData?.submissions || ocData?.totalSubmissions || 0;
-  const ocClinicalSubmissions = ocData?.clinicalSubmissions || 0; // Medical/clinical OC only
-  const ocRatePer1000 = ocData?.ratePer1000 || 0;
+  const hasOCRecord = Boolean(ocData);
+  const ocSubmissions = hasOCRecord
+    ? (ocData.submissions ?? ocData.totalSubmissions ?? 0)
+    : null;
+  const ocClinicalSubmissions = hasOCRecord ? (ocData.clinicalSubmissions ?? 0) : null;
 
   // Calculate core metrics
   const metrics = {
@@ -220,24 +235,28 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
     otherApptPerDayPct: calculatePatientsWithGPApptPerDay(otherAppts, population, daysInMonth),
     totalApptPerDayPct: calculatePatientsWithGPApptPerDay(totalAppts, population, daysInMonth),
     // GP + Medical OC per day (clinical submissions only, not admin)
-    gpApptOrOCPerDayPct: calculatePatientsWithGPApptOrOCPerDay(gpAppts, ocClinicalSubmissions, population, daysInMonth),
+    gpApptOrOCPerDayPct: hasOCRecord
+      ? calculatePatientsWithGPApptOrOCPerDay(gpAppts, ocClinicalSubmissions, population, daysInMonth)
+      : null,
 
     // Per 1000 Metrics
     gpApptsPer1000: calculatePer1000(gpAppts, population),
-    gpApptOrOCPer1000: calculatePer1000(gpAppts + ocClinicalSubmissions, population),
+    gpApptOrOCPer1000: hasOCRecord
+      ? calculatePer1000(gpAppts + ocClinicalSubmissions, population)
+      : null,
     otherApptsPer1000: calculatePer1000(otherAppts, population),
     totalApptsPer1000: calculatePer1000(totalAppts, population),
-    callsPer1000: calculatePer1000(inboundCalls, population),
-    missedCallsPer1000: calculatePer1000(missedCalls, population),
+    callsPer1000: hasTelephonyRecord ? calculatePer1000(inboundCalls, population) : null,
+    missedCallsPer1000: hasTelephonyRecord ? calculatePer1000(missedCalls, population) : null,
 
     // Conversion/Efficiency Metrics
     // gpApptsPerCall uses (inbound calls + medical OC) to reflect total demand.
-    // Only computed when telephony data exists - otherwise the denominator is
-    // OC submissions alone, which produces wildly inflated ratios.
-    gpApptsPerCall: hasTelephonyData
+    // Only computed when both demand-channel records exist. Treating an absent
+    // source as zero would produce a plausible-looking but incomplete ratio.
+    gpApptsPerCall: hasTelephonyData && hasOCRecord
       ? calculateGPApptsPerDemandChannel(gpAppts, inboundCalls, ocClinicalSubmissions)
       : null,
-    totalApptsPerCall: hasTelephonyData
+    totalApptsPerCall: hasTelephonyData && hasOCRecord
       ? calculateGPApptsPerDemandChannel(totalAppts, inboundCalls, ocClinicalSubmissions)
       : null,
 
@@ -285,7 +304,7 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
 
     // Data Availability Flags
     hasTelephonyData,
-    hasOCData: Boolean(ocData && (ocData.submissions > 0 || ocData.totalSubmissions > 0)),
+    hasOCData: hasOCRecord,
     hasAppointmentData: Boolean(apptData && totalAppts > 0),
 
     // Clinically Urgent (General Consultation Acute) Metrics
@@ -682,7 +701,7 @@ export function linearRegression(data) {
   const n = data.length;
   if (n < 2) return { slope: 0, intercept: data[0]?.value || 0, r2: 0 };
 
-  let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0, sumY2 = 0;
+  let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
 
   data.forEach((point, i) => {
     const x = i;
@@ -691,7 +710,6 @@ export function linearRegression(data) {
     sumY += y;
     sumXY += x * y;
     sumX2 += x * x;
-    sumY2 += y * y;
   });
 
   const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);

@@ -34,3 +34,6 @@ src/assets/CVAMPsc.csv
 
 # Unrelated local files accidentally dropped into the assets folder
 src/assets/Config/
+
+# Interrupted national-data builds leave only disposable staged artifacts here.
+/public/data/v2/.staging/

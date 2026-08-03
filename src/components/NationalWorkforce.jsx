@@ -14,9 +14,6 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
-import Papa from 'papaparse';
-import * as XLSX from 'xlsx';
-
 import Card from './ui/Card';
 import MetricCard from './ui/MetricCard';
 import WorkforceComparisonTable from './workforce/WorkforceComparisonTable';
@@ -30,12 +27,6 @@ import {
   DEFAULT_APPOINTMENTS_PER_WTE_DAY,
 } from '../utils/workforceSchema';
 import {
-  buildWorkforceDataset,
-  inferMonthFromFilename,
-  parseWorkforceDefinitionsRows,
-  summarizeRoleMapping,
-} from '../utils/workforceParser';
-import {
   buildRoleTotals,
   calculateWorkforceTotals,
   calculateDerivedWorkforceMetrics,
@@ -45,16 +36,13 @@ import {
   calculateCapacityPressureScore,
   calculateWorkforceBenchmark,
   comparePatientsPerWte,
-  defaultCapacityAssumptions,
   PATIENTS_PER_WTE_NEUTRAL_TOLERANCE,
 } from '../utils/workforceMetrics';
-import { loadWorkforceData, loadWorkforceDefinitions } from '../data/dataLoader';
+import { loadWorkforceDefinitions } from '../data/dataLoader';
+import { loadWorkforceDataSet } from '../data/supplementalDataRepository';
 import { commonOptions, donutOptions } from '../constants/chartConfigs';
 import { NHS_BLUE, NHS_GREEN, NHS_AMBER, NHS_RED, NHS_GREY, NHS_AQUA } from '../constants/colors';
 import { getDaysInMonth } from '../utils/demandCapacityMetrics';
-
-import workforceCsvUrl from '../assets/workforce/1 General Practice – June 2026 Practice Level - Detailed.csv?url';
-import workforceDefinitionsUrl from '../assets/workforce/0 General Practice Detailed Practice-Level CSV. Overall Definitions.xlsx?url';
 
 const TAB_OPTIONS = [
   { id: 'overview', label: 'Overview', icon: BarChart3 },
@@ -248,41 +236,6 @@ const buildDefinitionTooltip = (definitions, columns = []) => {
   return lines.length > 0 ? lines.join(' | ') : null;
 };
 
-const loadWorkforceFromAssets = async ({ signal } = {}) => {
-  const csvResponse = await fetch(workforceCsvUrl, signal ? { signal } : undefined);
-  if (!csvResponse.ok) return null;
-  const csvText = await csvResponse.text();
-  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
-  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  const filename = decodeURIComponent(workforceCsvUrl.split('/').pop() || '');
-  const month = inferMonthFromFilename(filename) || 'Unknown';
-  const dataset = buildWorkforceDataset(parsed.data, month);
-
-  return {
-    [month]: dataset,
-    metadata: { months: [month], source: 'assets' },
-  };
-};
-
-const loadDefinitionsFromAssets = async ({ signal } = {}) => {
-  const response = await fetch(workforceDefinitionsUrl, signal ? { signal } : undefined);
-  if (!response.ok) return null;
-  const arrayBuffer = await response.arrayBuffer();
-  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-  const definitions = parseWorkforceDefinitionsRows(rows);
-  return {
-    generatedAt: new Date().toISOString(),
-    sourceFile: 'assets',
-    mapping: summarizeRoleMapping(),
-    ...definitions,
-  };
-};
-
 // Calculate percentile position
 const calculatePercentile = (value, allValues) => {
   if (value == null || !allValues?.length) return null;
@@ -299,25 +252,37 @@ const NationalWorkforce = ({
   telephonyData,
   ocData,
   onLoadingChange,
+  onDataLoaded,
   onMetricsChange,
   nationalWorkforceArrays = {},
+  retryToken = 0,
 }) => {
   const [activeTab, setActiveTab] = useState('overview');
   const [loading, setLoading] = useState(true);
   const [workforceData, setWorkforceData] = useState(null);
+  const [workforceLoadResult, setWorkforceLoadResult] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [workforceRetry, setWorkforceRetry] = useState(0);
   const [definitions, setDefinitions] = useState(null);
+  const [definitionsLoading, setDefinitionsLoading] = useState(false);
+  const [definitionsError, setDefinitionsError] = useState(null);
+  const [dictionaryRetry, setDictionaryRetry] = useState(0);
   const [showDictionary, setShowDictionary] = useState(false);
   const [showComparisonAverages, setShowComparisonAverages] = useState(false);
   const [dictionaryFilter, setDictionaryFilter] = useState('');
   const [breakdownSort, setBreakdownSort] = useState({ field: 'wte', direction: 'desc' });
   const [breakdownFilter, setBreakdownFilter] = useState('');
+  const workforceLoadGenerationRef = React.useRef(0);
+  const definitionsLoadGenerationRef = React.useRef(0);
+  const onLoadingChangeRef = React.useRef(onLoadingChange);
+  const onDataLoadedRef = React.useRef(onDataLoaded);
   const [assumptions, setAssumptions] = useState(() => {
     // Try to load saved config from localStorage
     if (selectedPractice?.odsCode) {
       try {
         const saved = localStorage.getItem(`caip-capacity-${selectedPractice.odsCode}`);
         if (saved) return JSON.parse(saved);
-      } catch (e) { /* ignore */ }
+      } catch { /* ignore */ }
     }
     return {
       workingDaysPerMonth: null, // null = auto-calculate
@@ -326,6 +291,11 @@ const NationalWorkforce = ({
   });
 
   // autoWorkingDays and effectiveWorkingDays defined after effectiveMonth (below)
+
+  useEffect(() => {
+    onLoadingChangeRef.current = onLoadingChange;
+    onDataLoadedRef.current = onDataLoaded;
+  }, [onLoadingChange, onDataLoaded]);
 
   // Load capacity config when practice changes
   useEffect(() => {
@@ -340,7 +310,7 @@ const NationalWorkforce = ({
           appointmentsPerDay: { ...DEFAULT_APPOINTMENTS_PER_WTE_DAY },
         });
       }
-    } catch (e) {
+    } catch {
       setAssumptions({
         workingDaysPerMonth: null,
         appointmentsPerDay: { ...DEFAULT_APPOINTMENTS_PER_WTE_DAY },
@@ -353,65 +323,136 @@ const NationalWorkforce = ({
     if (!selectedPractice?.odsCode) return;
     try {
       localStorage.setItem(`caip-capacity-${selectedPractice.odsCode}`, JSON.stringify(assumptions));
-    } catch (e) { /* ignore */ }
+    } catch { /* ignore */ }
   }, [assumptions, selectedPractice?.odsCode]);
 
+  // Load exactly one v2 workforce snapshot for the selected month. If that
+  // month is not published, the repository deterministically returns latest.
   useEffect(() => {
-    let isMounted = true;
     const controller = new AbortController();
     const { signal } = controller;
-    const isAbortError = (error) => error?.name === 'AbortError' || signal.aborted;
+    const generation = ++workforceLoadGenerationRef.current;
+    const isCurrent = () => (
+      !signal.aborted && generation === workforceLoadGenerationRef.current
+    );
 
-    const loadAll = async () => {
+    const loadSelectedMonth = async () => {
+      setLoading(true);
+      setLoadError(null);
+      setWorkforceData(null);
+      setWorkforceLoadResult(null);
+      onLoadingChangeRef.current?.(true);
+      onDataLoadedRef.current?.({}, {
+        requestedMonth: selectedMonth || null,
+        effectiveMonth: null,
+        fallback: false,
+        gaps: [],
+      });
+
       try {
-        setLoading(true);
-        onLoadingChange?.(true);
+        const result = await loadWorkforceDataSet({
+          month: selectedMonth || undefined,
+          signal,
+        });
+        if (!isCurrent()) return;
 
-        const [data, defs] = await Promise.all([
-          loadWorkforceData({ signal }),
-          loadWorkforceDefinitions({ signal }),
-        ]);
+        const dataByMonth = result.dataByMonth || {};
+        setWorkforceLoadResult(result);
+        setWorkforceData(dataByMonth);
+        onDataLoadedRef.current?.(dataByMonth, {
+          requestedMonth: result.requestedMonth,
+          effectiveMonth: result.effectiveMonth,
+          fallback: result.fallback,
+          gaps: result.gaps || [],
+        });
 
-        let finalData = data;
-        let finalDefs = defs;
-
-        if (!finalData) {
-          finalData = await loadWorkforceFromAssets({ signal });
+        const effectiveData = result.effectiveMonth
+          ? dataByMonth[result.effectiveMonth]
+          : null;
+        if (!effectiveData || result.gaps?.length > 0) {
+          const gap = result.gaps?.[0];
+          const error = new Error(
+            gap?.error?.message
+            || `No workforce snapshot is available for ${result.effectiveMonth || selectedMonth}`,
+          );
+          error.code = gap?.error?.code || 'workforce-snapshot-unavailable';
+          setLoadError(error);
         }
-
-        if (!finalDefs) {
-          finalDefs = await loadDefinitionsFromAssets({ signal });
-        }
-
-        if (!isMounted || signal.aborted) return;
-        setWorkforceData(finalData);
-        setDefinitions(finalDefs);
-        setLoading(false);
-        onLoadingChange?.(false);
       } catch (error) {
-        if (isAbortError(error) || !isMounted) return;
+        if (error?.name === 'AbortError' || !isCurrent()) return;
         console.error('Error loading workforce data:', error);
-        setLoading(false);
-        onLoadingChange?.(false);
+        setWorkforceLoadResult(null);
+        setWorkforceData(null);
+        setLoadError(error);
+        onDataLoadedRef.current?.({}, {
+          requestedMonth: selectedMonth || null,
+          effectiveMonth: null,
+          fallback: false,
+          gaps: [{
+            dataset: 'workforce',
+            label: selectedMonth || '',
+            error: { message: error.message || 'Workforce data could not be loaded' },
+          }],
+        });
+      } finally {
+        if (isCurrent()) {
+          setLoading(false);
+          onLoadingChangeRef.current?.(false);
+        }
       }
     };
 
-    loadAll();
-
+    loadSelectedMonth();
     return () => {
-      isMounted = false;
       controller.abort();
     };
-  }, [onLoadingChange]);
+  }, [selectedMonth, workforceRetry, retryToken]);
 
-  const workforceMonths = useMemo(() => {
-    if (!workforceData) return [];
-    return Object.keys(workforceData).filter((key) => key !== 'metadata');
-  }, [workforceData]);
+  // The dictionary is optional supporting material. Keep it off the critical
+  // data path and request the preprocessed JSON only when the panel is opened.
+  useEffect(() => {
+    if (!showDictionary || definitions) return undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const generation = ++definitionsLoadGenerationRef.current;
+    const isCurrent = () => (
+      !signal.aborted && generation === definitionsLoadGenerationRef.current
+    );
 
-  const latestWorkforceMonth = workforceMonths[workforceMonths.length - 1];
-  const effectiveMonth = workforceMonths.includes(selectedMonth) ? selectedMonth : latestWorkforceMonth;
-  const monthMismatch = selectedMonth && effectiveMonth && selectedMonth !== effectiveMonth;
+    const loadDictionary = async () => {
+      setDefinitionsLoading(true);
+      setDefinitionsError(null);
+      try {
+        const loadedDefinitions = await loadWorkforceDefinitions({ signal });
+        if (!loadedDefinitions) {
+          throw new Error('The workforce data dictionary is currently unavailable.');
+        }
+        if (!isCurrent()) return;
+        setDefinitions(loadedDefinitions);
+      } catch (error) {
+        if (error?.name === 'AbortError' || !isCurrent()) return;
+        console.error('Error loading workforce definitions:', error);
+        setDefinitionsError(error);
+      } finally {
+        if (isCurrent()) setDefinitionsLoading(false);
+      }
+    };
+
+    loadDictionary();
+    return () => {
+      controller.abort();
+    };
+  }, [showDictionary, definitions, dictionaryRetry]);
+
+  const effectiveMonth = workforceLoadResult?.effectiveMonth || null;
+  const requestedWorkforceMonth = workforceLoadResult?.requestedMonth || null;
+  const monthMismatch = Boolean(
+    effectiveMonth
+    && (
+      (selectedMonth && effectiveMonth !== selectedMonth)
+      || (requestedWorkforceMonth && requestedWorkforceMonth !== effectiveMonth)
+    )
+  );
 
   // Auto-calculate working days from selected month
   const autoWorkingDays = useMemo(() => {
@@ -551,9 +592,18 @@ const NationalWorkforce = ({
       });
   }, [nationalBenchmark, pcnBenchmark, practiceData, roleTotals]);
 
-  const appointmentMonthData = appointmentData?.[selectedMonth] || appointmentData?.[effectiveMonth];
-  const telephonyMonthData = telephonyData?.[selectedMonth] || telephonyData?.[effectiveMonth];
-  const ocMonthData = ocData?.[selectedMonth] || ocData?.[effectiveMonth];
+  // Demand sources must stay aligned to the user's selected reporting month.
+  // Workforce may transparently fall back to its latest available snapshot, but
+  // borrowing demand from that different month would create a mixed-period model.
+  const appointmentMonthData = appointmentData?.[selectedMonth] || null;
+  const selectedTelephonyMonth = telephonyData?.[selectedMonth] || null;
+  const selectedOcMonth = ocData?.[selectedMonth] || null;
+  const telephonyMonthData = selectedTelephonyMonth?.dataKind === 'snapshot'
+    ? selectedTelephonyMonth
+    : null;
+  const ocMonthData = selectedOcMonth?.dataKind === 'snapshot'
+    ? selectedOcMonth
+    : null;
 
   const apptPractice = useMemo(() => (
     appointmentMonthData?.practices?.find((practice) => practice.odsCode === selectedPractice?.odsCode)
@@ -743,7 +793,7 @@ const NationalWorkforce = ({
 
   // Expose workforce metrics to parent component for cross-over display
   useEffect(() => {
-    if (!onMetricsChange || !practiceData) {
+    if (!onMetricsChange || !practiceData || monthMismatch) {
       onMetricsChange?.(null);
       return;
     }
@@ -757,6 +807,7 @@ const NationalWorkforce = ({
     const adminWte = totals?.totalWteNonClinical || 0;
 
     const crossoverMetrics = {
+      dataMonth: effectiveMonth,
       // Core WTE values
       gpWte,
       clinicalWte,
@@ -792,10 +843,29 @@ const NationalWorkforce = ({
     };
 
     onMetricsChange(crossoverMetrics);
-  }, [onMetricsChange, practiceData, totals, demandMetrics, derivedMetrics, capacityModel, apptPractice, ocPractice]);
+  }, [onMetricsChange, practiceData, monthMismatch, effectiveMonth, totals, demandMetrics, derivedMetrics, capacityModel, apptPractice, ocPractice]);
 
   if (loading) {
     return null;
+  }
+
+  if (loadError) {
+    return (
+      <Card className="text-center py-12">
+        <AlertTriangle size={42} className="mx-auto text-red-400 mb-3" />
+        <h3 className="text-lg font-semibold text-slate-700">Unable to load workforce data</h3>
+        <p className="text-sm text-slate-500 mt-1">
+          {loadError.message || 'The selected workforce snapshot could not be loaded.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => setWorkforceRetry(value => value + 1)}
+          className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+        >
+          Retry
+        </button>
+      </Card>
+    );
   }
 
   if (!selectedPractice) {
@@ -848,7 +918,7 @@ const NationalWorkforce = ({
       {/* Month alignment notice */}
       {monthMismatch && (
         <div className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
-          Workforce data shown for {effectiveMonth} (demand data selected: {selectedMonth})
+          Workforce data shown for {effectiveMonth} (demand data selected: {requestedWorkforceMonth})
         </div>
       )}
 
@@ -999,37 +1069,58 @@ const NationalWorkforce = ({
 
             {showDictionary && (
               <div className="mt-4">
-                <input
-                  type="text"
-                  value={dictionaryFilter}
-                  onChange={(event) => setDictionaryFilter(event.target.value)}
-                  placeholder="Search columns, descriptions..."
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm mb-3"
-                />
-                <div className="max-h-72 overflow-auto border border-slate-200 rounded-lg">
-                  <table className="min-w-full text-xs">
-                    <thead className="bg-slate-50 text-slate-600">
-                      <tr>
-                        <th className="px-3 py-2 text-left">Column</th>
-                        <th className="px-3 py-2 text-left">Label</th>
-                        <th className="px-3 py-2 text-left">Description</th>
-                        <th className="px-3 py-2 text-left">Units</th>
-                        <th className="px-3 py-2 text-left">Notes</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {dictionaryRows.map((entry) => (
-                        <tr key={entry.column} className="border-b border-slate-100">
-                          <td className="px-3 py-2 font-mono text-[10px] text-slate-600">{entry.column}</td>
-                          <td className="px-3 py-2 text-slate-700">{entry.label}</td>
-                          <td className="px-3 py-2 text-slate-500">{entry.description}</td>
-                          <td className="px-3 py-2 text-slate-500">{entry.units || '-'}</td>
-                          <td className="px-3 py-2 text-slate-400">{entry.comments || '-'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                {definitionsLoading && (
+                  <p className="text-sm text-slate-500">Loading workforce definitions…</p>
+                )}
+                {definitionsError && !definitionsLoading && (
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+                    <p className="text-sm text-amber-700">
+                      {definitionsError.message || 'The workforce dictionary could not be loaded.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setDictionaryRetry((version) => version + 1)}
+                      className="text-sm font-semibold text-blue-600 hover:text-blue-700"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+                {definitions && !definitionsLoading && (
+                  <>
+                    <input
+                      type="text"
+                      value={dictionaryFilter}
+                      onChange={(event) => setDictionaryFilter(event.target.value)}
+                      placeholder="Search columns, descriptions..."
+                      className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm mb-3"
+                    />
+                    <div className="max-h-72 overflow-auto border border-slate-200 rounded-lg">
+                      <table className="min-w-full text-xs">
+                        <thead className="bg-slate-50 text-slate-600">
+                          <tr>
+                            <th className="px-3 py-2 text-left">Column</th>
+                            <th className="px-3 py-2 text-left">Label</th>
+                            <th className="px-3 py-2 text-left">Description</th>
+                            <th className="px-3 py-2 text-left">Units</th>
+                            <th className="px-3 py-2 text-left">Notes</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {dictionaryRows.map((entry) => (
+                            <tr key={entry.column} className="border-b border-slate-100">
+                              <td className="px-3 py-2 font-mono text-[10px] text-slate-600">{entry.column}</td>
+                              <td className="px-3 py-2 text-slate-700">{entry.label}</td>
+                              <td className="px-3 py-2 text-slate-500">{entry.description}</td>
+                              <td className="px-3 py-2 text-slate-500">{entry.units || '-'}</td>
+                              <td className="px-3 py-2 text-slate-400">{entry.comments || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
               </div>
             )}
           </Card>

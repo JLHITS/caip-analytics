@@ -18,19 +18,19 @@ import {
 } from 'chart.js';
 import Card from './ui/Card';
 import PracticeCentricLeaderboard from './ui/PracticeCentricLeaderboard';
+import { commonOptions } from '../constants/chartConfigs';
 import {
-  parseOnlineConsultationsData,
   getSupplierStats,
   calculateOCPCNAverages,
   calculateOCNationalRanking,
   calculateOCICBRanking,
   calculateOCPCNRanking,
   getOCPerformanceInterpretation,
-  linearRegression,
   forecastValues,
   getOCPCNNationalRanking,
   getOCPCNICBRanking
 } from '../utils/parseOnlineConsultations';
+import { loadOnlineConsultationsDataSet } from '../data/supplementalDataRepository';
 
 // Register Chart.js components
 ChartJS.register(
@@ -46,73 +46,6 @@ ChartJS.register(
   Filler
 );
 
-// Import all Excel files - from April 2024 to October 2025
-import apr24Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - April 2024.xlsx?url';
-import may24Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - May 2024.xlsx?url';
-import jun24Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - June 2024.xlsx?url';
-import jul24Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - July 2024.xlsx?url';
-import aug24Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - August 2024.xlsx?url';
-import sep24Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - September 2024.xlsx?url';
-import oct24Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - October 2024.xlsx?url';
-import nov24Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - November 2024.xlsx?url';
-import dec24Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - December 2024.xlsx?url';
-import jan25Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - January 2025.xlsx?url';
-import feb25Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - February 2025.xlsx?url';
-import mar25Data from '../assets/oc/Submissions via Online Consultation Systems in General Practice - March 2025.xlsx?url';
-import apr25Data from '../assets/oc/Submissions via OC Systems in General Practice - April 2025.xlsx?url';
-import may25Data from '../assets/oc/Submissions via OC Systems in General Practice - May 2025.xlsx?url';
-import jun25Data from '../assets/oc/Submissions via OC Systems in General Practice - June 2025.xlsx?url';
-import jul25Data from '../assets/oc/Submissions via OC Systems in General Practice - July 2025.xlsx?url';
-import aug25Data from '../assets/oc/Submissions via OC Systems in General Practice - August 2025.xlsx?url';
-import sep25Data from '../assets/oc/Submissions via OC Systems in General Practice - September 2025.xlsx?url';
-import oct25Data from '../assets/oc/Submissions via OC Systems in General Practice - October 2025.xlsx?url';
-import nov25Data from '../assets/oc/Submissions via OC Systems in General Practice - November 2025.xlsx?url';
-import dec25Data from '../assets/oc/Submissions via OC Systems in General Practice - December 2025.xlsx?url';
-import jan26Data from '../assets/oc/Submissions via OC Systems in General Practice - January 2026.xlsx?url';
-import feb26Data from '../assets/oc/Submissions via OC Systems in General Practice - February 2026.xlsx?url';
-import mar26Data from '../assets/oc/Submissions via OC Systems in General Practice - March 2026.xlsx?url';
-import apr26Data from '../assets/oc/Submissions via OC Systems in General Practice - April 2026.xlsx?url';
-import may26Data from '../assets/oc/Submissions via OC Systems in General Practice - May 2026.xlsx?url';
-import jun26Data from '../assets/oc/Submissions via OC Systems in General Practice - June 2026.xlsx?url';
-
-// Month data mapping - ordered from oldest to newest
-const MONTH_DATA = {
-  'April 2024': apr24Data,
-  'May 2024': may24Data,
-  'June 2024': jun24Data,
-  'July 2024': jul24Data,
-  'August 2024': aug24Data,
-  'September 2024': sep24Data,
-  'October 2024': oct24Data,
-  'November 2024': nov24Data,
-  'December 2024': dec24Data,
-  'January 2025': jan25Data,
-  'February 2025': feb25Data,
-  'March 2025': mar25Data,
-  'April 2025': apr25Data,
-  'May 2025': may25Data,
-  'June 2025': jun25Data,
-  'July 2025': jul25Data,
-  'August 2025': aug25Data,
-  'September 2025': sep25Data,
-  'October 2025': oct25Data,
-  'November 2025': nov25Data,
-  'December 2025': dec25Data,
-  'January 2026': jan26Data,
-  'February 2026': feb26Data,
-  'March 2026': mar26Data,
-  'April 2026': apr26Data,
-  'May 2026': may26Data,
-  'June 2026': jun26Data,
-};
-
-// Ordered months for charts (oldest first)
-const MONTHS_ORDERED = [
-  'April 2024', 'May 2024', 'June 2024', 'July 2024', 'August 2024', 'September 2024',
-  'October 2024', 'November 2024', 'December 2024', 'January 2025', 'February 2025',
-  'March 2025', 'April 2025', 'May 2025', 'June 2025', 'July 2025', 'August 2025',
-  'September 2025', 'October 2025', 'November 2025', 'December 2025', 'January 2026', 'February 2026', 'March 2026', 'April 2026', 'May 2026', 'June 2026'
-];
 
 const NationalOnlineConsultations = ({
   sharedPractice,
@@ -128,11 +61,18 @@ const NationalOnlineConsultations = ({
   parentCompareMode, // Optional: controlled compare mode from parent component
   parentTimeRangeMonths, // Optional: controlled time range months from parent component
   workforceMetrics, // Optional: workforce cross-over metrics from parent
+  retryToken = 0, // Parent-visible retry control for hidden embedded tabs
 }) => {
   const [allMonthsData, setAllMonthsData] = useState({});
+  const [availableMonths, setAvailableMonths] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [initialRetry, setInitialRetry] = useState(0);
+  const [snapshotRetry, setSnapshotRetry] = useState(0);
+  const [dataGaps, setDataGaps] = useState([]);
+  const [dataSetVersion, setDataSetVersion] = useState(0);
   const [searchTerm, setSearchTerm] = useState('');
-  const [localSelectedMonth, setLocalSelectedMonth] = useState('June 2026');
+  const [localSelectedMonth, setLocalSelectedMonth] = useState(null);
   const [localCompareWithPrevious, setLocalCompareWithPrevious] = useState(true);
 
   // Use parent-controlled values if provided, otherwise use local state
@@ -153,9 +93,16 @@ const NationalOnlineConsultations = ({
 
   // Local selected practice - synced with shared state
   const [selectedPractice, setSelectedPracticeLocal] = useState(null);
+  const dataSetReadyRef = useRef(false);
+  const activeFullMonthRef = useRef(null);
+  const initialSelectedMonthRef = useRef(parentSelectedMonth || null);
+  const initialLoadGenerationRef = useRef(0);
+  const snapshotLoadGenerationRef = useRef(0);
+  const onDataLoadedRef = useRef(onDataLoaded);
+  const onLoadingChangeRef = useRef(onLoadingChange);
+  onDataLoadedRef.current = onDataLoaded;
+  onLoadingChangeRef.current = onLoadingChange;
   const recentPractices = usageStats.recentPractices || [];
-  const searchRef = useRef(null);
-
   useEffect(() => {
     if (recentPractices.length > 0 && !showRecents) {
       setShowRecents(true);
@@ -212,7 +159,11 @@ const NationalOnlineConsultations = ({
   ];
 
   // Get current data based on selected month
-  const data = allMonthsData[selectedMonth] || null;
+  const selectedMonthData = allMonthsData[selectedMonth] || null;
+  const data = selectedMonthData?.dataKind === 'snapshot' ? selectedMonthData : null;
+  const selectedMonthNotPublished = Boolean(
+    selectedMonth && availableMonths.length > 0 && !availableMonths.includes(selectedMonth),
+  );
 
   // A shared practice is selected but has no record in this month's online consultation data.
   const sharedPracticeUnavailable = Boolean(
@@ -227,17 +178,14 @@ const NationalOnlineConsultations = ({
   }, [compareWithPrevious, activeTab]);
 
   // Get previous month data for comparison
-  const availableChartMonths = useMemo(() => (
-    MONTHS_ORDERED.filter(month => allMonthsData[month])
-  ), [allMonthsData]);
-
   const chartMonths = useMemo(() => {
     if (parentTimeRangeMonths && parentTimeRangeMonths.length > 0) {
-      const filtered = parentTimeRangeMonths.filter(month => availableChartMonths.includes(month));
-      return filtered.length > 0 ? filtered : availableChartMonths;
+      const indexed = new Set(availableMonths);
+      const requested = parentTimeRangeMonths.filter(month => indexed.has(month));
+      return requested.length > 0 ? requested : availableMonths;
     }
-    return availableChartMonths;
-  }, [parentTimeRangeMonths, availableChartMonths]);
+    return availableMonths;
+  }, [parentTimeRangeMonths, availableMonths]);
 
   const previousMonth = useMemo(() => {
     const currentIndex = chartMonths.indexOf(selectedMonth);
@@ -264,94 +212,160 @@ const NationalOnlineConsultations = ({
     return { change, improved, worsened, noChange: change === 0 };
   };
 
-  // Track if data has been loaded to prevent re-loading
-  const dataLoadedRef = useRef(false);
-
-  // Load and parse all Excel files on mount (only once)
+  // Load the compact history and one full selected-month snapshot on mount.
   useEffect(() => {
-    // Prevent re-loading if already loaded
-    if (dataLoadedRef.current) return;
-    dataLoadedRef.current = true;
-
     const controller = new AbortController();
     const { signal } = controller;
-    let isMounted = true;
-    const isAbortError = (error) => error?.name === 'AbortError' || signal.aborted;
+    const generation = ++initialLoadGenerationRef.current;
 
     const loadAllData = async () => {
+      let publishedData = false;
       try {
         setLoading(true);
-        let allData = {};
+        setLoadError(null);
+        onLoadingChangeRef.current?.(true);
+        const result = await loadOnlineConsultationsDataSet({
+          selectedMonth: initialSelectedMonthRef.current || undefined,
+          signal,
+        });
+        if (signal.aborted || generation !== initialLoadGenerationRef.current) return;
 
-        // Try to load pre-processed JSON first (much faster - 10-20x improvement)
-        let jsonData = null;
-        try {
-          const jsonResponse = await fetch('/data/online-consultations.json', { signal });
-          if (jsonResponse.ok) {
-            jsonData = await jsonResponse.json();
-          }
-        } catch (e) {
-          if (isAbortError(e)) return;
-          // Fallback to XLSX parsing
+        const allData = result.dataByMonth || {};
+        if (Object.keys(allData).length === 0) {
+          throw new Error('No online consultation months were available');
         }
-        if (signal.aborted) return;
-
-        if (jsonData) {
-          // Use pre-processed JSON data directly
-          for (const month of Object.keys(jsonData)) {
-            if (signal.aborted) return;
-            if (month === 'metadata') continue;
-            allData[month] = jsonData[month];
-          }
-        } else {
-          // Fallback: Load all months in parallel using XLSX parsing
-          const loadPromises = Object.entries(MONTH_DATA).map(async ([month, fileUrl]) => {
-            try {
-              const cacheBuster = `?v=${Date.now()}`;
-              const response = await fetch(fileUrl + cacheBuster, { signal });
-              const arrayBuffer = await response.arrayBuffer();
-              if (signal.aborted) return null;
-              const parsedData = parseOnlineConsultationsData(arrayBuffer);
-              if (signal.aborted) return null;
-              return { month, data: parsedData, success: true };
-            } catch (err) {
-              if (isAbortError(err)) return null;
-              if (import.meta.env.DEV) console.error(`Error loading ${month}:`, err);
-              return { month, data: null, success: false };
-            }
-          });
-
-          const results = (await Promise.all(loadPromises)).filter(Boolean);
-          if (!isMounted || signal.aborted) return;
-          results.forEach(({ month, data, success }) => {
-            if (success && data) {
-              allData[month] = data;
-            }
-          });
-        }
-
-        console.log(`=== ONLINE CONSULTATIONS DATA LOADED === ${Object.keys(allData).length} months`);
-
-        if (!isMounted || signal.aborted) return;
+        const gaps = result.gaps || [];
+        setDataGaps(gaps);
+        setAvailableMonths(result.months || Object.keys(allData));
         setAllMonthsData(allData);
-        onDataLoaded?.(allData);
+        dataSetReadyRef.current = true;
+        setDataSetVersion(value => value + 1);
+        activeFullMonthRef.current = null;
+        if (!initialSelectedMonthRef.current && result.selectedMonth) {
+          setLocalSelectedMonth(result.selectedMonth);
+        }
+        onDataLoadedRef.current?.(allData, {
+          gaps,
+          selectedMonth: result.selectedMonth,
+          selectedMonthPublished: result.selectedMonthPublished,
+          snapshotMonth: result.snapshotMonth || null,
+        });
+        publishedData = true;
+        if (result.selectedMonthPublished && !allData[result.selectedMonth]) {
+          const selectedGap = gaps.find((gap) => gap.label === result.selectedMonth);
+          throw new Error(
+            selectedGap?.error?.message
+              || `Online consultation data for ${result.selectedMonth} could not be loaded`,
+          );
+        }
+
+        activeFullMonthRef.current = result.selectedMonth;
         setLoading(false);
-        onLoadingChange?.(false);
+        onLoadingChangeRef.current?.(false);
       } catch (error) {
-        if (isAbortError(error) || !isMounted) return;
+        if (error?.name === 'AbortError' || signal.aborted) return;
+        if (!publishedData) {
+          const gaps = [{
+            dataset: 'online-consultations',
+            label: initialSelectedMonthRef.current || '',
+            error: { message: error.message || 'Online consultation data could not be loaded' },
+          }];
+          activeFullMonthRef.current = null;
+          setAllMonthsData({});
+          setDataGaps(gaps);
+          onDataLoadedRef.current?.({}, {
+            gaps,
+            selectedMonth: initialSelectedMonthRef.current || null,
+            snapshotMonth: null,
+          });
+        }
         console.error('Error loading online consultations data:', error);
+        setLoadError(error);
         setLoading(false);
-        onLoadingChange?.(false);
+        onLoadingChangeRef.current?.(false);
       }
     };
     loadAllData();
 
     return () => {
-      isMounted = false;
-      dataLoadedRef.current = false;
+      dataSetReadyRef.current = false;
+      initialLoadGenerationRef.current += 1;
       controller.abort();
     };
-  }, []);
+  }, [initialRetry, retryToken]);
+
+  // Rebuild the label map for the selected month so exactly one full snapshot is
+  // reachable from React state; compact months are reused from repository caches.
+  useEffect(() => {
+    if (!dataSetReadyRef.current || !selectedMonth) return undefined;
+    if (activeFullMonthRef.current === selectedMonth) {
+      setLoadError(null);
+      setLoading(false);
+      onLoadingChangeRef.current?.(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const generation = ++snapshotLoadGenerationRef.current;
+
+    const loadSelectedSnapshot = async () => {
+      let publishedData = false;
+      try {
+        setLoading(true);
+        setLoadError(null);
+        onLoadingChangeRef.current?.(true);
+        const result = await loadOnlineConsultationsDataSet({ selectedMonth, signal });
+        if (signal.aborted || generation !== snapshotLoadGenerationRef.current) return;
+        const nextData = result.dataByMonth || {};
+        const gaps = result.gaps || [];
+        setDataGaps(gaps);
+        setAvailableMonths(result.months || Object.keys(nextData));
+        setAllMonthsData(nextData);
+        activeFullMonthRef.current = null;
+        onDataLoadedRef.current?.(nextData, {
+          gaps,
+          selectedMonth: result.selectedMonth,
+          selectedMonthPublished: result.selectedMonthPublished,
+          snapshotMonth: result.snapshotMonth || null,
+        });
+        publishedData = true;
+        if (result.selectedMonthPublished && !nextData[result.selectedMonth]) {
+          const selectedGap = gaps.find((gap) => gap.label === result.selectedMonth);
+          throw new Error(
+            selectedGap?.error?.message
+              || `Online consultation data for ${result.selectedMonth} could not be loaded`,
+          );
+        }
+        activeFullMonthRef.current = result.selectedMonth;
+        setLoading(false);
+        onLoadingChangeRef.current?.(false);
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal.aborted) return;
+        if (!publishedData) {
+          const gaps = [{
+            dataset: 'online-consultations',
+            label: selectedMonth,
+            error: { message: error.message || 'Online consultation data could not be loaded' },
+          }];
+          activeFullMonthRef.current = null;
+          setAllMonthsData({});
+          setDataGaps(gaps);
+          onDataLoadedRef.current?.({}, { gaps, selectedMonth, snapshotMonth: null });
+        }
+        console.error(`Error loading online consultation data for ${selectedMonth}:`, error);
+        setLoadError(error);
+        setLoading(false);
+        onLoadingChangeRef.current?.(false);
+      }
+    };
+    loadSelectedSnapshot();
+
+    return () => {
+      snapshotLoadGenerationRef.current += 1;
+      controller.abort();
+    };
+  }, [selectedMonth, snapshotRetry, dataSetVersion]);
 
   // Filter practices based on search
   const filteredPractices = useMemo(() => {
@@ -508,12 +522,34 @@ const NationalOnlineConsultations = ({
     return null;
   }
 
-  if (!data) {
+  if (!loadError && !data && selectedMonthNotPublished) {
+    return (
+      <Card className="bg-amber-50 border-amber-200 text-center py-10">
+        <Info size={36} className="mx-auto text-amber-500 mb-3" />
+        <h3 className="font-semibold text-amber-900">
+          Online consultation data was not published for {selectedMonth}
+        </h3>
+        <p className="mt-1 text-sm text-amber-700">Choose a published month to view these metrics.</p>
+      </Card>
+    );
+  }
+
+  if (loadError || !data) {
     return (
       <div className="space-y-4">
         <Card>
           <div className="text-center py-8 text-red-600">
-            <p>Error loading data. Please try refreshing the page.</p>
+            <p>Error loading online consultation data.</p>
+            <button
+              type="button"
+              onClick={() => {
+                if (dataSetReadyRef.current) setSnapshotRetry(value => value + 1);
+                else setInitialRetry(value => value + 1);
+              }}
+              className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+            >
+              Retry
+            </button>
           </div>
         </Card>
       </div>
@@ -522,6 +558,20 @@ const NationalOnlineConsultations = ({
 
   return (
     <div className="space-y-4">
+      {dataGaps.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
+          <p>
+            {dataGaps.length} historical online consultation month{dataGaps.length === 1 ? '' : 's'} could not be loaded. Trends keep those months as gaps.
+          </p>
+          <button
+            type="button"
+            onClick={() => setInitialRetry(value => value + 1)}
+            className="mt-2 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+          >
+            Retry missing months
+          </button>
+        </div>
+      )}
       {/* Month Selection Card - Hidden when embedded in unified view */}
       {!hideSearch && (
         <Card>
@@ -534,7 +584,7 @@ const NationalOnlineConsultations = ({
                   onChange={(e) => setSelectedMonth(e.target.value)}
                   className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                 >
-                  {[...MONTHS_ORDERED].reverse().map(month => (
+                  {[...availableMonths].reverse().map(month => (
                     <option key={month} value={month}>{month}</option>
                   ))}
                 </select>
@@ -1161,12 +1211,12 @@ const NationalOnlineConsultations = ({
           const practice = monthData?.practices.find(p => p.odsCode === selectedPractice.odsCode);
           return {
             month: label,
-            submissions: practice ? practice.submissions : 0,
-            ratePer1000: practice ? practice.ratePer1000 : 0,
-            clinicalPct: practice ? practice.clinicalPct * 100 : 0,
-            adminPct: practice ? practice.adminPct * 100 : 0,
-            avgRatePer1000: monthData?.national.avgRatePer1000 || 0,
-            totalSubmissions: monthData?.national.totalSubmissions || 0,
+            submissions: practice ? practice.submissions : null,
+            ratePer1000: practice ? practice.ratePer1000 : null,
+            clinicalPct: practice ? practice.clinicalPct * 100 : null,
+            adminPct: practice ? practice.adminPct * 100 : null,
+            avgRatePer1000: monthData?.national.avgRatePer1000 ?? null,
+            totalSubmissions: monthData?.national.totalSubmissions ?? null,
           };
         });
 
@@ -1358,7 +1408,7 @@ const NationalOnlineConsultations = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {consistencyData.consistent.map((practice, idx) => (
+                      {consistencyData.consistent.map((practice) => (
                         <tr key={practice.odsCode} className={`border-b ${practice.odsCode === selectedPractice.odsCode ? 'bg-sky-200 font-semibold' : ''}`}>
                           <td className="p-2 text-xs">{practice.gpName}</td>
                           <td className="p-2 text-right">{practice.avgRate.toFixed(1)}</td>
@@ -1383,7 +1433,7 @@ const NationalOnlineConsultations = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {consistencyData.volatile.map((practice, idx) => (
+                      {consistencyData.volatile.map((practice) => (
                         <tr key={practice.odsCode} className={`border-b ${practice.odsCode === selectedPractice.odsCode ? 'bg-orange-200 font-semibold' : ''}`}>
                           <td className="p-2 text-xs">{practice.gpName}</td>
                           <td className="p-2 text-right">{practice.avgRate.toFixed(1)}</td>
@@ -1402,7 +1452,6 @@ const NationalOnlineConsultations = ({
       {/* LEADERBOARDS TAB */}
       {selectedPractice && activeTab === 'leaderboards' && (() => {
         const pcnAverages = calculateOCPCNAverages(data.practices);
-        const supplierStats = getSupplierStats(data.practices);
         const pcnNationalRanking = getOCPCNNationalRanking(selectedPractice.pcnCode, pcnAverages);
         const pcnICBRanking = getOCPCNICBRanking(selectedPractice.pcnCode, selectedPractice.icbCode, pcnAverages);
 
@@ -1410,11 +1459,6 @@ const NationalOnlineConsultations = ({
         const allByRate = [...data.practices]
           .filter(p => p.participation === 1 && p.ratePer1000 > 0 && (p.listSize || 0) >= 1500)
           .sort((a, b) => b.ratePer1000 - a.ratePer1000);
-
-        // All practices ranked by submissions
-        const allBySubmissions = [...data.practices]
-          .filter(p => p.participation === 1)
-          .sort((a, b) => b.submissions - a.submissions);
 
         // All practices ranked by medical rate
         const allByMedical = [...data.practices]
@@ -1938,7 +1982,7 @@ const NationalOnlineConsultations = ({
                       },
                     ],
                   }}
-                  options={{ ...chartOptions, maintainAspectRatio: false }}
+                  options={{ ...commonOptions, maintainAspectRatio: false }}
                 />
               </div>
             </Card>
@@ -1969,7 +2013,7 @@ const NationalOnlineConsultations = ({
                       },
                     ],
                   }}
-                  options={{ ...chartOptions, maintainAspectRatio: false }}
+                  options={{ ...commonOptions, maintainAspectRatio: false }}
                 />
               </div>
             </Card>
@@ -2068,7 +2112,6 @@ const NationalOnlineConsultations = ({
                   <tbody>
                     {futureMonths.map((month, idx) => {
                       const subChange = forecastedSubmissions[idx] - selectedPractice.submissions;
-                      const rateChange = forecastedRates[idx] - selectedPractice.ratePer1000;
                       return (
                         <tr key={month} className="border-b">
                           <td className="p-3 font-medium">{month}</td>

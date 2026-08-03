@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Mail, X, Bell, Check, AlertCircle } from 'lucide-react';
 import { NHS_BLUE } from '../../constants/colors';
 import { trackEvent } from '../../firebase/config';
-import { loadAppointmentsData } from '../../data/dataLoader';
+import {
+  getAppointmentSnapshot,
+  loadAppointmentIndex,
+} from '../../data/nationalDataRepository.js';
 import { searchAppointmentPractices } from '../../utils/parseNationalAppointments';
 import { getPracticeByODS } from '../../utils/pracPopUtils';
-import { MONTHS_NEWEST_FIRST } from '../../assets/appt/index.js';
 import PracticeLookup from '../ui/PracticeLookup';
 
 const NHS_EMAIL_PATTERN = /^[^\s@]+@nhs\.(net|uk)$/i;
@@ -52,15 +54,11 @@ const SubscribeModal = ({
   const getLatestApptMonth = useCallback(async () => {
     if (latestApptRef.current) return latestApptRef.current;
     if (!latestApptPromiseRef.current) {
-      latestApptPromiseRef.current = loadAppointmentsData()
-        .then((data) => {
-          if (!data) return null;
-          const month =
-            MONTHS_NEWEST_FIRST.find((m) => data?.[m]?.practices?.length) ||
-            data?.metadata?.months?.find((m) => data?.[m]?.practices?.length) ||
-            Object.keys(data).find((k) => k !== 'metadata' && data?.[k]?.practices?.length) ||
-            null;
-          latestApptRef.current = month ? data[month] : null;
+      latestApptPromiseRef.current = loadAppointmentIndex()
+        .then(async (index) => {
+          latestApptRef.current = index?.latest
+            ? await getAppointmentSnapshot(index.latest)
+            : null;
           return latestApptRef.current;
         })
         .finally(() => { latestApptPromiseRef.current = null; });

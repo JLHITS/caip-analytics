@@ -13,27 +13,30 @@ const __dirname = path.dirname(__filename);
 const PRACTICE_ODS = 'C82040';
 const MONTH = 'December 2025';
 
+const loadIndexedSnapshot = (dataset, month) => {
+  const index = JSON.parse(fs.readFileSync(
+    path.join(__dirname, `../public/data/v2/${dataset}/index.json`),
+    'utf-8',
+  ));
+  const entry = index.months.find((candidate) => candidate.label === month);
+  if (!entry?.snapshot?.url) {
+    throw new Error(`${dataset} has no published snapshot for ${month}`);
+  }
+  return JSON.parse(fs.readFileSync(
+    path.join(__dirname, '../public', entry.snapshot.url.replace(/^\//, '')),
+    'utf-8',
+  ));
+};
+
 console.log(`\n${'='.repeat(80)}`);
 console.log(`CAIP METRICS TEST FOR PRACTICE ${PRACTICE_ODS} - ${MONTH}`);
 console.log(`${'='.repeat(80)}\n`);
 
 // Load appointment data
-const apptDataPath = path.join(__dirname, '../public/data/appointments/December_2025.json');
-const apptData = JSON.parse(fs.readFileSync(apptDataPath, 'utf-8'));
-
-// Load telephony data
-const telDataPath = path.join(__dirname, '../public/data/telephony.json');
-const telData = JSON.parse(fs.readFileSync(telDataPath, 'utf-8'));
-const telMonth = telData[MONTH];
-
-// Load OC data
-const ocDataPath = path.join(__dirname, '../public/data/online-consultations.json');
-const ocData = JSON.parse(fs.readFileSync(ocDataPath, 'utf-8'));
-const ocMonth = ocData[MONTH];
-
-// Load workforce data
-const workforceDataPath = path.join(__dirname, '../public/data/workforce/December_2025.json');
-const workforceData = JSON.parse(fs.readFileSync(workforceDataPath, 'utf-8'));
+const apptData = loadIndexedSnapshot('appointments', MONTH);
+const telMonth = loadIndexedSnapshot('telephony', MONTH);
+const ocMonth = loadIndexedSnapshot('online-consultations', MONTH);
+const workforceData = loadIndexedSnapshot('workforce', MONTH);
 
 // Find practice in appointment data
 const practice = apptData.practices.find(p => p.odsCode === PRACTICE_ODS);
