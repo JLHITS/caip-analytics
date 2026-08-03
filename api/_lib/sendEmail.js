@@ -29,9 +29,21 @@ export function getAppUrl() {
   return (process.env.APP_URL || 'https://caip.app').replace(/\/$/, '');
 }
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Brevo answers 429 when the per-second cap is exceeded and 5xx on transient
+ * faults. Both are worth retrying; a 400 (bad address, blocked contact) is not,
+ * so retrying it would only burn the function's time budget.
+ */
+function isRetryableStatus(status) {
+  return status === 429 || status === 408 || (status >= 500 && status < 600);
+}
+
 /**
  * Send a single email via Brevo's transactional API.
- * Returns { id } on success or throws on failure.
+ * Returns { id } on success or throws on failure. Thrown errors carry `status`
+ * and `retryable` so callers can back off rather than give up on a recipient.
  */
 export async function sendEmail({ to, subject, html, text, headers }) {
   const sender = getFromAddress();
@@ -66,7 +78,13 @@ export async function sendEmail({ to, subject, html, text, headers }) {
     } catch {
       detail = await res.text().catch(() => '');
     }
-    throw new Error(`Brevo send failed (${res.status}): ${detail || 'unknown error'}`);
+    const error = new Error(`Brevo send failed (${res.status}): ${detail || 'unknown error'}`);
+    error.status = res.status;
+    error.retryable = isRetryableStatus(res.status);
+    // Brevo sets Retry-After on 429; honour it rather than guessing.
+    const retryAfter = Number.parseInt(res.headers.get('retry-after') || '', 10);
+    if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfterMs = retryAfter * 1000;
+    throw error;
   }
 
   const data = await res.json().catch(() => ({}));
@@ -74,13 +92,45 @@ export async function sendEmail({ to, subject, html, text, headers }) {
 }
 
 /**
- * Send many emails sequentially with a small pause between batches to avoid
- * Brevo's rate limit (free tier: 10 req/sec on transactional). Captures
- * individual failures rather than aborting the whole run.
+ * Send one email with bounded retries on rate limits and transient faults.
+ * Network errors (no response at all) are treated as retryable too.
+ */
+async function sendWithRetry(message, { maxAttempts, backoffMs }) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await sendEmail(message);
+    } catch (err) {
+      lastError = err;
+      const retryable = err.retryable !== false;
+      if (!retryable || attempt === maxAttempts) break;
+      // Exponential backoff, unless Brevo told us exactly how long to wait.
+      const wait = err.retryAfterMs || backoffMs * (2 ** (attempt - 1));
+      await sleep(wait);
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Send many emails in small staggered batches so a large subscriber list stays
+ * inside Brevo's rate limit (10 req/sec on transactional) and every recipient
+ * actually gets delivered.
+ *
+ * Defaults to 2 concurrent sends with a 400ms gap — roughly 5 emails/second,
+ * comfortably under the cap while still clearing ~1,200 recipients inside a
+ * 300s function budget. Individual failures are captured, never fatal, and each
+ * one is retried up to `maxAttempts` times before being recorded.
  *
  * Returns { sent, failed, failures: [{email, error}] }.
  */
-export async function sendBatch(recipients, buildMessage, { concurrency = 4 } = {}) {
+export async function sendBatch(recipients, buildMessage, {
+  concurrency = 2,
+  delayMs = 400,
+  maxAttempts = 3,
+  backoffMs = 1000,
+  onProgress,
+} = {}) {
   const sent = [];
   const failures = [];
 
@@ -88,15 +138,19 @@ export async function sendBatch(recipients, buildMessage, { concurrency = 4 } = 
     const slice = recipients.slice(i, i + concurrency);
     await Promise.all(slice.map(async r => {
       try {
-        const msg = buildMessage(r);
-        await sendEmail(msg);
+        await sendWithRetry(buildMessage(r), { maxAttempts, backoffMs });
         sent.push(r.email);
       } catch (err) {
         failures.push({ email: r.email, error: err.message });
       }
     }));
+
+    if (typeof onProgress === 'function') {
+      onProgress({ processed: Math.min(i + concurrency, recipients.length), total: recipients.length });
+    }
+
     if (i + concurrency < recipients.length) {
-      await new Promise(resolve => setTimeout(resolve, 250));
+      await sleep(delayMs);
     }
   }
 

@@ -4,7 +4,7 @@ import { trackCoffeeClick } from '../../firebase/config';
 import { NHS_BLUE } from '../../constants/colors';
 import SubscribeButton from '../ui/SubscribeButton';
 
-const AboutModal = ({ isOpen, onClose, onOpenFeedback, onOpenAdmin, timesUsed = 0, caipAnalysisCount = 0 }) => {
+const AboutModal = ({ isOpen, onClose, onOpenFeedback, timesUsed = 0, caipAnalysisCount = 0 }) => {
   if (!isOpen) return null;
 
   return (
@@ -161,16 +161,13 @@ const AboutModal = ({ isOpen, onClose, onOpenFeedback, onOpenAdmin, timesUsed = 
         </div>
 
         <div className="flex items-center justify-between mt-6">
-          <button
-            onClick={() => {
-              onClose();
-              if (onOpenAdmin) onOpenAdmin();
-            }}
+          <a
+            href="/admin"
             className="text-xs text-slate-300 hover:text-slate-500 transition-colors flex items-center gap-1"
           >
             <Shield size={10} />
             Admin
-          </button>
+          </a>
           <button
             onClick={onClose}
             className="px-5 py-2.5 text-white font-bold rounded-lg transition-colors shadow-sm"

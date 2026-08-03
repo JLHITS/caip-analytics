@@ -2,10 +2,12 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   X, Lock, Users, RefreshCw, Download, Shield, AlertTriangle,
   Sparkles, Trash2, Search, AlertCircle, CheckCircle, Megaphone,
-  Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar, LayoutDashboard, Star, Gamepad2
+  Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar, LayoutDashboard, Star, Gamepad2,
+  BarChart3, Settings, ArrowLeft, LogOut, Newspaper, PenLine
 } from 'lucide-react';
 import AdminDashboard from './AdminDashboard';
 import GameAnalytics from './GameAnalytics';
+import logo from '../../assets/logo.png';
 import {
   listAllAnalyses,
   deleteAllAnalysesForPractice,
@@ -23,10 +25,55 @@ import {
 } from '../../utils/newsStorage';
 import { MONTHS_NEWEST_FIRST } from '../../assets/appt/index.js';
 
-const AdminPanel = ({ isOpen, onClose }) => {
+/**
+ * Tab groups for the full admin page. Analytics is read-only reporting;
+ * Management is everything that changes what users see or receive.
+ */
+const TAB_GROUPS = [
+  {
+    id: 'analytics',
+    label: 'Analytics',
+    icon: BarChart3,
+    description: 'Usage, AI analyses and engagement reporting',
+    tabs: [
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'usage', label: 'Practice Usage', icon: Users },
+      { id: 'analyses', label: 'CAIP AI Analyses', icon: Sparkles },
+      { id: 'game', label: 'Mini-game', icon: Gamepad2 },
+    ],
+  },
+  {
+    id: 'management',
+    label: 'Management',
+    icon: Settings,
+    description: 'News, subscribers, broadcasts and testimonials',
+    tabs: [
+      { id: 'news', label: 'News', icon: Megaphone },
+      { id: 'subscribers', label: 'Subscribers', icon: Mail },
+      { id: 'testimonials', label: 'Testimonials', icon: Star },
+      { id: 'testing', label: 'Email Testing', icon: Send },
+    ],
+  },
+];
+
+const TAB_TO_GROUP = TAB_GROUPS.reduce((acc, group) => {
+  group.tabs.forEach(tab => { acc[tab.id] = group.id; });
+  return acc;
+}, {});
+
+/** Badge counts shown on sub-tabs, keyed by tab id. */
+const TAB_COUNTS = {
+  analyses: Object.assign(c => c.analyses, { tone: 'bg-purple-100 text-purple-700' }),
+  news: Object.assign(c => c.activeNews, { tone: 'bg-emerald-100 text-emerald-700' }),
+  subscribers: Object.assign(c => c.verifiedSubs, { tone: 'bg-blue-100 text-blue-700' }),
+  testimonials: Object.assign(c => c.testimonials, { tone: 'bg-amber-100 text-amber-700' }),
+};
+
+const AdminPage = () => {
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [authed, setAuthed] = useState(false);
+  const [activeGroup, setActiveGroup] = useState('analytics');
   const [activeTab, setActiveTab] = useState('dashboard');
 
   // Practice usage state
@@ -54,7 +101,10 @@ const AdminPanel = ({ isOpen, onClose }) => {
   const [newsLoading, setNewsLoading] = useState(false);
   const [newsError, setNewsError] = useState('');
   const [editingNews, setEditingNews] = useState(null); // null | 'new' | newsId
-  const [newsForm, setNewsForm] = useState({ headline: '', body: '', active: true, priority: 0 });
+  // `notifySubscribers` is intentionally never persisted with the news item —
+  // it is a one-off action for this save only, and always starts unticked so a
+  // routine edit can never fire an unintended email blast.
+  const [newsForm, setNewsForm] = useState({ headline: '', body: '', active: true, priority: 0, notifySubscribers: false });
   const [newsSaving, setNewsSaving] = useState(false);
   const [newsResult, setNewsResult] = useState(null);
   const [confirmDeleteNewsId, setConfirmDeleteNewsId] = useState(null);
@@ -82,15 +132,27 @@ const AdminPanel = ({ isOpen, onClose }) => {
   const [previewMeta, setPreviewMeta] = useState(null); // { newsItemsIncluded }
   const [previewError, setPreviewError] = useState('');
 
+  // Broadcast state — the custom "CAIP.app Update" and news-only emails.
+  // `mode` picks which composer is showing; both share the send/preview flow.
+  const [broadcastMode, setBroadcastMode] = useState('custom-update');
+  const [broadcastForm, setBroadcastForm] = useState({
+    subject: '', heading: '', bodyText: '', ctaLabel: '', ctaUrl: '', intro: '',
+  });
+  const [broadcastNewsIds, setBroadcastNewsIds] = useState([]);
+  const [broadcastSending, setBroadcastSending] = useState(false);
+  const [broadcastBusy, setBroadcastBusy] = useState('');
+  const [broadcastResult, setBroadcastResult] = useState(null);
+  const [broadcastDryRun, setBroadcastDryRun] = useState(null);
+  const [confirmBroadcast, setConfirmBroadcast] = useState(false);
+
   // Test send state
   const [sendingTest, setSendingTest] = useState(false);
   const [testEmailResult, setTestEmailResult] = useState(null);
   const [lastTestRecipient, setLastTestRecipient] = useState('');
   const [sendingTestType, setSendingTestType] = useState('');
 
-  // On mount / open: check for existing session token
+  // On mount: resume an existing admin session if the token is still valid
   useEffect(() => {
-    if (!isOpen) return;
     const token = sessionStorage.getItem('adminToken');
     if (!token) return;
     fetch('/api/admin-verify', {
@@ -100,7 +162,27 @@ const AdminPanel = ({ isOpen, onClose }) => {
     })
       .then(r => { if (r.ok) setAuthed(true); else sessionStorage.removeItem('adminToken'); })
       .catch(() => sessionStorage.removeItem('adminToken'));
-  }, [isOpen]);
+  }, []);
+
+  // Keep the tab and its group in step, whichever one the user changed.
+  const selectTab = useCallback((tabId) => {
+    setActiveTab(tabId);
+    setActiveGroup(TAB_TO_GROUP[tabId] || 'analytics');
+  }, []);
+
+  const selectGroup = useCallback((groupId) => {
+    setActiveGroup(groupId);
+    const group = TAB_GROUPS.find(g => g.id === groupId);
+    if (group && !group.tabs.some(t => t.id === activeTab)) {
+      setActiveTab(group.tabs[0].id);
+    }
+  }, [activeTab]);
+
+  const handleLogout = () => {
+    sessionStorage.removeItem('adminToken');
+    setAuthed(false);
+    setPassword('');
+  };
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -182,20 +264,55 @@ const AdminPanel = ({ isOpen, onClose }) => {
     }
   }, []);
 
+  /**
+   * Email one freshly saved news item to every verified subscriber. Kept
+   * separate from the save itself so a Brevo failure never makes it look like
+   * the news item failed to save.
+   */
+  const notifyNewsItem = async (newsId, headline) => {
+    const token = sessionStorage.getItem('adminToken');
+    if (!token) return ' (not emailed — admin session expired)';
+    try {
+      const res = await fetch('/api/send-broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ type: 'news-digest', newsIds: [newsId], heading: headline }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return ` (email failed: ${data.error || 'unknown error'})`;
+      return ` Emailed to ${data.sent}/${data.targeted} subscribers${data.failed > 0 ? ` — ${data.failed} failed` : ''}.`;
+    } catch {
+      return ' (email failed: could not reach the broadcast API)';
+    }
+  };
+
   const handleSaveNews = async () => {
     if (!newsForm.headline.trim() || !newsForm.body.trim()) return;
     setNewsSaving(true);
     setNewsResult(null);
+    // Read the flag before the form is reset, and never persist it on the item.
+    const shouldNotify = newsForm.notifySubscribers === true;
+    const { notifySubscribers: _ignored, ...newsPayload } = newsForm;
     try {
+      let savedId = editingNews;
+      let message;
       if (editingNews === 'new') {
-        await createNews(newsForm);
-        setNewsResult({ type: 'success', message: 'News item created.' });
+        const created = await createNews(newsPayload);
+        savedId = created.id;
+        message = 'News item created.';
       } else {
-        await updateNews(editingNews, newsForm);
-        setNewsResult({ type: 'success', message: 'News item updated.' });
+        await updateNews(editingNews, newsPayload);
+        message = 'News item updated.';
       }
+
+      if (shouldNotify && savedId) {
+        setNewsResult({ type: 'success', message: `${message} Sending emails…` });
+        message += await notifyNewsItem(savedId, newsPayload.headline);
+      }
+
+      setNewsResult({ type: 'success', message });
       setEditingNews(null);
-      setNewsForm({ headline: '', body: '', active: true, priority: 0 });
+      setNewsForm({ headline: '', body: '', active: true, priority: 0, notifySubscribers: false });
       fetchNews();
     } catch (err) {
       setNewsResult({ type: 'error', message: err.message || 'Failed to save news.' });
@@ -227,21 +344,21 @@ const AdminPanel = ({ isOpen, onClose }) => {
 
   const startEditNews = (item) => {
     setEditingNews(item.id);
-    setNewsForm({ headline: item.headline, body: item.body, active: item.active, priority: item.priority || 0 });
+    setNewsForm({ headline: item.headline, body: item.body, active: item.active, priority: item.priority || 0, notifySubscribers: false });
     setNewsResult(null);
     setConfirmDeleteNewsId(null);
   };
 
   const startNewNews = () => {
     setEditingNews('new');
-    setNewsForm({ headline: '', body: '', active: true, priority: 0 });
+    setNewsForm({ headline: '', body: '', active: true, priority: 0, notifySubscribers: false });
     setNewsResult(null);
     setConfirmDeleteNewsId(null);
   };
 
   const cancelEditNews = () => {
     setEditingNews(null);
-    setNewsForm({ headline: '', body: '', active: true, priority: 0 });
+    setNewsForm({ headline: '', body: '', active: true, priority: 0, notifySubscribers: false });
   };
 
   const fetchSubscriptions = useCallback(async () => {
@@ -348,6 +465,109 @@ const AdminPanel = ({ isOpen, onClose }) => {
     setPreviewSubject('');
     setPreviewMeta(null);
     setPreviewError('');
+  };
+
+  /* ----------------------------- Broadcasts ----------------------------- */
+
+  /** Payload shared by every broadcast call, so preview/test/send stay identical. */
+  const buildBroadcastPayload = useCallback(() => (
+    broadcastMode === 'custom-update'
+      ? {
+          type: 'custom-update',
+          subject: broadcastForm.subject,
+          heading: broadcastForm.heading,
+          bodyText: broadcastForm.bodyText,
+          ctaLabel: broadcastForm.ctaLabel,
+          ctaUrl: broadcastForm.ctaUrl,
+        }
+      : {
+          type: 'news-digest',
+          subject: broadcastForm.subject,
+          heading: broadcastForm.heading,
+          intro: broadcastForm.intro,
+          newsIds: broadcastNewsIds,
+        }
+  ), [broadcastMode, broadcastForm, broadcastNewsIds]);
+
+  const broadcastReady = broadcastMode === 'custom-update'
+    ? Boolean(broadcastForm.heading.trim() && broadcastForm.bodyText.trim())
+    : broadcastNewsIds.length > 0;
+
+  const callBroadcast = useCallback(async (extra, { busyLabel } = {}) => {
+    const token = sessionStorage.getItem('adminToken');
+    if (!token) {
+      setBroadcastResult({ type: 'error', message: 'Not authenticated.' });
+      return null;
+    }
+    setBroadcastBusy(busyLabel || 'working');
+    setBroadcastResult(null);
+    try {
+      const res = await fetch('/api/send-broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ ...buildBroadcastPayload(), ...extra }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBroadcastResult({ type: 'error', message: data.error || 'Broadcast request failed.' });
+        return null;
+      }
+      return data;
+    } catch {
+      setBroadcastResult({ type: 'error', message: 'Unable to reach the broadcast API.' });
+      return null;
+    } finally {
+      setBroadcastBusy('');
+    }
+  }, [buildBroadcastPayload]);
+
+  const handleBroadcastPreview = async () => {
+    const data = await callBroadcast({ preview: true }, { busyLabel: 'preview' });
+    if (!data) return;
+    setPreviewHtml(data.html || '');
+    setPreviewSubject(data.subject || '');
+    setPreviewMeta(null);
+    setPreviewError('');
+  };
+
+  const handleBroadcastAudience = async () => {
+    const data = await callBroadcast({ dryRun: true }, { busyLabel: 'audience' });
+    if (data) setBroadcastDryRun({ targeted: data.targeted });
+  };
+
+  const handleBroadcastTest = async () => {
+    const requested = window.prompt('Send a test of this email to:', lastTestRecipient || '');
+    if (requested === null) return;
+    const email = requested.trim();
+    if (!email) {
+      setBroadcastResult({ type: 'error', message: 'Email address is required.' });
+      return;
+    }
+    const data = await callBroadcast({ testEmail: email }, { busyLabel: 'test' });
+    if (!data) return;
+    setLastTestRecipient(data.email || email);
+    setBroadcastResult({ type: 'success', message: `Test email sent to ${data.email || email}.` });
+  };
+
+  const handleBroadcastSend = async () => {
+    if (!broadcastReady) return;
+    if (!confirmBroadcast) { setConfirmBroadcast(true); return; }
+    setBroadcastSending(true);
+    const data = await callBroadcast({}, { busyLabel: 'send' });
+    setBroadcastSending(false);
+    if (!data) return;
+    setConfirmBroadcast(false);
+    setBroadcastDryRun(null);
+    setBroadcastResult({
+      type: data.failed > 0 ? 'error' : 'success',
+      message: `Sent to ${data.sent}/${data.targeted}${data.failed > 0 ? ` — ${data.failed} failed` : ''}.`,
+    });
+    fetchSubscriptions();
+  };
+
+  const toggleBroadcastNewsId = (id) => {
+    setConfirmBroadcast(false);
+    setBroadcastNewsIds(ids => (ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id]));
   };
 
   const handleSendTestUpdate = async () => {
@@ -549,35 +769,81 @@ const AdminPanel = ({ isOpen, onClose }) => {
     },
   ];
 
-  if (!isOpen) return null;
+  const currentGroup = TAB_GROUPS.find(g => g.id === activeGroup) || TAB_GROUPS[0];
+  const counts = {
+    analyses: analyses.length,
+    activeNews: newsItems.filter(n => n.active).length,
+    verifiedSubs: subStats?.verified || 0,
+    testimonials: testimonials.length,
+  };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200"
-      onClick={onClose}
-    >
-      <div
-        className={`relative bg-white rounded-2xl shadow-2xl w-full p-6 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto transition-[max-width] ${
-          authed && (activeTab === 'dashboard' || activeTab === 'game') ? 'max-w-6xl' : 'max-w-4xl'
-        }`}
-        onClick={e => e.stopPropagation()}
-      >
-        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 transition-colors">
-          <X size={24} />
-        </button>
-
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-2 bg-gradient-to-br from-slate-700 to-slate-900 rounded-lg">
-            <Shield className="text-white" size={22} />
-          </div>
-          <div>
-            <h3 className="text-xl font-bold text-slate-800">Admin Panel</h3>
-            <p className="text-sm text-slate-500">Manage usage, content, subscribers and email testing</p>
+    <div className="min-h-screen bg-slate-50">
+      {/* Page header */}
+      <header className="bg-gradient-to-r from-slate-800 to-slate-900 text-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="bg-white rounded-lg p-1.5 shrink-0">
+                <img src={logo} alt="CAIP.app" className="h-7 w-7 object-contain" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-lg sm:text-xl font-bold flex items-center gap-2">
+                  <Shield size={18} className="shrink-0" />
+                  Admin
+                </h1>
+                <p className="text-xs text-white/70 truncate">
+                  {authed ? currentGroup.description : 'Restricted area — password required'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {authed && (
+                <button
+                  onClick={handleLogout}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white/10 hover:bg-white/20 transition-colors"
+                >
+                  <LogOut size={13} /> <span className="hidden sm:inline">Sign out</span>
+                </button>
+              )}
+              <a
+                href="/"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white/10 hover:bg-white/20 transition-colors"
+              >
+                <ArrowLeft size={13} /> <span className="hidden sm:inline">Back to app</span>
+              </a>
+            </div>
           </div>
         </div>
 
+        {/* Top-level group navigation */}
+        {authed && (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6">
+            <div className="flex gap-1">
+              {TAB_GROUPS.map(group => {
+                const GroupIcon = group.icon;
+                const isActive = group.id === activeGroup;
+                return (
+                  <button
+                    key={group.id}
+                    onClick={() => selectGroup(group.id)}
+                    className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-lg transition-colors ${
+                      isActive ? 'bg-slate-50 text-slate-900' : 'text-white/70 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <GroupIcon size={15} />
+                    {group.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
         {!authed ? (
-          <div className="max-w-xs mx-auto py-8">
+          <div className="max-w-xs mx-auto py-16">
             <div className="text-center mb-6">
               <Lock className="mx-auto text-slate-400 mb-2" size={32} />
               <p className="text-sm text-slate-600">Enter admin password to continue</p>
@@ -603,100 +869,30 @@ const AdminPanel = ({ isOpen, onClose }) => {
           </div>
         ) : (
           <>
-            {/* Tab Navigation */}
+            {/* Sub-tab navigation for the active group */}
             <div className="flex flex-wrap gap-1 mb-6 border-b border-slate-200">
-              <button
-                onClick={() => setActiveTab('dashboard')}
-                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === 'dashboard' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <LayoutDashboard size={14} className="inline mr-1.5 -mt-0.5" />
-                Dashboard
-              </button>
-              <button
-                onClick={() => setActiveTab('game')}
-                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === 'game' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <Gamepad2 size={14} className="inline mr-1.5 -mt-0.5" />
-                Mini-game
-              </button>
-              <button
-                onClick={() => setActiveTab('usage')}
-                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === 'usage' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <Users size={14} className="inline mr-1.5 -mt-0.5" />
-                Practice Usage
-              </button>
-              <button
-                onClick={() => setActiveTab('analyses')}
-                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === 'analyses' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <Sparkles size={14} className="inline mr-1.5 -mt-0.5" />
-                CAIP AI Analyses
-                {analyses.length > 0 && (
-                  <span className="ml-1.5 bg-purple-100 text-purple-700 text-xs font-semibold px-1.5 py-0.5 rounded-full">
-                    {analyses.length}
-                  </span>
-                )}
-              </button>
-              <button
-                onClick={() => setActiveTab('news')}
-                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === 'news' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <Megaphone size={14} className="inline mr-1.5 -mt-0.5" />
-                News
-                {newsItems.filter(n => n.active).length > 0 && (
-                  <span className="ml-1.5 bg-emerald-100 text-emerald-700 text-xs font-semibold px-1.5 py-0.5 rounded-full">
-                    {newsItems.filter(n => n.active).length}
-                  </span>
-                )}
-              </button>
-              <button
-                onClick={() => setActiveTab('subscribers')}
-                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === 'subscribers' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <Mail size={14} className="inline mr-1.5 -mt-0.5" />
-                Subscribers
-                {subStats?.verified > 0 && (
-                  <span className="ml-1.5 bg-blue-100 text-blue-700 text-xs font-semibold px-1.5 py-0.5 rounded-full">
-                    {subStats.verified}
-                  </span>
-                )}
-              </button>
-              <button
-                onClick={() => setActiveTab('testing')}
-                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === 'testing' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <Send size={14} className="inline mr-1.5 -mt-0.5" />
-                Testing
-              </button>
-              <button
-                onClick={() => setActiveTab('testimonials')}
-                className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === 'testimonials' ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <Star size={14} className="inline mr-1.5 -mt-0.5" />
-                Testimonials
-                {testimonials.length > 0 && (
-                  <span className="ml-1.5 bg-amber-100 text-amber-700 text-xs font-semibold px-1.5 py-0.5 rounded-full">
-                    {testimonials.length}
-                  </span>
-                )}
-              </button>
+              {currentGroup.tabs.map(tab => {
+                const TabIcon = tab.icon;
+                const count = TAB_COUNTS[tab.id]?.(counts);
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => selectTab(tab.id)}
+                    className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
+                      isActive ? 'border-slate-800 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    <TabIcon size={14} className="inline mr-1.5 -mt-0.5" />
+                    {tab.label}
+                    {count > 0 && (
+                      <span className={`ml-1.5 text-xs font-semibold px-1.5 py-0.5 rounded-full ${TAB_COUNTS[tab.id].tone}`}>
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Dashboard Tab */}
@@ -994,6 +1190,32 @@ const AdminPanel = ({ isOpen, onClose }) => {
                         <span className="text-slate-400">(higher = shown first)</span>
                       </label>
                     </div>
+
+                    {/* One-off email on save. Always starts unticked. */}
+                    <label className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${
+                      newsForm.notifySubscribers
+                        ? 'bg-amber-50 border-amber-300'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        checked={newsForm.notifySubscribers}
+                        onChange={(e) => setNewsForm(f => ({ ...f, notifySubscribers: e.target.checked }))}
+                        className="mt-0.5 rounded border-slate-300"
+                      />
+                      <span className="text-xs">
+                        <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                          <Mail size={13} />
+                          Email this to all subscribers on save
+                        </span>
+                        <span className="block text-slate-600 mt-0.5 leading-relaxed">
+                          Sends a one-off news email to every verified subscriber
+                          {subStats?.verified > 0 ? ` (${subStats.verified} right now)` : ''}, staggered to
+                          respect rate limits. Leave unticked to just publish quietly to the site.
+                        </span>
+                      </span>
+                    </label>
+
                     <div className="flex items-center gap-2">
                       <button
                         onClick={handleSaveNews}
@@ -1001,7 +1223,9 @@ const AdminPanel = ({ isOpen, onClose }) => {
                         className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-40"
                       >
                         <Save size={14} />
-                        {newsSaving ? 'Saving...' : 'Save'}
+                        {newsSaving
+                          ? (newsForm.notifySubscribers ? 'Saving & sending…' : 'Saving...')
+                          : (newsForm.notifySubscribers ? 'Save & email subscribers' : 'Save')}
                       </button>
                       <button
                         onClick={cancelEditNews}
@@ -1295,6 +1519,251 @@ const AdminPanel = ({ isOpen, onClose }) => {
                   )}
                 </div>
 
+                {/* Broadcasts: custom update + news-only email */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 bg-slate-100 rounded-lg border border-slate-200">
+                      <Send size={18} className="text-slate-700" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">Send a broadcast</p>
+                      <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                        Goes to every verified subscriber, using the standard CAIP.app branding, template
+                        and one-click unsubscribe. Sends are staggered so nothing is dropped to rate limits.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Mode switch */}
+                  <div className="flex gap-1 p-1 bg-slate-100 rounded-lg">
+                    {[
+                      { id: 'custom-update', label: 'Custom update', icon: PenLine },
+                      { id: 'news-digest', label: 'News items only', icon: Newspaper },
+                    ].map(mode => {
+                      const ModeIcon = mode.icon;
+                      return (
+                        <button
+                          key={mode.id}
+                          onClick={() => {
+                            setBroadcastMode(mode.id);
+                            setConfirmBroadcast(false);
+                            setBroadcastDryRun(null);
+                            setBroadcastResult(null);
+                          }}
+                          className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${
+                            broadcastMode === mode.id
+                              ? 'bg-white text-slate-900 shadow-sm'
+                              : 'text-slate-600 hover:text-slate-800'
+                          }`}
+                        >
+                          <ModeIcon size={14} /> {mode.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {broadcastMode === 'custom-update' ? (
+                    <div className="space-y-3">
+                      <label className="block">
+                        <span className="block text-xs font-semibold text-slate-700 mb-1">Headline</span>
+                        <input
+                          type="text"
+                          value={broadcastForm.heading}
+                          onChange={(e) => { setBroadcastForm(f => ({ ...f, heading: e.target.value })); setConfirmBroadcast(false); }}
+                          placeholder="e.g. New workforce comparison tools are live"
+                          maxLength={140}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="block text-xs font-semibold text-slate-700 mb-1">Body</span>
+                        <textarea
+                          value={broadcastForm.bodyText}
+                          onChange={(e) => { setBroadcastForm(f => ({ ...f, bodyText: e.target.value })); setConfirmBroadcast(false); }}
+                          placeholder="Write the email body. Leave a blank line between paragraphs."
+                          rows={6}
+                          maxLength={20000}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        />
+                      </label>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <label className="block">
+                          <span className="block text-xs font-semibold text-slate-700 mb-1">Button label <span className="font-normal text-slate-400">(optional)</span></span>
+                          <input
+                            type="text"
+                            value={broadcastForm.ctaLabel}
+                            onChange={(e) => setBroadcastForm(f => ({ ...f, ctaLabel: e.target.value }))}
+                            placeholder="Open CAIP Analytics"
+                            maxLength={60}
+                            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="block text-xs font-semibold text-slate-700 mb-1">Button link <span className="font-normal text-slate-400">(defaults to caip.app)</span></span>
+                          <input
+                            type="url"
+                            value={broadcastForm.ctaUrl}
+                            onChange={(e) => setBroadcastForm(f => ({ ...f, ctaUrl: e.target.value }))}
+                            placeholder="https://caip.app"
+                            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <label className="block">
+                        <span className="block text-xs font-semibold text-slate-700 mb-1">Headline <span className="font-normal text-slate-400">(optional)</span></span>
+                        <input
+                          type="text"
+                          value={broadcastForm.heading}
+                          onChange={(e) => setBroadcastForm(f => ({ ...f, heading: e.target.value }))}
+                          placeholder="What's new on CAIP.app"
+                          maxLength={140}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="block text-xs font-semibold text-slate-700 mb-1">Intro <span className="font-normal text-slate-400">(optional)</span></span>
+                        <textarea
+                          value={broadcastForm.intro}
+                          onChange={(e) => setBroadcastForm(f => ({ ...f, intro: e.target.value }))}
+                          placeholder="A line or two before the news items."
+                          rows={2}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        />
+                      </label>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-xs font-semibold text-slate-700">
+                            Include news items ({broadcastNewsIds.length} selected)
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <button
+                              onClick={() => setBroadcastNewsIds(newsItems.filter(n => n.active).map(n => n.id))}
+                              className="text-xs text-blue-600 hover:text-blue-700"
+                            >
+                              Select all active
+                            </button>
+                            <button
+                              onClick={() => setBroadcastNewsIds([])}
+                              className="text-xs text-slate-500 hover:text-slate-700"
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+                        {newsItems.length === 0 ? (
+                          <p className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-300 rounded-lg">
+                            No news items yet — create one on the News tab first.
+                          </p>
+                        ) : (
+                          <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
+                            {newsItems.map(item => (
+                              <label
+                                key={item.id}
+                                className="flex items-start gap-2.5 p-2.5 hover:bg-slate-50 cursor-pointer"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={broadcastNewsIds.includes(item.id)}
+                                  onChange={() => toggleBroadcastNewsId(item.id)}
+                                  className="mt-0.5 rounded border-slate-300"
+                                />
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex items-center gap-1.5">
+                                    <span className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${item.active ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                                    <span className="text-xs font-semibold text-slate-800 truncate">{item.headline}</span>
+                                    {!item.active && <span className="text-[10px] text-slate-400 shrink-0">(inactive)</span>}
+                                  </span>
+                                  <span className="block text-[11px] text-slate-500 line-clamp-2 mt-0.5">{item.body}</span>
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <label className="block">
+                    <span className="block text-xs font-semibold text-slate-700 mb-1">
+                      Subject line <span className="font-normal text-slate-400">(optional — a sensible default is used)</span>
+                    </span>
+                    <input
+                      type="text"
+                      value={broadcastForm.subject}
+                      onChange={(e) => setBroadcastForm(f => ({ ...f, subject: e.target.value }))}
+                      placeholder={broadcastMode === 'custom-update' ? 'CAIP.app Update — …' : "What's new on CAIP.app"}
+                      maxLength={180}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                    />
+                  </label>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      onClick={handleBroadcastPreview}
+                      disabled={!broadcastReady || Boolean(broadcastBusy)}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-white border border-blue-300 text-blue-700 text-sm font-medium rounded-lg hover:bg-blue-50 transition-colors disabled:opacity-40"
+                    >
+                      <Eye size={14} /> {broadcastBusy === 'preview' ? 'Loading…' : 'Preview'}
+                    </button>
+                    <button
+                      onClick={handleBroadcastAudience}
+                      disabled={Boolean(broadcastBusy)}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-300 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40"
+                    >
+                      <Users size={14} /> Check audience
+                    </button>
+                    <button
+                      onClick={handleBroadcastTest}
+                      disabled={!broadcastReady || Boolean(broadcastBusy)}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-white border border-purple-300 text-purple-700 text-sm font-medium rounded-lg hover:bg-purple-50 transition-colors disabled:opacity-40"
+                    >
+                      <Send size={14} /> {broadcastBusy === 'test' ? 'Sending…' : 'Send test'}
+                    </button>
+                    <div className="flex-1" />
+                    <button
+                      onClick={handleBroadcastSend}
+                      disabled={!broadcastReady || broadcastSending || Boolean(broadcastBusy)}
+                      className={`flex items-center gap-1.5 px-4 py-2 text-sm font-bold rounded-lg shadow-sm transition-colors disabled:opacity-40 ${
+                        confirmBroadcast ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-slate-800 text-white hover:bg-slate-900'
+                      }`}
+                    >
+                      <Send size={14} />
+                      {broadcastSending
+                        ? 'Sending…'
+                        : confirmBroadcast
+                          ? `Confirm — Send to ${broadcastDryRun?.targeted ?? subStats?.verified ?? 'all'}`
+                          : 'Send to all subscribers'}
+                    </button>
+                    {confirmBroadcast && !broadcastSending && (
+                      <button
+                        onClick={() => setConfirmBroadcast(false)}
+                        className="px-3 py-2 text-xs text-slate-600 hover:text-slate-800"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+
+                  {broadcastDryRun && (
+                    <p className="text-xs text-slate-700">
+                      <strong>{broadcastDryRun.targeted}</strong> verified subscriber{broadcastDryRun.targeted === 1 ? '' : 's'} would receive this email.
+                    </p>
+                  )}
+
+                  {broadcastResult && (
+                    <div className={`flex items-center gap-2 text-xs p-2 rounded-lg ${
+                      broadcastResult.type === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                    }`}>
+                      {broadcastResult.type === 'success' ? <CheckCircle size={13} /> : <AlertCircle size={13} />}
+                      {broadcastResult.message}
+                    </div>
+                  )}
+                </div>
+
                 {/* Dispatch history */}
                 <div>
                   <p className="text-xs font-semibold text-slate-600 mb-2">Recent dispatches</p>
@@ -1445,7 +1914,7 @@ const AdminPanel = ({ isOpen, onClose }) => {
             )}
           </>
         )}
-      </div>
+      </main>
 
       {/* Email preview modal */}
       {(previewHtml || previewError) && (
@@ -1485,7 +1954,7 @@ const AdminPanel = ({ isOpen, onClose }) => {
                 </div>
               ) : (
                 <iframe
-                  title="Monthly update email preview"
+                  title="Email preview"
                   srcDoc={previewHtml}
                   sandbox=""
                   className="w-full h-[70vh] bg-white"
@@ -1499,4 +1968,4 @@ const AdminPanel = ({ isOpen, onClose }) => {
   );
 };
 
-export default AdminPanel;
+export default AdminPage;

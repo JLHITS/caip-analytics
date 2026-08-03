@@ -1,6 +1,9 @@
 {
   "functions": {
-    "api/analyze.js": { "maxDuration": 300 }
+    "api/analyze.js": { "maxDuration": 300 },
+    "api/send-broadcast.js": { "maxDuration": 300 },
+    "api/send-monthly-update.js": { "maxDuration": 300 },
+    "api/send-notifications.js": { "maxDuration": 300 }
   },
   "headers": [
     {
@@ -103,6 +106,18 @@
       "source": "/(.*).xlsx",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=604800, s-maxage=2592000" }
+      ]
+    },
+    {
+      "source": "/admin",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/admin/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
     },
     {

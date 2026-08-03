@@ -489,6 +489,149 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+/**
+ * Turn admin-authored plain text into paragraphs. Escaped first, so an admin
+ * pasting an ampersand or angle bracket cannot break the markup.
+ */
+function textToParagraphs(raw, { size = 15, color = BRAND.slate700 } = {}) {
+  return String(raw || '')
+    .split(/\n\n+/)
+    .map(para => para.trim())
+    .filter(Boolean)
+    .map(para =>
+      `<p style="margin:0 0 14px 0;font-size:${size}px;line-height:1.7;color:${color};">${escapeHtml(para).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+}
+
+/* --------------------------- CAIP.app Update --------------------------- */
+/**
+ * Free-text broadcast written in the admin panel, badged as a "CAIP.app
+ * Update". Same shell, branding and footer as every other subscriber email —
+ * only the body copy is authored by hand.
+ *
+ * @param {object} args
+ * @param {string} args.appUrl
+ * @param {string} args.heading      - headline shown at the top of the card
+ * @param {string} args.bodyText     - plain text; blank lines separate paragraphs
+ * @param {string} [args.ctaLabel]   - optional button label
+ * @param {string} [args.ctaUrl]     - optional button target (defaults to appUrl)
+ * @param {string} [args.subject]    - overrides the subject line
+ * @param {string} [args.unsubscribeToken]
+ * @param {string} args.email
+ */
+export function customUpdateEmail({
+  appUrl,
+  heading,
+  bodyText,
+  ctaLabel,
+  ctaUrl,
+  subject,
+  unsubscribeToken,
+  email,
+}) {
+  const safeHeading = String(heading || 'An update from CAIP.app').trim();
+  const resolvedCtaUrl = (ctaUrl || appUrl || '').trim() || appUrl;
+  const resolvedCtaLabel = (ctaLabel || '').trim();
+
+  const body = `
+    <div style="font-size:13px;color:${BRAND.blue};font-weight:700;letter-spacing:0.5px;text-transform:uppercase;margin-bottom:8px;">&#128233; CAIP.app Update</div>
+    <h1 style="margin:0 0 18px 0;font-size:24px;line-height:1.3;font-weight:700;color:${BRAND.slate900};">${escapeHtml(safeHeading)}</h1>
+
+    ${textToParagraphs(bodyText)}
+
+    ${resolvedCtaLabel ? `<div style="margin-top:24px;">${button(resolvedCtaLabel, resolvedCtaUrl, BRAND.blue)}</div>` : ''}
+  `;
+
+  const textCta = resolvedCtaLabel ? `\n\n${resolvedCtaLabel}: ${resolvedCtaUrl}` : `\n\nOpen CAIP Analytics: ${appUrl}`;
+
+  return {
+    subject: (subject || '').trim() || `CAIP.app Update — ${safeHeading}`,
+    html: layout({
+      previewText: safeHeading,
+      bodyHtml: body,
+      footerHtml: unsubscribeToken && email ? unsubscribeFooter({ appUrl, unsubscribeToken, email }) : '',
+      accentColor: BRAND.blue,
+    }),
+    text: `CAIP.app Update — ${safeHeading}\n\n${String(bodyText || '').trim()}${textCta}` +
+      (unsubscribeToken && email
+        ? `\n\nUnsubscribe: ${appUrl}/?unsubscribe=${unsubscribeToken}&email=${encodeURIComponent(email)}`
+        : ''),
+  };
+}
+
+/* ----------------------- News-only digest email ------------------------ */
+/**
+ * A round-up of hand-picked news items, for when several useful items have
+ * been published and subscribers should hear about them outside the monthly
+ * data cycle.
+ *
+ * @param {object} args
+ * @param {string} args.appUrl
+ * @param {Array<{headline:string, body:string}>} args.newsItems - the selected items
+ * @param {string} [args.heading]  - headline above the list
+ * @param {string} [args.intro]    - optional lead paragraph(s), plain text
+ * @param {string} [args.subject]  - overrides the subject line
+ * @param {string} [args.unsubscribeToken]
+ * @param {string} args.email
+ */
+export function newsDigestEmail({
+  appUrl,
+  newsItems = [],
+  heading,
+  intro,
+  subject,
+  unsubscribeToken,
+  email,
+}) {
+  const safeHeading = String(heading || "What's new on CAIP.app").trim();
+
+  const itemsHtml = newsItems.map(item => `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:${BRAND.slate50};border:1px solid ${BRAND.slate200};border-left:3px solid ${BRAND.amber};border-radius:8px;margin:0 0 12px 0;">
+      <tr>
+        <td style="padding:14px 16px;">
+          <div style="font-size:15px;font-weight:700;color:${BRAND.slate900};line-height:1.4;">${escapeHtml(item.headline || '')}</div>
+          <div style="margin-top:6px;font-size:14px;color:${BRAND.slate700};line-height:1.6;">${(item.body || '')
+            .split(/\n\n+/)
+            .map(p => escapeHtml(p.trim()).replace(/\n/g, '<br>'))
+            .filter(Boolean)
+            .join('<br><br>')}</div>
+        </td>
+      </tr>
+    </table>
+  `).join('');
+
+  const body = `
+    <div style="font-size:13px;color:${BRAND.amber};font-weight:700;letter-spacing:0.5px;text-transform:uppercase;margin-bottom:8px;">&#128226; CAIP.app News</div>
+    <h1 style="margin:0 0 16px 0;font-size:24px;line-height:1.3;font-weight:700;color:${BRAND.slate900};">${escapeHtml(safeHeading)}</h1>
+
+    ${intro ? textToParagraphs(intro) : ''}
+
+    ${itemsHtml}
+
+    <div style="margin-top:22px;">
+      ${button('Open CAIP Analytics', appUrl, BRAND.blue)}
+    </div>
+  `;
+
+  const textItems = newsItems
+    .map(item => `- ${item.headline}\n  ${String(item.body || '').replace(/\n/g, '\n  ')}`)
+    .join('\n\n');
+
+  return {
+    subject: (subject || '').trim() || safeHeading,
+    html: layout({
+      previewText: newsItems[0]?.headline || safeHeading,
+      bodyHtml: body,
+      footerHtml: unsubscribeToken && email ? unsubscribeFooter({ appUrl, unsubscribeToken, email }) : '',
+      accentColor: BRAND.amber,
+    }),
+    text: `${safeHeading}\n\n${intro ? `${String(intro).trim()}\n\n` : ''}${textItems}\n\nOpen CAIP Analytics: ${appUrl}` +
+      (unsubscribeToken && email
+        ? `\n\nUnsubscribe: ${appUrl}/?unsubscribe=${unsubscribeToken}&email=${encodeURIComponent(email)}`
+        : ''),
+  };
+}
+
 /* -------------------- All-data release digest -------------------------- */
 
 export function allDataReleaseEmail({ appUrl, dataset, month, unsubscribeToken, email }) {

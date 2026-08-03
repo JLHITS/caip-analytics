@@ -60,7 +60,6 @@ import ShareOptionsModal from './components/modals/ShareOptionsModal';
 import FeedbackModal from './components/modals/FeedbackModal';
 import TestimonialModal from './components/modals/TestimonialModal';
 import AboutModal from './components/modals/AboutModal';
-import AdminPanel from './components/modals/AdminPanel';
 import Toast from './components/ui/Toast';
 import ImportButton from './components/ui/ImportButton';
 import PracticeLookup from './components/ui/PracticeLookup';
@@ -485,7 +484,6 @@ export default function App() {
   const [showAbout, setShowAbout] = useState(false);
   const [showGame, setShowGame] = useState(false);
   const [caipAnalysisCount, setCaipAnalysisCount] = useState(0);
-  const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [shareUrl, setShareUrl] = useState(null);
   const [shareType, setShareType] = useState('firebase');
   const [shareExpiresAt, setShareExpiresAt] = useState(null);
@@ -3446,7 +3444,6 @@ export default function App() {
         isOpen={showAbout}
         onClose={() => setShowAbout(false)}
         onOpenFeedback={() => setShowFeedback(true)}
-        onOpenAdmin={() => setShowAdminPanel(true)}
         timesUsed={sharedUsageStats?.totalChecks || 0}
         caipAnalysisCount={caipAnalysisCount}
       />
@@ -3483,11 +3480,6 @@ export default function App() {
           </div>
         </div>
       )}
-
-      <AdminPanel
-        isOpen={showAdminPanel}
-        onClose={() => setShowAdminPanel(false)}
-      />
 
       <ComparisonBuilder
         isOpen={showComparisonBuilder}
