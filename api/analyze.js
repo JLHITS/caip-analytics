@@ -48,8 +48,15 @@ export default async function handler(req, res) {
       const status = response.status;
 
       if (status === 429) {
+        const code = errorData.error?.code || '';
+        const detail = errorData.error?.message || '';
+        console.error('OpenAI 429:', code, detail);
+
+        // OpenAI returns 429 for both true rate limits and exhausted billing quota.
         return res.status(429).json({
-          error: 'Rate limit reached. Please wait a moment before trying again.',
+          error: code === 'insufficient_quota'
+            ? `OpenAI quota exhausted — check billing/credits on the API account. ${detail}`.trim()
+            : `Rate limit reached. Please wait a moment before trying again. ${detail}`.trim(),
         });
       }
 

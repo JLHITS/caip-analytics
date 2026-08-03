@@ -1998,13 +1998,17 @@ const NationalDemandCapacity = ({
       console.error('CAIP Analysis error:', error);
 
       const errorMessage = error.message?.toLowerCase() || '';
+      const isQuota = errorMessage.includes('quota') || errorMessage.includes('billing');
       const isRateLimit = errorMessage.includes('rate limit') ||
                           errorMessage.includes('429') ||
                           errorMessage.includes('too many requests');
 
-      if (isRateLimit) {
+      if (isQuota) {
+        setAiErrorType('quota');
+        setAiError(error.message);
+      } else if (isRateLimit) {
         setAiErrorType('rate_limit');
-        setAiError('Rate limit reached. Please wait a moment before trying again.');
+        setAiError(error.message);
       } else {
         setAiErrorType('general');
         setAiError(`Analysis failed: ${error.message}`);
@@ -6534,20 +6538,19 @@ const NationalDemandCapacity = ({
               <p className="text-sm mt-1">{aiError}</p>
               {aiErrorType === 'rate_limit' && (
                 <div className="mt-2 text-xs opacity-75">
-                  <p>Gemini Free Tier Limits:</p>
+                  <p>The AI provider is throttling requests. Consider:</p>
                   <ul className="list-disc list-inside ml-1 space-y-0.5">
-                    <li>5 requests per minute</li>
-                    <li>250,000 tokens per minute</li>
-                    <li>20 requests per day</li>
+                    <li>Waiting a minute before retrying</li>
+                    <li>Using a saved analysis where available</li>
                   </ul>
                 </div>
               )}
               {aiErrorType === 'quota' && (
                 <div className="mt-2 text-xs opacity-75">
-                  <p>The free tier allows 20 requests per day. Consider:</p>
+                  <p>The AI account has run out of credit. Consider:</p>
                   <ul className="list-disc list-inside ml-1 space-y-0.5">
-                    <li>Using cached analyses where available</li>
-                    <li>Waiting until quota resets (midnight PT)</li>
+                    <li>Topping up billing on the API account</li>
+                    <li>Using a saved analysis where available</li>
                   </ul>
                 </div>
               )}
