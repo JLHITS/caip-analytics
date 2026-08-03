@@ -1,14 +1,16 @@
 {
   "name": "caip-analytics",
   "private": true,
-  "version": "0.9.43",
+  "version": "0.9.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "preprocess": "node scripts/preprocess-data.js",
+    "preprocess": "node scripts/preprocess-data.js --datasets=all --verify",
+    "preprocess:appointments": "node scripts/preprocess-data.js --datasets=appointments --verify",
+    "verify:data": "node scripts/verify-data-artifacts.js --datasets=all",
     "build": "node scripts/preprocess-if-needed.js && vite build",
     "lint": "eslint .",
-    "test": "node --test",
+    "test": "node --test tests/*.test.js",
     "preview": "vite preview"
   },
   "dependencies": {

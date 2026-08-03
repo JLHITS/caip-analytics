@@ -1,44 +1,12 @@
-import { loadAppointmentsData } from '../data/dataLoader';
-
-const MONTH_INDEX = {
-  january: 0,
-  february: 1,
-  march: 2,
-  april: 3,
-  may: 4,
-  june: 5,
-  july: 6,
-  august: 7,
-  september: 8,
-  october: 9,
-  november: 10,
-  december: 11,
-};
+import {
+  getAppointmentSnapshot,
+  loadAppointmentIndex,
+} from '../data/nationalDataRepository.js';
 
 let cachedDirectory = null;
 let directoryPromise = null;
 
 const normalise = (value) => String(value || '').trim().toLowerCase();
-
-const monthRank = (month) => {
-  const [monthName, year] = String(month || '').trim().split(/\s+/);
-  const parsedYear = Number(year);
-  const parsedMonth = MONTH_INDEX[normalise(monthName)];
-
-  if (!Number.isFinite(parsedYear) || parsedMonth === undefined) {
-    return -1;
-  }
-
-  return parsedYear * 12 + parsedMonth;
-};
-
-const getLatestMonth = (data) => {
-  const months = Object.keys(data || {}).filter((key) => key !== 'metadata');
-
-  return months.reduce((latest, month) => (
-    monthRank(month) > monthRank(latest) ? month : latest
-  ), months[0]);
-};
 
 export async function loadPracticeDirectory() {
   if (cachedDirectory) {
@@ -50,14 +18,15 @@ export async function loadPracticeDirectory() {
   }
 
   directoryPromise = (async () => {
-    const data = await loadAppointmentsData();
-    if (!data) {
+    const index = await loadAppointmentIndex();
+    const latestEntry = index.months.find((entry) => entry.id === index.latest);
+    if (!latestEntry) {
       cachedDirectory = [];
       return cachedDirectory;
     }
 
-    const latestMonth = getLatestMonth(data);
-    const latestData = data[latestMonth] || {};
+    const latestMonth = latestEntry.label;
+    const latestData = await getAppointmentSnapshot(index.latest);
     const practices = Array.isArray(latestData.practices)
       ? latestData.practices
       : Array.isArray(latestData)

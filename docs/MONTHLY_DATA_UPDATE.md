@@ -1,222 +1,175 @@
-# Monthly Data Update Process
+# Monthly national-data update
 
-This document describes the monthly process for updating CAIP.app with the latest NHS Digital data releases.
+This is the release process for the NHS national datasets used by CAIP.app. Raw
+spreadsheets and CSVs are build inputs only. Browsers consume the versioned,
+content-hashed JSON under `public/data/v2/`.
 
-## Overview
+## 1. Add the NHS source files
 
-Each month, NHS Digital releases new data for:
-- **GP Appointments** (GPAD) - Practice level appointment statistics
-- **GP Telephony** - Call volumes and answer rates
-- **Online Consultations** (OC) - Digital consultation submissions
-- **GP Workforce** - Staff headcount and FTE
-- **Practice Population** (PracPop) - Registered patient counts
+Download the practice-level publication files and keep the NHS filename unless a
+specific parser note below says otherwise.
 
-## Step 1: Download Data from NHS Digital
+| Dataset | Source directory | Expected source |
+| --- | --- | --- |
+| GP appointments (GPAD) | `src/assets/appt/` | Annex 1 practice-level XLSX |
+| Cloud telephony | `src/assets/telephony/` | Practice-level publication summary XLSX |
+| Online consultations | `src/assets/oc/` | Practice-level submissions XLSX |
+| GP workforce | `src/assets/workforce/` | Practice-level detailed CSV |
+| Workforce definitions | `src/assets/workforce/` | Overall definitions XLSX |
+| Practice population | `src/assets/population/` | Practice-level population CSV |
 
-### Appointments (GPAD)
-- Source: [NHS Digital GP Appointments Data](https://digital.nhs.uk/data-and-information/publications/statistical/appointments-in-general-practice)
-- Download: `Annex 1 - Practice Level Breakdown Summary` XLSX file
-- Rename to: `GPAD_Annex1_Practice_Level_Breakdown_Summary_{Month}_{Year}.xlsx`
-- Place in: `src/assets/appt/`
+Telephony preprocessing requires a population file for every telephony month. A
+missing match fails the build instead of publishing rates with an unknown list
+size. The workforce definitions XLSX is also mandatory.
 
-> **Keep the original NHS filename.** The preprocessor globs every file in each
-> data subdirectory, and the React components import each file by its exact name,
-> so do not rename the downloaded files — just drop them in the right folder and
-> add the matching import/month entry in code (Step 2).
+Useful NHS publication pages:
 
-### Telephony
-- Source: [NHS Digital GP Telephony](https://digital.nhs.uk/data-and-information/publications/statistical/gp-telephony-data)
-- Download: Practice-level telephony XLSX (`Cloud Based Telephony Publication Summary {Month} {Year}.xlsx`)
-- Place in: `src/assets/telephony/`
+- [Appointments in General Practice](https://digital.nhs.uk/data-and-information/publications/statistical/appointments-in-general-practice)
+- [GP telephony data](https://digital.nhs.uk/data-and-information/publications/statistical/gp-telephony-data)
+- [Online consultation in general practice](https://digital.nhs.uk/data-and-information/publications/statistical/online-consultation-in-general-practice)
+- [General practice workforce](https://digital.nhs.uk/data-and-information/publications/statistical/general-practice-workforce)
+- [Patients registered at a GP practice](https://digital.nhs.uk/data-and-information/publications/statistical/patients-registered-at-a-gp-practice)
 
-### Online Consultations
-- Source: [NHS Digital Online Consultations](https://digital.nhs.uk/data-and-information/publications/statistical/online-consultation-in-general-practice)
-- Download: Practice-level OC XLSX (`Submissions via OC Systems in General Practice - {Month} {Year}.xlsx`)
-- Place in: `src/assets/oc/`
+## 2. Update the remaining calendar metadata
 
-### Workforce
-- Source: [NHS Digital GP Workforce](https://digital.nhs.uk/data-and-information/publications/statistical/general-practice-workforce)
-- Download: Practice-level "Detailed" workforce CSV (`1 General Practice – {Month} {Year} Practice Level - Detailed.csv`)
-- Place in: `src/assets/workforce/`
+Raw national files are no longer imported by React components. Do not add `?url`
+or `?raw` imports for appointment, telephony, online-consultation or workforce
+publication files.
 
-### Practice Population (Monthly)
-- Source: [NHS Digital Patients Registered at a GP Practice](https://digital.nhs.uk/data-and-information/publications/statistical/patients-registered-at-a-gp-practice)
-- Download: Practice-level CSV with patient counts
-- Rename to: `PracPop{Mon}{YY}.csv` (e.g., `PracPopMay26.csv`)
-- Place in: `src/assets/population/`
+The following calendar metadata is still maintained in code:
 
-## Step 2: Update Code References
+1. Add a new appointment month to `MONTHS_ORDERED` in
+   `src/assets/appt/index.js`, update `PRIORITY_MONTHS`, and extend
+   `FULL_DATA_MONTHS` only when all required datasets overlap.
+2. Add the month to `MONTH_ORDER` in `src/utils/caipAnalysisPrompt.js`.
+3. When a newer practice-population release becomes the application-wide
+   default, update the import used by `src/utils/pracPopUtils.js`. The telephony
+   artifact producer discovers all population CSVs itself.
 
-### 2.1 Appointments Index (`src/assets/appt/index.js`)
+Telephony, online-consultation and workforce selectors derive their available
+months from their v2 indexes. They do not need source imports or hard-coded month
+arrays in their components.
 
-Add import for new month:
-```javascript
-import jun26 from './GPAD_Annex1_Practice_Level_Breakdown_Summary_June_2026.xlsx?url';
-```
+## 3. Rebuild and verify all artifacts
 
-Add to `APPOINTMENT_FILES`:
-```javascript
-'June 2026': jun26,
-```
-
-Add to `MONTHS_ORDERED`:
-```javascript
-'June 2026',
-```
-
-Update `PRIORITY_MONTHS` to latest month:
-```javascript
-export const PRIORITY_MONTHS = [
-  'June 2026',
-];
-```
-
-Update `FULL_DATA_MONTHS` if telephony/OC data available:
-```javascript
-export const FULL_DATA_MONTHS = [
-  // ... existing months
-  'June 2026',
-];
-```
-
-### 2.2 Default Selected Month (`src/components/NationalDemandCapacity.jsx`)
-
-Update the default state:
-```javascript
-const [selectedMonth, setSelectedMonth] = useState('June 2026');
-```
-
-### 2.3 CAIP Prompt Month Order (`src/utils/caipAnalysisPrompt.js`)
-
-Add to `MONTH_ORDER` array:
-```javascript
-const MONTH_ORDER = [
-  // ... existing months
-  'June 2026'
-];
-```
-
-### 2.4 Population Data (`src/utils/pracPopUtils.js`)
-
-Update the import to the new month's CSV (note the `population/` subfolder):
-```javascript
-import pracPopJun26Raw from '../assets/population/PracPopJun26.csv?raw';
-```
-
-Update `getPracPopData()` to use latest:
-```javascript
-cachedPractices = parsePracPopCSV(pracPopJun26Raw);
-```
-
-Also add the new population CSV import + `MONTH_DATA` entry in
-`src/components/NationalTelephony.jsx` (telephony per-1000 rates use it).
-
-### 2.5 Telephony Component (`src/components/NationalTelephony.jsx`)
-
-Add the XLSX + population CSV imports, then update `MONTH_DATA`, `MONTHS_ORDERED`
-and the default `localSelectedMonth`.
-
-### 2.6 Online Consultations (`src/components/NationalOnlineConsultations.jsx`)
-
-Add the XLSX import, then update `MONTH_DATA`, `MONTHS_ORDERED` and the default
-`localSelectedMonth`.
-
-### 2.7 Workforce (`src/components/NationalWorkforce.jsx`)
-
-Point `workforceCsvUrl` at the new month's detailed practice-level CSV. The
-preprocessor globs `src/assets/workforce/` so no index file needs editing.
-
-## Step 3: Run Preprocessing
-
-Generate JSON from XLSX/CSV files:
+Run:
 
 ```bash
 npm run preprocess
 ```
 
-This will:
-- Convert appointment XLSX files to JSON in `src/assets/data/appointments/`
-- Convert telephony XLSX files to JSON in `src/assets/data/telephony/`
-- Convert OC XLSX files to JSON in `src/assets/data/online-consultations/`
-- Convert workforce XLSX files to JSON in `src/assets/data/workforce/`
+The command rebuilds all four datasets, re-reads every published artifact, and
+only then records the deterministic source-input fingerprint. It publishes:
 
-Verify output shows correct practice counts for new month.
+- `public/data/v2/manifest.json` and `public/data/v2/build-inputs.json`;
+- appointment full snapshots and compact trends under
+  `public/data/v2/appointments/`;
+- telephony and online-consultation snapshots and compact trends under their v2
+  dataset directories;
+- trimmed workforce snapshots under `public/data/v2/workforce/`;
+- the compatibility pointer `public/data/appointments-index.json`; and
+- `public/data/workforce-definitions.json`.
 
-## Step 4: Test Locally
+Appointment snapshot and trend filenames contain their content hashes and are
+immutable. The obsolete `public/data/appointments/` snapshots and the old
+telephony, online-consultation and workforce monoliths must not be restored.
+
+The producer rejects a missing historical source month. If removal is genuinely
+intentional, make it explicit and review the resulting index carefully:
 
 ```bash
-npm run dev
+npm run preprocess -- --allow-remove-month=appointments:2025-01
 ```
 
-Verify:
-1. National Data page loads with new month as default
-2. Appointments tab shows data for new month
-3. Telephony tab shows data (if available)
-4. Online Consultations tab shows data (if available)
-5. Workforce tab shows data (if available)
-6. Practice selection works correctly
-7. CAIP Analysis (if enabled) generates correctly
+The flag is repeatable and dataset-scoped. Valid dataset names are
+`appointments`, `telephony`, `online-consultations`, and `workforce`.
 
-## Step 5: Build and Deploy
+Run the standalone gate as a separate final check:
 
 ```bash
+npm run verify:data
+```
+
+This validates schemas, API contract versions, root-manifest completeness,
+content hashes, record counts, source/slice parity, size budgets, chronological
+indexes, required appointment blocks, and the committed input fingerprint.
+
+## 4. Inspect and stage deliberately
+
+First inspect the complete change set:
+
+```bash
+git status --short
+git diff --check
+```
+
+`public/data/v2/.staging/` is disposable and ignored. It must contain no files
+after a successful run. Content-hashed files outside `.staging` are release
+artifacts; confirm each is referenced by its dataset index.
+
+Do not use `git add .`. This repository contains large source extracts and has
+local-secret exclusions. Stage only the reviewed source, generated data, and
+calendar files, for example:
+
+```bash
+git add -- src/assets/appt/<new-file>.xlsx
+git add -- src/assets/telephony/<new-file>.xlsx src/assets/population/<matching-file>.csv
+git add -- public/data/v2 public/data/appointments-index.json public/data/workforce-definitions.json
+git add -- src/assets/appt/index.js src/utils/caipAnalysisPrompt.js
+git status --short
+```
+
+Add the online-consultation or workforce source paths in the same explicit way
+when those releases are part of the update. Ensure every expected generated
+addition, modification and deletion is staged, and nothing under `.staging` is.
+
+## 5. Test and build
+
+Run:
+
+```bash
+npm test
 npm run build
 ```
 
-Check for build errors, then commit and push:
+The production build hashes all national inputs. If the committed fingerprint
+matches and `npm run verify:data` passes, it skips the expensive preprocessing
+pass. If inputs changed, it rebuilds all datasets with verification and records a
+new fingerprint. `SKIP_PREPROCESS=1` is strict prebuilt mode: it still verifies
+and fails when the fingerprint is stale or artifacts are invalid.
 
-```bash
-git add .
-git commit -m "Add {Month} {Year} data updates"
-git push
-```
+Check locally that:
 
-## Data Availability Notes
-
-| Data Type | Typical Release | Coverage |
-|-----------|-----------------|----------|
-| Appointments | Monthly, ~6 weeks lag | All GP practices |
-| Telephony | Monthly, ~6 weeks lag | Practices with cloud telephony |
-| Online Consultations | Monthly, ~6 weeks lag | Practices using OC systems |
-| Workforce | Monthly, ~6 weeks lag | All GP practices |
-| Population | Quarterly | All GP practices |
+1. the latest month is available on the national-data page;
+2. practice and PCN selection work for each dataset;
+3. historical charts show the expected date range;
+4. telephony and online-consultation selected-month rankings load their full
+   snapshots;
+5. workforce definitions and metrics render; and
+6. a mobile-sized browser can load and switch months without a reload loop.
 
 ## Troubleshooting
 
-### Preprocessing fails
-- Check file naming matches expected pattern
-- Verify XLSX structure hasn't changed (check column headers)
-- Look for encoding issues in CSV files
+### A historical month would be removed
 
-### GPAD table layout changes
-NHS England reshapes the Annex 1 workbook from time to time, and sheet position is
-not a reliable identifier. Two changes worth knowing about:
+Confirm that its source file was not accidentally omitted or renamed. Only use
+`--allow-remove-month` when deletion is intentional and approved.
 
-- **June 2026**: Tables 2d and 2e now carry the published urgency measures —
-  Table 2d is *clinically urgent* (General Consultation Acute) with a
-  `% urgent appointments same day` column, Table 2e is *non-clinically urgent*
-  (General Consultation Routine + Care Home Visit) with 7-day and 14-day columns.
-- **Up to May 2026**: Table 2d held an unrelated measure (*appointments not usually
-  booked in advance*) and there was no Table 2e.
+### Input fingerprint is stale
 
-`src/utils/gpadUrgencyTables.js` therefore identifies these tables by the presence of
-NHS England's published percentage columns, not by sheet name, and returns nothing for
-older months. If a future release renames those columns, that gate is the thing to
-update — check the parsed output with:
+Run `npm run preprocess`, review all generated changes, then rerun
+`npm run verify:data`. Do not hand-edit `build-inputs.json`.
 
-```bash
-node -e "const d=require('./public/data/appointments/June_2026.json');console.log(d.national.urgentBookingWait,d.national.nonUrgentBookingWait)"
-```
+### GPAD table layout changed
 
-The urgency table totals should reconcile exactly with the Table 3a national category
-counts (2d total = General Consultation Acute; 2e total = Routine + Care Home Visit).
+The producer requires category, booking-wait, mode, staff and status blocks for
+every appointment month. Tables 2d and 2e urgency measures are optional before
+June 2026. If NHS England renames a required column or sheet, update the parser
+and its regression tests; do not bypass the missing-block failure.
 
-### Data not appearing
-- Check imports are correct in index files
-- Verify month strings match exactly (case-sensitive)
-- Clear browser cache and reload
+### Preprocessing stopped mid-run
 
-### Build fails
-- Check for syntax errors in updated files
-- Ensure all imports resolve correctly
-- Run `npm run lint` to check for issues
+The mutable indexes and root manifest are published after their hashed files.
+Fix the reported source/parser issue and rerun the command. Files under
+`public/data/v2/.staging/` are ignored temporary data and can be discarded after
+confirming that no preprocessing process is active.

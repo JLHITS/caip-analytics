@@ -29,8 +29,8 @@ function apptPractice(overrides = {}) {
       fifteenToTwentyOneDays: 100, twentyTwoToTwentyEightDays: 50, moreThan28Days: 50, unknown: 0,
     },
     appointmentModes: { faceToFace: 600, homeVisit: 0, telephone: 300, video: 100, unknown: 0 },
-    staffBreakdown: { gpAppointments: 600, otherStaffAppointments: 400, unknown: 0 },
-    appointmentStatus: { attended: 900, dna: 100, unknown: 0 },
+    staffBreakdown: { gpAppointments: 600, otherStaffAppointments: 400, unknownStaff: 0 },
+    appointmentStatus: { attended: 900, dna: 100, unknownStatus: 0 },
     ...overrides,
   };
 }
@@ -46,8 +46,8 @@ test('appointment aggregation sums counts and recomputes rates', () => {
         fifteenToTwentyOneDays: 0, twentyTwoToTwentyEightDays: 0, moreThan28Days: 0, unknown: 0,
       },
       appointmentModes: { faceToFace: 1000, homeVisit: 0, telephone: 0, video: 0, unknown: 0 },
-      staffBreakdown: { gpAppointments: 1000, otherStaffAppointments: 0, unknown: 0 },
-      appointmentStatus: { attended: 1000, dna: 0, unknown: 0 },
+      staffBreakdown: { gpAppointments: 1000, otherStaffAppointments: 0, unknownStaff: 0 },
+      appointmentStatus: { attended: 1000, dna: 0, unknownStatus: 0 },
     }),
   ];
 
@@ -80,6 +80,26 @@ test('appointment aggregation sums counts and recomputes rates', () => {
 
   // Modes: f2f 600+1000=1600 of 2000 => 80%
   assert.equal(agg.appointmentModes.faceToFacePct, 80);
+});
+
+test('appointment aggregation includes published unknown staff and status counts', () => {
+  const agg = aggregateAppointmentRecord([
+    apptPractice({
+      staffBreakdown: { gpAppointments: 60, otherStaffAppointments: 30, unknownStaff: 10 },
+      appointmentStatus: { attended: 80, dna: 10, unknownStatus: 10 },
+    }),
+    apptPractice({
+      staffBreakdown: { gpAppointments: 20, otherStaffAppointments: 60, unknownStaff: 20 },
+      appointmentStatus: { attended: 70, dna: 20, unknownStatus: 10 },
+    }),
+  ]);
+
+  assert.equal(agg.staffBreakdown.unknownStaff, 30);
+  assert.equal(agg.staffBreakdown.total, 200);
+  assert.equal(agg.staffBreakdown.gpPct, 40);
+  assert.equal(agg.appointmentStatus.unknownStatus, 20);
+  assert.equal(agg.appointmentStatus.total, 200);
+  assert.equal(agg.appointmentStatus.dnaPct, 15);
 });
 
 test('aggregation does not weight equally - larger practice dominates totals', () => {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, Download, ChevronRight, MousePointer2, RefreshCw, Save, FileText, AlertTriangle, HelpCircle } from 'lucide-react';
 import rptFileUrl from '../../assets/FollowUpRatesReportS1.rpt?url';
+import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../../utils/localToolAnalytics';
 
 const FollowUpGuideModal = ({ isOpen, onClose }) => {
   if (!isOpen) return null;
@@ -45,6 +46,12 @@ const FollowUpGuideModal = ({ isOpen, onClose }) => {
           <a
             href={rptFileUrl}
             download="FollowUpRatesReportS1.rpt"
+            onClick={() => trackLocalToolEvent({
+              tool: LOCAL_TOOL_IDS.FOLLOW_UP,
+              action: 'rpt_downloaded',
+              eventName: 'followup_rpt_downloaded',
+              surface: 'guide',
+            })}
             className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors font-medium text-sm shadow-sm"
           >
             <Download size={16} />

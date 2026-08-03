@@ -130,9 +130,9 @@ function aggregateStaff(members) {
   if (present.length === 0) return null;
   const s = sumKeys(
     present.map((m) => m.staffBreakdown),
-    ['gpAppointments', 'otherStaffAppointments', 'unknown'],
+    ['gpAppointments', 'otherStaffAppointments', 'unknownStaff'],
   );
-  const total = s.gpAppointments + s.otherStaffAppointments + s.unknown;
+  const total = s.gpAppointments + s.otherStaffAppointments + s.unknownStaff;
   s.total = total;
   s.gpPct = pct(s.gpAppointments, total);
   s.otherStaffPct = pct(s.otherStaffAppointments, total);
@@ -147,9 +147,9 @@ function aggregateStatus(members) {
   if (present.length === 0) return null;
   const s = sumKeys(
     present.map((m) => m.appointmentStatus),
-    ['attended', 'dna', 'unknown'],
+    ['attended', 'dna', 'unknownStatus'],
   );
-  const total = s.attended + s.dna + s.unknown;
+  const total = s.attended + s.dna + s.unknownStatus;
   s.total = total;
   s.attendedPct = pct(s.attended, total);
   s.dnaPct = pct(s.dna, total);

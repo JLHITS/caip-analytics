@@ -8,7 +8,15 @@
 
 import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import process from 'node:process';
@@ -19,6 +27,32 @@ import {
   summarizeRoleMapping,
 } from '../src/utils/workforceParser.js';
 import { parseUrgencyWaitTable } from '../src/utils/gpadUrgencyTables.js';
+import {
+  abortAppointmentTrendBuild,
+  createAppointmentTrendBuild,
+  finalizeAppointmentTrendBuild,
+  stageAppointmentTrendMonth,
+  verifyAppointmentTrendArtifacts,
+} from './lib/appointmentTrendArtifacts.js';
+import {
+  abortSupplementalArtifactBuild,
+  createOnlineConsultationsArtifactBuild,
+  createTelephonyArtifactBuild,
+  createWorkforceArtifactBuild,
+  finalizeOnlineConsultationsArtifactBuild,
+  finalizeTelephonyArtifactBuild,
+  finalizeWorkforceArtifactBuild,
+  stageOnlineConsultationsMonth,
+  stageTelephonyMonth,
+  stageWorkforceMonth,
+  verifySupplementalDatasetArtifacts,
+} from './lib/supplementalArtifacts.js';
+import {
+  PREPROCESS_DATASETS,
+  parsePreprocessOptions,
+  preprocessUsage,
+} from './lib/preprocessOptions.js';
+import { writeBuildInputFingerprint } from './lib/buildInputFingerprint.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -26,12 +60,26 @@ const ROOT_DIR = join(__dirname, '..');
 const ASSETS_DIR = join(ROOT_DIR, 'src', 'assets');
 const OUTPUT_DIR = join(ROOT_DIR, 'public', 'data');
 
+let preprocessOptions;
+try {
+  preprocessOptions = parsePreprocessOptions(process.argv.slice(2));
+} catch (error) {
+  console.error(error.message);
+  console.error(preprocessUsage());
+  process.exit(1);
+}
+
+if (preprocessOptions.help) {
+  console.log(preprocessUsage());
+  process.exit(0);
+}
+
 // Ensure output directory exists
 if (!existsSync(OUTPUT_DIR)) {
   mkdirSync(OUTPUT_DIR, { recursive: true });
 }
 
-console.log('Starting XLSX to JSON preprocessing...\n');
+console.log(`Starting preprocessing for: ${preprocessOptions.datasets.join(', ')}\n`);
 
 // Every source file that failed to parse. A single failure must fail the build:
 // the index files are rebuilt from scratch each run, so silently skipping a file
@@ -658,6 +706,98 @@ function isNationalTelephonySummaryRow(row, odsCode, gpName) {
   return rowLabel === 'total' && (!odsLabel || odsLabel === 'national') && !nameLabel;
 }
 
+const POPULATION_MONTH_NAMES = Object.freeze({
+  jan: 'January',
+  feb: 'February',
+  mar: 'March',
+  apr: 'April',
+  may: 'May',
+  jun: 'June',
+  jul: 'July',
+  aug: 'August',
+  sep: 'September',
+  oct: 'October',
+  nov: 'November',
+  dec: 'December',
+});
+
+function populationMonthFromFilename(filename) {
+  const match = String(filename).match(/^PracPop([A-Za-z]{3})(\d{2})?\.csv$/i);
+  if (!match) throw new Error(`Unrecognised population filename: ${filename}`);
+
+  const monthToken = match[1].toLowerCase();
+  const monthName = POPULATION_MONTH_NAMES[monthToken];
+  if (!monthName) throw new Error(`Unrecognised population month in ${filename}`);
+
+  // The source publisher omitted the year suffix from the first three files.
+  // They accompany the October-December 2025 telephony releases; later files
+  // carry their two-digit year explicitly (for example, PracPopJan26.csv).
+  const year = match[2]
+    ? 2000 + Number(match[2])
+    : ['oct', 'nov', 'dec'].includes(monthToken) ? 2025 : null;
+  if (!year) throw new Error(`Population filename does not identify a year: ${filename}`);
+  return `${monthName} ${year}`;
+}
+
+function parsePopulationFile(filePath, filename) {
+  const csvText = readFileSync(filePath, 'utf-8');
+  const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
+  if (parsed.errors.length > 0) {
+    const firstError = parsed.errors[0];
+    throw new Error(
+      `${filename} CSV parse failed on row ${firstError.row ?? 'unknown'}: ${firstError.message}`,
+    );
+  }
+
+  const populationByOds = {};
+  for (const row of parsed.data) {
+    if (
+      String(row.SEX || '').trim().toUpperCase() !== 'ALL'
+      || String(row.AGE || '').trim().toUpperCase() !== 'ALL'
+    ) {
+      continue;
+    }
+
+    const odsCode = String(row.CODE || '').trim();
+    const rawPopulation = String(row.NUMBER_OF_PATIENTS ?? '').trim();
+    const population = Number(rawPopulation);
+    if (!odsCode) continue;
+    if (!rawPopulation || !Number.isFinite(population) || population < 0) {
+      throw new Error(`${filename} has an invalid population for ${odsCode}`);
+    }
+    if (Object.prototype.hasOwnProperty.call(populationByOds, odsCode)) {
+      throw new Error(`${filename} contains duplicate all-patient row for ${odsCode}`);
+    }
+    populationByOds[odsCode] = population;
+  }
+
+  if (Object.keys(populationByOds).length === 0) {
+    throw new Error(`${filename} contains no SEX=ALL, AGE=ALL population rows`);
+  }
+  return populationByOds;
+}
+
+function loadTelephonyPopulationByMonth() {
+  const populationDir = join(ASSETS_DIR, 'population');
+  if (!existsSync(populationDir)) {
+    throw new Error(`Population directory is missing: ${populationDir}`);
+  }
+
+  const files = readdirSync(populationDir)
+    .filter((filename) => filename.toLowerCase().endsWith('.csv'));
+  const populationByMonth = {};
+  for (const filename of files) {
+    const month = populationMonthFromFilename(filename);
+    if (populationByMonth[month]) {
+      throw new Error(`Multiple population files resolve to ${month}`);
+    }
+    populationByMonth[month] = parsePopulationFile(join(populationDir, filename), filename);
+  }
+
+  if (files.length === 0) throw new Error('No telephony population CSVs were found');
+  return populationByMonth;
+}
+
 // ============================================
 // ONLINE CONSULTATIONS DATA
 // ============================================
@@ -764,103 +904,209 @@ function parseOCFile(filePath) {
 // MAIN PROCESSING
 // ============================================
 
-// Process Appointments
-console.log('Processing Appointments data...');
-const apptDir = join(ASSETS_DIR, 'appt');
-const apptFiles = readdirSync(apptDir).filter(f => f.endsWith('.xlsx'));
-const apptOutputDir = join(OUTPUT_DIR, 'appointments');
-if (!existsSync(apptOutputDir)) {
-  mkdirSync(apptOutputDir, { recursive: true });
-}
-const appointmentsIndex = {
-  months: [],
-  files: {},
-  metadata: {
-    generatedAt: new Date().toISOString(),
-  },
-};
-
-const monthToFilename = (month) => {
-  const safe = String(month || 'Unknown')
-    .trim()
-    .replace(/\s+/g, '_')
-    .replace(/[^A-Za-z0-9_-]/g, '');
-  return safe.length > 0 ? safe : 'Unknown';
-};
-
-for (const file of apptFiles) {
-  try {
-    const filePath = join(apptDir, file);
-    const data = parseAppointmentsFile(filePath);
-    const fileKey = monthToFilename(data.dataMonth);
-    const outputPath = join(apptOutputDir, `${fileKey}.json`);
-    writeFileSync(outputPath, JSON.stringify(data), 'utf-8');
-    appointmentsIndex.months.push(data.dataMonth);
-    appointmentsIndex.files[data.dataMonth] = `appointments/${fileKey}.json`;
-    console.log(`  - ${data.dataMonth} - ${data.practices.length} practices`);
-  } catch (err) {
-    recordFailure('appointments', file, err);
+const removeLegacyAppointmentSnapshots = (directory) => {
+  if (!existsSync(directory)) return;
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.toLowerCase().endsWith('.json')) {
+      unlinkSync(join(directory, entry.name));
+    }
   }
-}
+  if (readdirSync(directory).length === 0) rmdirSync(directory);
+};
 
-writeFileSync(
-  join(OUTPUT_DIR, 'appointments-index.json'),
-  JSON.stringify(appointmentsIndex),
-  'utf-8'
-);
-console.log(`  Saved appointments index (${appointmentsIndex.months.length} months)\n`);
+const generatedAt = new Date().toISOString();
+const processedCounts = {};
+
+if (preprocessOptions.includes('appointments')) {
+  console.log('Processing Appointments data...');
+  const apptDir = join(ASSETS_DIR, 'appt');
+  const apptFiles = readdirSync(apptDir).filter(f => f.endsWith('.xlsx'));
+  const apptOutputDir = join(OUTPUT_DIR, 'appointments');
+  const appointmentsIndex = {
+    months: [],
+    files: {},
+    metadata: { generatedAt },
+  };
+  let appointmentTrendBuild = null;
+
+  try {
+    appointmentTrendBuild = createAppointmentTrendBuild(OUTPUT_DIR);
+    for (const file of apptFiles) {
+      try {
+        const filePath = join(apptDir, file);
+        const data = parseAppointmentsFile(filePath);
+        const snapshotSerialized = JSON.stringify(data);
+        appointmentsIndex.months.push(data.dataMonth);
+
+        const trendEntry = stageAppointmentTrendMonth(appointmentTrendBuild, {
+          monthData: data,
+          snapshotSerialized,
+        });
+        appointmentsIndex.files[data.dataMonth] = trendEntry.snapshot.url.replace(/^\/data\//, '');
+        console.log(
+          `  - ${data.dataMonth} - ${data.practices.length} practices, `
+          + `${(trendEntry.trend.bytes / 1024 / 1024).toFixed(2)} MiB trend slice`,
+        );
+      } catch (err) {
+        recordFailure('appointments', file, err);
+      }
+    }
+
+    if (!failures.some((failure) => failure.dataset === 'appointments')) {
+      const { index } = finalizeAppointmentTrendBuild(appointmentTrendBuild, {
+        generatedAt,
+        allowedRemovedMonths: preprocessOptions.allowedRemovedMonths.appointments,
+      });
+      writeFileSync(
+        join(OUTPUT_DIR, 'appointments-index.json'),
+        JSON.stringify(appointmentsIndex),
+        'utf-8',
+      );
+      removeLegacyAppointmentSnapshots(apptOutputDir);
+      console.log(
+        `  Saved appointments index and v2 trend index (${appointmentsIndex.months.length} months, `
+        + `${(index.totals.bytes / 1024 / 1024).toFixed(2)} MiB raw, `
+        + `${(index.totals.gzipBytes / 1024 / 1024).toFixed(2)} MiB gzip)\n`,
+      );
+
+      if (preprocessOptions.verify) {
+        const verification = verifyAppointmentTrendArtifacts(OUTPUT_DIR);
+        if (verification.errors.length > 0) {
+          throw new Error(`Published v2 verification failed: ${verification.errors.join('; ')}`);
+        }
+        console.log('  Verified published appointment v2 artifacts\n');
+      }
+    } else {
+      abortAppointmentTrendBuild(appointmentTrendBuild);
+    }
+  } catch (err) {
+    abortAppointmentTrendBuild(appointmentTrendBuild);
+    recordFailure('appointments', 'v2 artifact publication', err);
+  }
+  processedCounts.appointments = appointmentsIndex.months.length;
+}
 
 // Process Telephony
-console.log('Processing Telephony data...');
-const telephonyDir = join(ASSETS_DIR, 'telephony');
-const telephonyFiles = existsSync(telephonyDir)
-  ? readdirSync(telephonyDir).filter(f => f.endsWith('.xlsx'))
-  : [];
-const telephonyData = {};
+if (preprocessOptions.includes('telephony')) {
+  console.log('Processing Telephony data...');
+  const telephonyDir = join(ASSETS_DIR, 'telephony');
+  const telephonyFiles = existsSync(telephonyDir)
+    ? readdirSync(telephonyDir).filter(f => f.endsWith('.xlsx'))
+    : [];
+  let telephonyBuild = null;
 
-for (const file of telephonyFiles) {
   try {
-    const filePath = join(telephonyDir, file);
-    const data = parseTelephonyFile(filePath);
-    telephonyData[data.dataMonth] = data;
-    console.log(`  ✓ ${data.dataMonth} - ${data.practices.length} practices`);
-  } catch (err) {
-    recordFailure('telephony', file, err);
-  }
-}
+    const populationByMonth = loadTelephonyPopulationByMonth();
+    telephonyBuild = createTelephonyArtifactBuild(OUTPUT_DIR);
 
-writeFileSync(
-  join(OUTPUT_DIR, 'telephony.json'),
-  JSON.stringify(telephonyData),
-  'utf-8'
-);
-console.log(`  Saved telephony.json (${Object.keys(telephonyData).length} months)\n`);
+    for (const file of telephonyFiles) {
+      try {
+        const filePath = join(telephonyDir, file);
+        const data = parseTelephonyFile(filePath);
+        const populationByOds = populationByMonth[data.dataMonth];
+        if (!populationByOds) {
+          throw new Error(`No matching population CSV was found for ${data.dataMonth}`);
+        }
+        const entry = stageTelephonyMonth(telephonyBuild, { monthData: data, populationByOds });
+        console.log(
+          `  - ${data.dataMonth} - ${data.practices.length} practices, `
+          + `${(entry.snapshot.bytes / 1024 / 1024).toFixed(2)} MiB snapshot, `
+          + `${(entry.trend.bytes / 1024 / 1024).toFixed(2)} MiB trend slice`,
+        );
+      } catch (err) {
+        recordFailure('telephony', file, err);
+      }
+    }
+
+    if (!failures.some((failure) => failure.dataset === 'telephony')) {
+      const { index } = finalizeTelephonyArtifactBuild(telephonyBuild, {
+        generatedAt,
+        allowedRemovedMonths: preprocessOptions.allowedRemovedMonths.telephony,
+      });
+      processedCounts.telephony = index.months.length;
+      console.log(
+        `  Saved telephony v2 index (${index.months.length} months, `
+        + `${(index.totals.snapshot.bytes / 1024 / 1024).toFixed(2)} MiB snapshots, `
+        + `${(index.totals.trend.bytes / 1024 / 1024).toFixed(2)} MiB trends)\n`,
+      );
+
+      if (preprocessOptions.verify) {
+        const verification = verifySupplementalDatasetArtifacts(OUTPUT_DIR, 'telephony');
+        if (verification.errors.length > 0) {
+          throw new Error(`Published v2 verification failed: ${verification.errors.join('; ')}`);
+        }
+        console.log('  Verified published telephony v2 artifacts\n');
+      }
+    } else {
+      abortSupplementalArtifactBuild(telephonyBuild);
+    }
+  } catch (err) {
+    abortSupplementalArtifactBuild(telephonyBuild);
+    recordFailure('telephony', 'v2 artifact publication', err);
+  }
+  processedCounts.telephony ??= telephonyBuild?.entries.length || 0;
+}
 
 // Process Online Consultations
-console.log('Processing Online Consultations data...');
-const ocDir = join(ASSETS_DIR, 'oc');
-const ocFiles = existsSync(ocDir)
-  ? readdirSync(ocDir).filter(f => f.endsWith('.xlsx'))
-  : [];
-const ocData = {};
+if (preprocessOptions.includes('online-consultations')) {
+  console.log('Processing Online Consultations data...');
+  const ocDir = join(ASSETS_DIR, 'oc');
+  const ocFiles = existsSync(ocDir)
+    ? readdirSync(ocDir).filter(f => f.endsWith('.xlsx'))
+    : [];
+  let onlineConsultationsBuild = null;
 
-for (const file of ocFiles) {
   try {
-    const filePath = join(ocDir, file);
-    const data = parseOCFile(filePath);
-    ocData[data.dataMonth] = data;
-    console.log(`  ✓ ${data.dataMonth} - ${data.practices.length} practices`);
-  } catch (err) {
-    recordFailure('online-consultations', file, err);
-  }
-}
+    onlineConsultationsBuild = createOnlineConsultationsArtifactBuild(OUTPUT_DIR);
+    for (const file of ocFiles) {
+      try {
+        const filePath = join(ocDir, file);
+        const data = parseOCFile(filePath);
+        const entry = stageOnlineConsultationsMonth(onlineConsultationsBuild, { monthData: data });
+        console.log(
+          `  - ${data.dataMonth} - ${data.practices.length} practices, `
+          + `${(entry.snapshot.bytes / 1024 / 1024).toFixed(2)} MiB snapshot, `
+          + `${(entry.trend.bytes / 1024 / 1024).toFixed(2)} MiB trend slice`,
+        );
+      } catch (err) {
+        recordFailure('online-consultations', file, err);
+      }
+    }
 
-writeFileSync(
-  join(OUTPUT_DIR, 'online-consultations.json'),
-  JSON.stringify(ocData),
-  'utf-8'
-);
-console.log(`  Saved online-consultations.json (${Object.keys(ocData).length} months)\n`);
+    if (!failures.some((failure) => failure.dataset === 'online-consultations')) {
+      const { index } = finalizeOnlineConsultationsArtifactBuild(
+        onlineConsultationsBuild,
+        {
+          generatedAt,
+          allowedRemovedMonths: preprocessOptions.allowedRemovedMonths['online-consultations'],
+        },
+      );
+      processedCounts['online-consultations'] = index.months.length;
+      console.log(
+        `  Saved online-consultations v2 index (${index.months.length} months, `
+        + `${(index.totals.snapshot.bytes / 1024 / 1024).toFixed(2)} MiB snapshots, `
+        + `${(index.totals.trend.bytes / 1024 / 1024).toFixed(2)} MiB trends)\n`,
+      );
+
+      if (preprocessOptions.verify) {
+        const verification = verifySupplementalDatasetArtifacts(
+          OUTPUT_DIR,
+          'online-consultations',
+        );
+        if (verification.errors.length > 0) {
+          throw new Error(`Published v2 verification failed: ${verification.errors.join('; ')}`);
+        }
+        console.log('  Verified published online-consultations v2 artifacts\n');
+      }
+    } else {
+      abortSupplementalArtifactBuild(onlineConsultationsBuild);
+    }
+  } catch (err) {
+    abortSupplementalArtifactBuild(onlineConsultationsBuild);
+    recordFailure('online-consultations', 'v2 artifact publication', err);
+  }
+  processedCounts['online-consultations'] ??= onlineConsultationsBuild?.entries.length || 0;
+}
 
 // ============================================
 // WORKFORCE DATA
@@ -875,87 +1121,101 @@ function parseWorkforceDefinitionsFile(filePath) {
   return parseWorkforceDefinitionsRows(rows);
 }
 
-console.log('Processing Workforce data...');
-const workforceDir = join(ASSETS_DIR, 'workforce');
-const workforceFiles = existsSync(workforceDir)
-  ? readdirSync(workforceDir).filter(f => f.toLowerCase().endsWith('.csv'))
-  : [];
-const workforceDefinitionFile = existsSync(workforceDir)
-  ? readdirSync(workforceDir).find(f => f.toLowerCase().endsWith('.xlsx'))
-  : null;
+if (preprocessOptions.includes('workforce')) {
+  console.log('Processing Workforce data...');
+  const workforceDir = join(ASSETS_DIR, 'workforce');
+  const workforceFiles = existsSync(workforceDir)
+    ? readdirSync(workforceDir).filter(f => f.toLowerCase().endsWith('.csv'))
+    : [];
+  const workforceDefinitionFile = existsSync(workforceDir)
+    ? readdirSync(workforceDir).find(f => f.toLowerCase().endsWith('.xlsx'))
+    : null;
 
-if (workforceDefinitionFile) {
-  try {
-    const definitionsPath = join(workforceDir, workforceDefinitionFile);
-    const definitions = parseWorkforceDefinitionsFile(definitionsPath);
-    const definitionsOutput = {
-      generatedAt: new Date().toISOString(),
-      sourceFile: workforceDefinitionFile,
-      mapping: summarizeRoleMapping(),
-      ...definitions,
-    };
-    writeFileSync(
-      join(OUTPUT_DIR, 'workforce-definitions.json'),
-      JSON.stringify(definitionsOutput),
-      'utf-8'
+  if (workforceDefinitionFile) {
+    try {
+      const definitionsPath = join(workforceDir, workforceDefinitionFile);
+      const definitions = parseWorkforceDefinitionsFile(definitionsPath);
+      const definitionsOutput = {
+        generatedAt,
+        sourceFile: workforceDefinitionFile,
+        mapping: summarizeRoleMapping(),
+        ...definitions,
+      };
+      writeFileSync(
+        join(OUTPUT_DIR, 'workforce-definitions.json'),
+        JSON.stringify(definitionsOutput),
+        'utf-8'
+      );
+      console.log('  ✓ workforce-definitions.json');
+    } catch (err) {
+      recordFailure('workforce', workforceDefinitionFile, err);
+    }
+  } else {
+    recordFailure(
+      'workforce',
+      'workforce definitions XLSX',
+      new Error('No workforce definitions XLSX was found'),
     );
-    console.log('  ✓ workforce-definitions.json');
-  } catch (err) {
-    console.error(`  ✗ Error parsing workforce definitions:`, err.message);
   }
-} else {
-  console.warn('  ⚠ No workforce definitions XLSX found.');
-}
 
-const workforceOutputDir = join(OUTPUT_DIR, 'workforce');
-if (!existsSync(workforceOutputDir)) {
-  mkdirSync(workforceOutputDir, { recursive: true });
-}
-
-const workforceIndex = {
-  months: [],
-  files: {},
-  metadata: {
-    generatedAt: new Date().toISOString(),
-  },
-};
-
-for (const file of workforceFiles) {
+  let workforceBuild = null;
   try {
-    const filePath = join(workforceDir, file);
-    const csvText = readFileSync(filePath, 'utf-8');
-    const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
-    const month = inferMonthFromFilename(file) || 'Unknown';
-    const data = buildWorkforceDataset(parsed.data, month);
-    const fileKey = monthToFilename(month);
-    const outputPath = join(workforceOutputDir, `${fileKey}.json`);
-    writeFileSync(outputPath, JSON.stringify(data), 'utf-8');
-    workforceIndex.months.push(month);
-    workforceIndex.files[month] = `workforce/${fileKey}.json`;
-    console.log(`  ✓ ${month} - ${data.practices.length} practices`);
-  } catch (err) {
-    recordFailure('workforce', file, err);
-  }
-}
+    workforceBuild = createWorkforceArtifactBuild(OUTPUT_DIR);
+    for (const file of workforceFiles) {
+      try {
+        const filePath = join(workforceDir, file);
+        const csvText = readFileSync(filePath, 'utf-8');
+        const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
+        if (parsed.errors.length > 0) {
+          throw new Error(`CSV parse failed: ${parsed.errors[0].message}`);
+        }
+        const month = inferMonthFromFilename(file);
+        if (!month) throw new Error(`Could not infer a data month from ${file}`);
+        const data = buildWorkforceDataset(parsed.data, month);
+        const entry = stageWorkforceMonth(workforceBuild, { monthData: data });
+        console.log(
+          `  - ${month} - ${data.practices.length} practices, `
+          + `${(entry.snapshot.bytes / 1024 / 1024).toFixed(2)} MiB client snapshot`,
+        );
+      } catch (err) {
+        recordFailure('workforce', file, err);
+      }
+    }
 
-if (workforceIndex.months.length > 0) {
-  writeFileSync(
-    join(OUTPUT_DIR, 'workforce-index.json'),
-    JSON.stringify(workforceIndex),
-    'utf-8'
-  );
-  console.log(`  Saved workforce-index.json (${workforceIndex.months.length} months)\n`);
-} else {
-  console.warn('  ⚠ No workforce CSV files found.');
+    if (!failures.some((failure) => failure.dataset === 'workforce')) {
+      const { index } = finalizeWorkforceArtifactBuild(workforceBuild, {
+        generatedAt,
+        allowedRemovedMonths: preprocessOptions.allowedRemovedMonths.workforce,
+      });
+      processedCounts.workforce = index.months.length;
+      console.log(
+        `  Saved workforce v2 index (${index.months.length} months, `
+        + `${(index.totals.snapshot.bytes / 1024 / 1024).toFixed(2)} MiB snapshots)\n`,
+      );
+
+      if (preprocessOptions.verify) {
+        const verification = verifySupplementalDatasetArtifacts(OUTPUT_DIR, 'workforce');
+        if (verification.errors.length > 0) {
+          throw new Error(`Published v2 verification failed: ${verification.errors.join('; ')}`);
+        }
+        console.log('  Verified published workforce v2 artifacts\n');
+      }
+    } else {
+      abortSupplementalArtifactBuild(workforceBuild);
+    }
+  } catch (err) {
+    abortSupplementalArtifactBuild(workforceBuild);
+    recordFailure('workforce', 'v2 artifact publication', err);
+  }
+  processedCounts.workforce ??= workforceBuild?.entries.length || 0;
 }
 
 // Summary
 console.log('='.repeat(50));
 console.log('Preprocessing complete!');
-console.log(`  Appointments: ${appointmentsIndex.months.length} months`);
-console.log(`  Telephony: ${Object.keys(telephonyData).length} months`);
-console.log(`  Online Consultations: ${Object.keys(ocData).length} months`);
-console.log(`  Workforce: ${workforceIndex.months.length} months`);
+for (const dataset of preprocessOptions.datasets) {
+  console.log(`  ${dataset}: ${processedCounts[dataset] || 0} months`);
+}
 console.log('='.repeat(50));
 
 // Fail the build rather than publish an index with a month silently missing.
@@ -971,4 +1231,30 @@ if (failures.length > 0) {
   });
   console.error('='.repeat(50));
   process.exit(1);
+}
+
+const processedEveryDataset = (
+  preprocessOptions.datasets.length === PREPROCESS_DATASETS.length
+  && PREPROCESS_DATASETS.every((dataset) => preprocessOptions.includes(dataset))
+);
+if (processedEveryDataset && preprocessOptions.verify) {
+  try {
+    const manifest = JSON.parse(readFileSync(join(OUTPUT_DIR, 'v2', 'manifest.json'), 'utf8'));
+    const manifestDatasets = Object.keys(manifest.datasets || {}).sort();
+    const expectedDatasets = [...PREPROCESS_DATASETS].sort();
+    if (JSON.stringify(manifestDatasets) !== JSON.stringify(expectedDatasets)) {
+      throw new Error(
+        `Root manifest dataset set is invalid: ${manifestDatasets.join(', ') || '(none)'}`,
+      );
+    }
+    const fingerprint = writeBuildInputFingerprint(ROOT_DIR);
+    console.log(`Recorded national-data input fingerprint ${fingerprint.sha256.slice(0, 12)}.`);
+  } catch (error) {
+    console.error(`Failed to record national-data input fingerprint: ${error.message}`);
+    process.exit(1);
+  }
+} else if (!processedEveryDataset) {
+  console.log('Partial preprocessing completed; the all-dataset input fingerprint was not updated.');
+} else {
+  console.log('All datasets were processed without --verify; the input fingerprint was not updated.');
 }

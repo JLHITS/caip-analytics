@@ -333,6 +333,7 @@ export async function logAnalysisEvent({ odsCode, practiceName = '', pcnName = '
 export async function logUsageEvent({ odsCode, gpName = '', pcnName = '', icbName = '' }) {
   try {
     await addDoc(collection(db, 'usageEvents'), {
+      eventType: 'national_lookup',
       odsCode: odsCode || '',
       gpName: gpName || '',
       pcnName: pcnName || '',
@@ -341,6 +342,35 @@ export async function logUsageEvent({ odsCode, gpName = '', pcnName = '', icbNam
     });
   } catch (error) {
     if (import.meta.env.DEV) console.error('[CAIP Events] Error logging usage event:', error.code);
+  }
+}
+
+/**
+ * Record a privacy-safe action in one of the browser-based local tools.
+ * Local events share the already-deployed append-only `usageEvents` stream,
+ * but are explicitly typed so the admin dashboard never counts them as
+ * national practice look-ups.
+ *
+ * @param {Object} params
+ * @param {string} params.tool - Stable local-tool identifier
+ * @param {string} params.action - Stable action identifier
+ * @param {string} [params.surface] - UI surface such as main or guide
+ * @param {string} [params.source] - Aggregate source such as upload or sample
+ * @param {string} [params.system] - Aggregate system such as systmconnect
+ */
+export async function logToolUsageEvent({ tool, action, surface = '', source = '', system = '' }) {
+  try {
+    await addDoc(collection(db, 'usageEvents'), {
+      eventType: 'local_tool',
+      tool,
+      action,
+      ...(surface ? { surface } : {}),
+      ...(source ? { source } : {}),
+      ...(system ? { system } : {}),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (import.meta.env.DEV) console.error('[CAIP Events] Error logging local tool event:', error.code);
   }
 }
 
@@ -538,6 +568,7 @@ export default {
   listPracticeUsage,
   logAnalysisEvent,
   logUsageEvent,
+  logToolUsageEvent,
   listAnalysisEvents,
   listUsageEvents,
   getLifetimeStats,

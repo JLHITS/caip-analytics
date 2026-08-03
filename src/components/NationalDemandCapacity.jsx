@@ -6,7 +6,6 @@ import {
   Share2, Copy, Sparkles, Activity, Clock, UserCheck, Trophy,
   ChevronUp, ChevronRight, ArrowUp, ArrowDown, HeartPulse
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 
 // Analytics imports
 import { trackEvent, trackPracticeLookup, trackTabView, trackNationalAIAnalysis } from '../firebase/config';
@@ -21,7 +20,6 @@ import MetricCard from './ui/MetricCard';
 import Toast from './ui/Toast';
 import NationalLoader from './ui/NationalLoader';
 import SubscribeButton from './ui/SubscribeButton';
-import NationalScorecard from './NationalScorecard';
 import NationalTelephony from './NationalTelephony';
 import NationalOnlineConsultations from './NationalOnlineConsultations';
 import NationalWorkforce from './NationalWorkforce';
@@ -31,22 +29,24 @@ import CAIPConsentModal from './modals/CAIPConsentModal';
 import SimpleMarkdown from './markdown/SimpleMarkdown';
 
 // Utility imports
-import { parseNationalAppointmentsData, searchAppointmentPractices } from '../utils/parseNationalAppointments';
-import { loadAppointmentsData, loadAppointmentMonth, loadTelephonyData, loadOnlineConsultationsData, loadWorkforceData } from '../data/dataLoader';
+import { searchAppointmentPractices } from '../utils/parseNationalAppointments';
+import {
+  getAppointmentSnapshot,
+  getPcnAppointmentSeries,
+  getPracticeAppointmentSeries,
+} from '../data/nationalDataRepository';
 import {
   calculatePracticeMetrics,
   calculateNetworkAverages,
   collectNationalMetricArrays,
   formatMetricValue,
   DEMAND_CAPACITY_METRICS,
-  getMetricConfig,
   forecastValues,
-  calculateCombinedDemandIndex,
+  resolveGpAppointmentOrOcValue,
 } from '../utils/demandCapacityMetrics';
 import {
   buildCAIPPrompts,
   calculatePercentile,
-  calculateTrend,
   getPreviousMonths,
 } from '../utils/caipAnalysisPrompt';
 import {
@@ -56,11 +56,8 @@ import {
   ENTIRE_TIMEFRAME_ANALYSIS_KEY,
 } from '../utils/caipAnalysisStorage';
 import {
-  APPOINTMENT_FILES,
   MONTHS_ORDERED,
   MONTHS_NEWEST_FIRST,
-  PRIORITY_MONTHS,
-  getFileForMonth,
 } from '../assets/appt/index.js';
 import {
   buildPcnDirectory,
@@ -75,15 +72,65 @@ import {
 // Constants imports
 import { NHS_BLUE, NHS_GREEN, NHS_RED, NHS_AMBER, GP_BAND_RED, GP_BAND_AMBER, GP_BAND_GREEN, GP_BAND_BLUE } from '../constants/colors';
 import { COMPARISON_COLORS } from '../constants/colors';
-import { commonOptions, percentageOptions, donutOptions, gpBandOptions } from '../constants/chartConfigs';
+import { commonOptions, donutOptions, gpBandOptions } from '../constants/chartConfigs';
 
 /**
  * National Demand & Capacity Analysis Component
  * Unified hub combining appointment, telephony, and online consultation data
  * All data is loaded upfront for seamless tab switching
  */
-// localStorage key for the new-vs-legacy view preference (opt-in beta)
-const VIEW_MODE_STORAGE_KEY = 'caipNationalViewMode';
+// React only needs the active full snapshot. The repository keeps the current
+// and previous snapshots in its LRU, so retaining another React copy could leave
+// three distinct national months reachable after navigation on memory-tight iPads.
+const MAX_REACT_APPOINTMENT_SNAPSHOTS = 1;
+
+const getSeriesPointLabel = (point, fallbackLabel) => (
+  point?.label
+  || (MONTHS_ORDERED.includes(point?.month) ? point.month : null)
+  || fallbackLabel
+);
+
+const createHistoricalMetricBuckets = () => ({
+  gpApptsPerCall: [],
+  gpApptsPer1000: [],
+  gpApptPerDayPct: [],
+  gpApptOrOCPerDayPct: [],
+  otherApptPerDayPct: [],
+  dnaPct: [],
+  sameDayPct: [],
+  urgentSameDayPct: [],
+  nonUrgentWithin7DaysPct: [],
+  nonUrgentWithin14DaysPct: [],
+  inboundCallsPer1000: [],
+  missedCallPct: [],
+  ocPer1000: [],
+});
+
+const appendHistoricalMetrics = (target, metrics, population) => {
+  if (metrics.gpApptsPerCall != null) target.gpApptsPerCall.push(metrics.gpApptsPerCall);
+  if (metrics.gpApptsPer1000 != null) target.gpApptsPer1000.push(metrics.gpApptsPer1000);
+  if (metrics.gpApptPerDayPct != null) target.gpApptPerDayPct.push(metrics.gpApptPerDayPct);
+  if (metrics.gpApptOrOCPerDayPct != null) {
+    target.gpApptOrOCPerDayPct.push(metrics.gpApptOrOCPerDayPct);
+  }
+  if (metrics.otherApptPerDayPct != null) target.otherApptPerDayPct.push(metrics.otherApptPerDayPct);
+  if (metrics.dnaPct != null) target.dnaPct.push(metrics.dnaPct);
+  if (metrics.sameDayPct != null) target.sameDayPct.push(metrics.sameDayPct);
+  if (metrics.urgentSameDayPct != null) target.urgentSameDayPct.push(metrics.urgentSameDayPct);
+  if (metrics.nonUrgentWithin7DaysPct != null) {
+    target.nonUrgentWithin7DaysPct.push(metrics.nonUrgentWithin7DaysPct);
+  }
+  if (metrics.nonUrgentWithin14DaysPct != null) {
+    target.nonUrgentWithin14DaysPct.push(metrics.nonUrgentWithin14DaysPct);
+  }
+  if (metrics.hasTelephonyData && metrics.inboundCalls && population) {
+    target.inboundCallsPer1000.push((metrics.inboundCalls / population) * 1000);
+  }
+  if (metrics.missedCallPct != null) target.missedCallPct.push(metrics.missedCallPct);
+  if (metrics.hasOCData && metrics.ocSubmissions && population) {
+    target.ocPer1000.push((metrics.ocSubmissions / population) * 1000);
+  }
+};
 
 // ---------------------------------------------------------------------------
 // GPAD urgency measures (Tables 2d/2e, June 2026 release onwards)
@@ -201,17 +248,15 @@ const NationalSpectrumVisualizer = ({ value, allValues, label, rank, total }) =>
   const belowCount = sortedValues.filter(v => v < value).length;
   const percentile = sortedValues.length > 0 ? (belowCount / sortedValues.length) * 100 : 50;
 
-  // Get percentile labels (p10, p25, p50, p75, p90)
+  // Get percentile labels used on the rendered scale.
   const getPercentileValue = (p) => {
     const idx = Math.floor((p / 100) * (sortedValues.length - 1));
     return sortedValues[idx] || 0;
   };
 
-  const p10 = getPercentileValue(10);
   const p25 = getPercentileValue(25);
   const p50 = getPercentileValue(50);
   const p75 = getPercentileValue(75);
-  const p90 = getPercentileValue(90);
 
   // Rainbow gradient colors
   const gradientStops = [
@@ -232,8 +277,6 @@ const NationalSpectrumVisualizer = ({ value, allValues, label, rank, total }) =>
     for (let i = gradientStops.length - 1; i >= 0; i--) {
       if (pct >= gradientStops[i].pos) {
         if (i === gradientStops.length - 1) return gradientStops[i].color;
-        const next = gradientStops[i + 1];
-        const t = (pct - gradientStops[i].pos) / (next.pos - gradientStops[i].pos);
         return gradientStops[i].color; // Simplified - just return the stop color
       }
     }
@@ -371,9 +414,15 @@ const NationalDemandCapacity = ({
   const isLoading = appointmentsLoading || telephonyLoading || ocLoading || workforceLoading;
 
   // Data states
-  const [appointmentData, setAppointmentData] = useState({}); // { month: parsedData }
-  const [loadedMonths, setLoadedMonths] = useState(new Set());
-  const [selectedMonth, setSelectedMonth] = useState('June 2026');
+  // Full national snapshots power current-month search, rankings and percentiles.
+  // React retains only the active full snapshot; the repository keeps a two-month
+  // LRU. Historical charts use compact entity series and never add full months here.
+  const [appointmentData, setAppointmentData] = useState({});
+  const appointmentDataRef = useRef({});
+  const appointmentSnapshotOrderRef = useRef([]);
+  const [appointmentSnapshotError, setAppointmentSnapshotError] = useState(null);
+  const [appointmentSnapshotRetry, setAppointmentSnapshotRetry] = useState(0);
+  const [selectedMonth, setSelectedMonth] = useState(() => MONTHS_NEWEST_FIRST[0] || 'June 2026');
   const compareMode = true; // Always compare with previous months
   const defaultEndMonth = MONTHS_NEWEST_FIRST[0];
   const defaultStartMonth = MONTHS_NEWEST_FIRST[Math.min(11, MONTHS_NEWEST_FIRST.length - 1)];
@@ -382,10 +431,17 @@ const NationalDemandCapacity = ({
   const [customStartMonth, setCustomStartMonth] = useState(defaultStartMonth);
   const [customEndMonth, setCustomEndMonth] = useState(defaultEndMonth);
 
-  // Telephony and OC data - loaded by child components and shared here for combined metrics
+  // Supplemental datasets are each loaded by their child component and shared
+  // back here for combined metrics. Keeping one owner per source avoids duplicate
+  // downloads and duplicate parsed copies in memory.
   const [telephonyData, setTelephonyData] = useState(null);
   const [ocData, setOcData] = useState(null);
   const [workforceNationalData, setWorkforceNationalData] = useState(null);
+  const [workforceDataMetadata, setWorkforceDataMetadata] = useState(null);
+  const [workforceRetry, setWorkforceRetry] = useState(0);
+  const [telephonyDataGaps, setTelephonyDataGaps] = useState([]);
+  const [ocDataGaps, setOcDataGaps] = useState([]);
+  const [supplementalRetry, setSupplementalRetry] = useState(0);
   const populationData = null;
 
   // Practice selection
@@ -394,36 +450,19 @@ const NationalDemandCapacity = ({
   const [selectedPractice, setSelectedPractice] = useState(null);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
 
-  // View mode: 'new' scorecard overview vs 'legacy' tabbed view (opt-in beta)
-  const [viewMode, setViewMode] = useState(() => {
-    try {
-      return localStorage.getItem(VIEW_MODE_STORAGE_KEY) === 'new' ? 'new' : 'legacy';
-    } catch {
-      return 'legacy';
-    }
-  });
-
   // Sub-tab navigation
-  const [activeSubTab, setActiveSubTab] = useState(viewMode === 'new' ? 'overview' : 'appointments');
-
-  const switchViewMode = useCallback((mode) => {
-    setViewMode(mode);
-    try {
-      localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
-    } catch {
-      // localStorage unavailable (private browsing) - preference just won't persist
-    }
-    trackEvent('national_view_mode_changed', { mode });
-    setActiveSubTab(prev => {
-      if (mode === 'new') {
-        return ['compare', 'analysis'].includes(prev) ? prev : 'overview';
-      }
-      return prev === 'overview' ? 'appointments' : prev;
-    });
-  }, []);
+  const [activeSubTab, setActiveSubTab] = useState('appointments');
 
   // Workforce cross-over metrics (exposed from NationalWorkforce component)
-  const [workforceMetrics, setWorkforceMetrics] = useState(null);
+  const [loadedWorkforceMetrics, setLoadedWorkforceMetrics] = useState(null);
+  const workforceMetrics = useMemo(() => {
+    if (
+      workforceDataMetadata?.fallback
+      || workforceDataMetadata?.effectiveMonth !== selectedMonth
+      || loadedWorkforceMetrics?.dataMonth !== selectedMonth
+    ) return null;
+    return loadedWorkforceMetrics;
+  }, [loadedWorkforceMetrics, workforceDataMetadata, selectedMonth]);
 
   // Compare tab state
   const [comparePractices, setComparePractices] = useState([]);
@@ -433,6 +472,11 @@ const NationalDemandCapacity = ({
   const [workforceCompareSort, setWorkforceCompareSort] = useState({ key: 'practice', direction: 'asc' });
   const [compareLegendVisible, setCompareLegendVisible] = useState(true);
   const [compareZoom, setCompareZoom] = useState(false);
+  const [compareTrendData, setCompareTrendData] = useState([]);
+  const [compareTrendsLoading, setCompareTrendsLoading] = useState(false);
+  const [compareTrendGaps, setCompareTrendGaps] = useState([]);
+  const [compareTrendRetry, setCompareTrendRetry] = useState(0);
+  const compareTrendRequestGenerationRef = useRef(0);
 
   // UI state
   const [toast, setToast] = useState(null);
@@ -449,26 +493,15 @@ const NationalDemandCapacity = ({
   const [hasExistingAnalysis, setHasExistingAnalysis] = useState(false);
   const [isAnalysisStale, setIsAnalysisStale] = useState(false);
   const [isAiMinimized, setIsAiMinimized] = useState(false);
+  const aiRequestGenerationRef = useRef(0);
+  const aiRequestAbortRef = useRef(null);
 
   // ========================================
   // SUB-TABS CONFIGURATION
   // ========================================
 
-  // Build SUB_TABS dynamically to include Analysis when available.
-  // The new scorecard view collapses the data-source tabs into Overview;
-  // trends and forecasts live inside each metric's drill-in panel there.
+  // Build the classic data-source tabs dynamically to include Analysis when available.
   const SUB_TABS = useMemo(() => {
-    if (viewMode === 'new') {
-      const tabs = [
-        { id: 'overview', label: 'Overview', icon: BarChart3, color: 'blue' },
-        { id: 'compare', label: 'Compare', icon: Users, color: 'blue' },
-      ];
-      if (hasExistingAnalysis) {
-        tabs.push({ id: 'analysis', label: 'Analysis', icon: Sparkles, color: 'purple' });
-      }
-      return tabs;
-    }
-
     const tabs = [
       { id: 'appointments', label: 'Appointments', icon: Calendar, color: 'blue' },
       { id: 'telephony', label: 'Telephony', icon: Phone, color: 'blue' },
@@ -485,15 +518,11 @@ const NationalDemandCapacity = ({
     }
 
     return tabs;
-  }, [hasExistingAnalysis, viewMode]);
+  }, [hasExistingAnalysis]);
 
   // ========================================
   // DATA LOADING
   // ========================================
-
-  // Reference to store pre-loaded JSON data (if available)
-  const preloadedJsonRef = useRef(null);
-  const jsonLoadAttemptedRef = useRef(false);
 
   // Single AbortController per mount. Aborted on unmount so in-flight downloads
   // and parses stop when the user clicks "Cancel and return to home" (which
@@ -512,185 +541,64 @@ const NationalDemandCapacity = ({
     };
   }, []);
 
-  // Load telephony, OC, and workforce data for combined metrics (fallback if child loads lag)
-  useEffect(() => {
-    let isActive = true;
-    const signal = abortRef.current?.signal;
-
-    const loadSupplementalData = async () => {
-      try {
-        const [telephony, oc, workforce] = await Promise.all([
-          telephonyData ? Promise.resolve(telephonyData) : loadTelephonyData({ signal }),
-          ocData ? Promise.resolve(ocData) : loadOnlineConsultationsData({ signal }),
-          workforceNationalData ? Promise.resolve(workforceNationalData) : loadWorkforceData({ signal }),
-        ]);
-
-        if (!isActive || signal?.aborted) return;
-
-        if (!telephonyData) setTelephonyData(telephony);
-        if (!ocData) setOcData(oc);
-        if (!workforceNationalData) setWorkforceNationalData(workforce);
-
-        if (telephony) setTelephonyLoading(false);
-        if (oc) setOcLoading(false);
-      } catch (error) {
-        if (error?.name === 'AbortError' || signal?.aborted) return;
-        console.error('Error loading telephony/OC/workforce data:', error);
-        if (!isActive) return;
-        setTelephonyLoading(false);
-        setOcLoading(false);
-      }
-    };
-
-    if (!telephonyData || !ocData || !workforceNationalData) {
-      loadSupplementalData();
+  const storeAppointmentMonth = useCallback((month, data) => {
+    if (!month || !data) return;
+    const nextOrder = appointmentSnapshotOrderRef.current.filter(item => item !== month);
+    nextOrder.push(month);
+    const nextData = { ...appointmentDataRef.current, [month]: data };
+    while (nextOrder.length > MAX_REACT_APPOINTMENT_SNAPSHOTS) {
+      const evictedMonth = nextOrder.shift();
+      delete nextData[evictedMonth];
     }
-
-    return () => {
-      isActive = false;
-    };
-  }, [telephonyData, ocData, workforceNationalData]);
-
-  // Load appointment data for a single month
-  const loadMonthData = useCallback(async (month) => {
-    if (loadedMonths.has(month)) return appointmentData[month];
-
-    // Check if we have pre-loaded JSON data
-    if (preloadedJsonRef.current && preloadedJsonRef.current[month]) {
-      const parsed = preloadedJsonRef.current[month];
-      setAppointmentData(prev => ({ ...prev, [month]: parsed }));
-      setLoadedMonths(prev => new Set([...prev, month]));
-      return parsed;
-    }
-
-    // Fetch this month's pre-processed JSON on demand. Only the priority month is
-    // loaded up front, so trends and comparisons pull the months they need here.
-    const signalForJson = abortRef.current?.signal;
-    try {
-      const monthJson = await loadAppointmentMonth(month, { signal: signalForJson });
-      if (signalForJson?.aborted) return null;
-      if (monthJson) {
-        preloadedJsonRef.current = { ...(preloadedJsonRef.current || {}), [month]: monthJson };
-        setAppointmentData(prev => ({ ...prev, [month]: monthJson }));
-        setLoadedMonths(prev => new Set([...prev, month]));
-        return monthJson;
-      }
-    } catch (error) {
-      if (error?.name === 'AbortError' || signalForJson?.aborted) return null;
-      // Fall through to the XLSX path below.
-    }
-
-    // Fallback to XLSX loading
-    const fileUrl = getFileForMonth(month);
-    if (!fileUrl) {
-      console.warn(`No file found for month: ${month}`);
-      return null;
-    }
-
-    const signal = abortRef.current?.signal;
-    try {
-      const response = await fetch(fileUrl, signal ? { signal } : undefined);
-      const arrayBuffer = await response.arrayBuffer();
-      if (signal?.aborted) return null;
-      const parsed = parseNationalAppointmentsData(new Uint8Array(arrayBuffer));
-      if (signal?.aborted) return null;
-
-      setAppointmentData(prev => ({ ...prev, [month]: parsed }));
-      setLoadedMonths(prev => new Set([...prev, month]));
-
-      return parsed;
-    } catch (error) {
-      if (error?.name === 'AbortError' || signal?.aborted) return null;
-      console.error(`Error loading ${month}:`, error);
-      setToast({ type: 'error', message: `Failed to load data for ${month}` });
-      return null;
-    }
-  }, [loadedMonths, appointmentData]);
-
-  // Load priority months on mount - try JSON first
-  useEffect(() => {
-    const loadPriorityMonths = async () => {
-      const signal = abortRef.current?.signal;
-      setAppointmentsLoading(true);
-      setLoadingProgress(0);
-
-      // Try to load pre-processed JSON first (much faster - 10-20x improvement)
-      if (!jsonLoadAttemptedRef.current) {
-        try {
-          const jsonData = await loadAppointmentsData({
-            signal,
-            months: PRIORITY_MONTHS,
-            // Real progress per month. The trickle effect below keeps the bar
-            // moving between these, so it never sits at 0% while a month downloads.
-            onProgress: (done, total) => {
-              if (total > 0) {
-                setLoadingProgress(prev => Math.max(prev, (done / total) * 95));
-              }
-            },
-          });
-          if (signal?.aborted) return;
-          jsonLoadAttemptedRef.current = true;
-          if (jsonData) {
-            preloadedJsonRef.current = jsonData;
-            console.log('=== APPOINTMENTS DATA LOADED ===');
-
-            // Load all priority months from JSON immediately
-            const newData = {};
-            const newMonths = new Set();
-            for (const month of PRIORITY_MONTHS) {
-              if (signal?.aborted) return;
-              if (jsonData[month]) {
-                newData[month] = jsonData[month];
-                newMonths.add(month);
-              }
-            }
-
-            // If the published data is missing the month we default to, fall back to
-            // the newest month that did load. Practice search reads
-            // appointmentData[selectedMonth], so without this the whole tool looks
-            // empty - no search results, no error - rather than just showing an
-            // older month. Guards against an index that omits the latest month.
-            if (newMonths.size === 0) {
-              const fallbackMonth = MONTHS_NEWEST_FIRST.find(m => jsonData[m]);
-              if (fallbackMonth) {
-                console.warn(
-                  `Appointments data has no entry for ${PRIORITY_MONTHS.join(', ')}; ` +
-                  `falling back to ${fallbackMonth}.`
-                );
-                newData[fallbackMonth] = jsonData[fallbackMonth];
-                newMonths.add(fallbackMonth);
-                setSelectedMonth(fallbackMonth);
-              }
-            }
-
-            if (signal?.aborted) return;
-            setAppointmentData(prev => ({ ...prev, ...newData }));
-            setLoadedMonths(prev => new Set([...prev, ...newMonths]));
-            setLoadingProgress(100);
-            setAppointmentsLoading(false);
-            return;
-          }
-        } catch (e) {
-          if (e?.name === 'AbortError' || signal?.aborted) return;
-          jsonLoadAttemptedRef.current = true;
-          // Fallback to XLSX parsing
-        }
-      }
-
-      // Fallback: Load from XLSX files
-      for (let i = 0; i < PRIORITY_MONTHS.length; i++) {
-        if (signal?.aborted) return;
-        await loadMonthData(PRIORITY_MONTHS[i]);
-        if (signal?.aborted) return;
-        setLoadingProgress(((i + 1) / PRIORITY_MONTHS.length) * 100);
-      }
-
-      if (signal?.aborted) return;
-      setAppointmentsLoading(false);
-    };
-
-    loadPriorityMonths();
+    appointmentSnapshotOrderRef.current = nextOrder;
+    appointmentDataRef.current = nextData;
+    setAppointmentData(nextData);
   }, []);
+
+  // Full snapshots are loaded only for a month the UI actively selects. The
+  // repository deduplicates in-flight requests and maintains its own two-entry LRU.
+  const loadMonthData = useCallback(async (month, options = {}) => {
+    const cached = appointmentDataRef.current[month];
+    if (cached) {
+      storeAppointmentMonth(month, cached);
+      return cached;
+    }
+    const signal = options.signal || abortRef.current?.signal;
+    const snapshot = await getAppointmentSnapshot(month, { signal });
+    if (signal?.aborted) return null;
+    storeAppointmentMonth(month, snapshot);
+    return snapshot;
+  }, [storeAppointmentMonth]);
+
+  // Load (or switch to) the currently selected full snapshot. There is no XLSX or
+  // full-history fallback: a missing indexed snapshot is surfaced to the user.
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    const loadSelectedSnapshot = async () => {
+      setAppointmentsLoading(true);
+      setAppointmentSnapshotError(null);
+      setLoadingProgress(0);
+      try {
+        const snapshot = await loadMonthData(selectedMonth, { signal });
+        if (signal.aborted) return;
+        if (!snapshot) throw new Error(`No appointment snapshot is available for ${selectedMonth}`);
+        setLoadingProgress(100);
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal.aborted) return;
+        console.error(`Error loading appointment snapshot for ${selectedMonth}:`, error);
+        setAppointmentSnapshotError(
+          `Appointment data for ${selectedMonth} could not be loaded. Try another month or refresh.`,
+        );
+      } finally {
+        if (!signal.aborted) setAppointmentsLoading(false);
+      }
+    };
+
+    loadSelectedSnapshot();
+    return () => controller.abort();
+  }, [selectedMonth, loadMonthData, appointmentSnapshotRetry]);
 
   // Ease the progress bar upward while appointments load. Real progress events set
   // a floor, so this only fills the gaps between them - without it the bar reads a
@@ -815,28 +723,80 @@ const NationalDemandCapacity = ({
   }, []);
 
   // Auto-select practice from URL ODS code
+  const deepLinkSelectionAttemptRef = useRef(null);
   useEffect(() => {
     if (!initialOdsCode || selectedPractice) return;
-    const normalizedOds = initialOdsCode.toUpperCase();
+    const normalizedOds = initialOdsCode.trim().toUpperCase();
+    if (deepLinkSelectionAttemptRef.current === normalizedOds) return;
+    deepLinkSelectionAttemptRef.current = normalizedOds;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let settled = false;
+
     const findAndSelect = async () => {
-      const source = preloadedJsonRef.current || appointmentData;
-      for (const month of MONTHS_NEWEST_FIRST) {
-        let monthData = source[month];
-        if (!monthData && !preloadedJsonRef.current) {
-          monthData = await loadMonthData(month);
-        }
-        const practice = monthData?.practices?.find(
-          p => p.odsCode && p.odsCode.toUpperCase() === normalizedOds
+      try {
+        // Most deep links resolve from the currently published full snapshot.
+        // If they do not, locate the newest matching month through compact slices
+        // before loading exactly one additional full snapshot.
+        let targetMonth = MONTHS_NEWEST_FIRST[0];
+        let monthData = await loadMonthData(targetMonth, { signal });
+        let practice = monthData?.practices?.find(
+          item => item.odsCode?.toUpperCase() === normalizedOds,
         );
+
+        if (!practice) {
+          const series = await getPracticeAppointmentSeries({
+            odsCode: normalizedOds,
+            months: MONTHS_NEWEST_FIRST,
+            signal,
+          });
+          const matchIndex = series.series.findIndex(point => point.status === 'ok');
+          if (matchIndex >= 0) {
+            targetMonth = getSeriesPointLabel(series.series[matchIndex], MONTHS_NEWEST_FIRST[matchIndex]);
+            monthData = await loadMonthData(targetMonth, { signal });
+            practice = monthData?.practices?.find(
+              item => item.odsCode?.toUpperCase() === normalizedOds,
+            );
+          }
+        }
+
+        if (signal.aborted) return;
         if (practice) {
-          setSelectedMonth(month);
+          // The selected snapshot is always the end of the visible timeframe. If
+          // this practice only exists in an older release, move that endpoint too
+          // so the normal timeframe-sync effect does not jump straight back to the
+          // latest release and leave the deep-linked practice without data.
+          if (targetMonth !== MONTHS_NEWEST_FIRST[0]) {
+            const targetIndex = MONTHS_ORDERED.indexOf(targetMonth);
+            setCustomStartMonth(MONTHS_ORDERED[Math.max(0, targetIndex - 11)] || targetMonth);
+            setCustomEndMonth(targetMonth);
+            setTimeRangePreset('custom');
+          }
+          settled = true;
+          setSelectedMonth(targetMonth);
           handleSelectPractice(practice, { recordUsage: false });
           return;
         }
+        settled = true;
+        setToast({ type: 'error', message: `Practice ${normalizedOds} was not found in appointment history` });
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal.aborted) return;
+        settled = true;
+        console.error(`Unable to resolve appointment deep link for ${normalizedOds}:`, error);
+        setToast({ type: 'error', message: `Unable to load practice ${normalizedOds}` });
       }
     };
+
     findAndSelect();
-  }, [initialOdsCode, selectedPractice, appointmentData, handleSelectPractice, loadMonthData]);
+    return () => {
+      controller.abort();
+      // StrictMode intentionally mounts, cleans up and mounts effects again in
+      // development. Do not let that first aborted pass poison the real attempt.
+      if (!settled && deepLinkSelectionAttemptRef.current === normalizedOds) {
+        deepLinkSelectionAttemptRef.current = null;
+      }
+    };
+  }, [initialOdsCode, selectedPractice, handleSelectPractice, loadMonthData]);
 
   // ========================================
   // CALCULATED METRICS
@@ -844,28 +804,40 @@ const NationalDemandCapacity = ({
 
   const telephonyByOds = useMemo(() => {
     const monthData = telephonyData?.[selectedMonth];
-    if (!monthData?.practices) return new Map();
+    if (monthData?.dataKind !== 'snapshot' || !monthData?.practices) return new Map();
     return new Map(monthData.practices.map(practice => [practice.odsCode, practice]));
   }, [telephonyData, selectedMonth]);
 
   const ocByOds = useMemo(() => {
     const monthData = ocData?.[selectedMonth];
-    if (!monthData?.practices) return new Map();
+    if (monthData?.dataKind !== 'snapshot' || !monthData?.practices) return new Map();
     return new Map(monthData.practices.map(practice => [practice.odsCode, practice]));
   }, [ocData, selectedMonth]);
 
-  // Get workforce data for selected month (fallback to latest available)
+  const selectedTelephonyGap = telephonyDataGaps.find(gap => gap.label === selectedMonth) || null;
+  const selectedOcGap = ocDataGaps.find(gap => gap.label === selectedMonth) || null;
+  const workforceLoadGap = workforceDataMetadata?.gaps?.[0] || null;
+
+  const currentPracticeRecord = useMemo(() => {
+    if (!selectedPractice || isPcnSelected) return null;
+    return appointmentData[selectedMonth]?.practices?.find(
+      practice => practice.odsCode === selectedPractice.odsCode,
+    ) || null;
+  }, [selectedPractice, isPcnSelected, appointmentData, selectedMonth]);
+
+  // Cross-source workforce metrics must use the same month as appointments.
+  // The Workforce tab can display its explicitly-labelled latest-month fallback,
+  // but that fallback must not silently leak into Overview, Compare or AI.
   const workforceByOds = useMemo(() => {
-    if (!workforceNationalData) return new Map();
-    // Find the effective month - use selected or fallback to latest
-    const workforceMonths = Object.keys(workforceNationalData).filter(k => k !== 'metadata');
-    const effectiveMonth = workforceMonths.includes(selectedMonth)
-      ? selectedMonth
-      : workforceMonths[workforceMonths.length - 1];
-    const monthData = workforceNationalData?.[effectiveMonth];
+    if (
+      !workforceNationalData
+      || workforceDataMetadata?.effectiveMonth !== selectedMonth
+      || workforceDataMetadata?.fallback
+    ) return new Map();
+    const monthData = workforceNationalData[selectedMonth];
     if (!monthData?.practices) return new Map();
     return new Map(monthData.practices.map(practice => [practice.odsCode, practice]));
-  }, [workforceNationalData, selectedMonth]);
+  }, [workforceNationalData, workforceDataMetadata, selectedMonth]);
 
   // Aggregate metrics for EVERY PCN in the selected month. Used as the peer set
   // for PCN-vs-PCN rankings and national/ICB distributions when a PCN is selected.
@@ -897,7 +869,7 @@ const NationalDemandCapacity = ({
       const telRec = aggregateTelephonyRecord(members.map(m => telephonyByOds.get(m.odsCode)), meta);
       const ocRec = aggregateOCRecord(members.map(m => ocByOds.get(m.odsCode)), meta);
       const metrics = calculatePracticeMetrics(apptRec, telRec, ocRec, apptRec.listSize, selectedMonth);
-      metrics.ocClinicalSubmissions = ocRec?.clinicalSubmissions || 0;
+      metrics.ocClinicalSubmissions = ocRec ? (ocRec.clinicalSubmissions ?? 0) : null;
       records.push({
         ...apptRec,
         ...metrics,
@@ -913,6 +885,22 @@ const NationalDemandCapacity = ({
   const pcnAggregatesByCode = useMemo(() => {
     return new Map(pcnAggregates.map(r => [r.pcnCode, r]));
   }, [pcnAggregates]);
+
+  // A PCN's membership can change month to month. The object captured when the
+  // user first selected the PCN is only an identity; all month-sensitive panels
+  // use the aggregate rebuilt from the currently selected appointment snapshot.
+  const currentPcnAggregate = useMemo(() => {
+    if (!isPcnSelected) return null;
+    return pcnAggregatesByCode.get(selectedPractice?.pcnCode) || null;
+  }, [isPcnSelected, pcnAggregatesByCode, selectedPractice?.pcnCode]);
+
+  const currentPcnMemberOdsCodes = useMemo(
+    () => currentPcnAggregate?.memberOdsCodes || [],
+    [currentPcnAggregate],
+  );
+  const selectedEntityForMonth = isPcnSelected
+    ? (currentPcnAggregate || selectedPractice)
+    : (currentPracticeRecord || selectedPractice);
 
   const comparePcnResults = useMemo(() => {
     if (!appointmentData[selectedMonth] || compareSearchQuery.length < 2) return [];
@@ -963,6 +951,113 @@ const NationalDemandCapacity = ({
     }
   }, [timeRangePreset, customStartMonth, customEndMonth]);
 
+  const requestEntityAppointmentSeries = useCallback((entity, months, options = {}) => {
+    if (entity?.isPcnAggregate) {
+      return getPcnAppointmentSeries({
+        pcnCode: entity.pcnCode,
+        months,
+        ...options,
+      });
+    }
+    return getPracticeAppointmentSeries({
+      odsCode: entity?.odsCode,
+      months,
+      ...options,
+    });
+  }, []);
+
+  // Combine one compact appointment point with the already-loaded supplemental
+  // sources. PCN appointment records expose their month-specific member ODS codes,
+  // so telephony and OC remain true pooled aggregates as membership changes.
+  const buildSeriesMetricPoint = useCallback((entity, appointmentRecord, month) => {
+    if (!appointmentRecord) return null;
+
+    const supplementalGaps = [];
+    const telephonyUnavailable = Object.keys(telephonyData || {}).length === 0
+      && telephonyDataGaps.length > 0;
+    const ocUnavailable = Object.keys(ocData || {}).length === 0 && ocDataGaps.length > 0;
+    const telephonyGap = telephonyDataGaps.find(gap => gap.label === month)
+      || (telephonyUnavailable ? telephonyDataGaps[0] : null);
+    const ocGap = ocDataGaps.find(gap => gap.label === month)
+      || (ocUnavailable ? ocDataGaps[0] : null);
+    const ocMonthData = ocData?.[month];
+    const ocDataStatus = ocGap ? 'gap' : (ocMonthData ? 'available' : 'not-published');
+    if (telephonyGap) supplementalGaps.push({ dataset: 'telephony', error: telephonyGap.error });
+    if (ocGap) supplementalGaps.push({ dataset: 'online consultations', error: ocGap.error });
+
+    const applyGapProvenance = (metrics) => {
+      metrics.ocDataStatus = ocDataStatus;
+      if (telephonyGap) {
+        metrics.hasTelephonyData = false;
+        metrics.answeredCalls = null;
+        metrics.inboundCalls = null;
+        metrics.missedCalls = null;
+        metrics.callsPer1000 = null;
+        metrics.missedCallsPer1000 = null;
+        metrics.missedCallPct = null;
+        metrics.gpApptsPerCall = null;
+        metrics.totalApptsPerCall = null;
+      }
+      if (ocGap) {
+        metrics.hasOCData = false;
+        metrics.ocSubmissions = null;
+        metrics.gpApptOrOCPerDayPct = null;
+        metrics.gpApptOrOCPer1000 = null;
+        metrics.gpApptsPerCall = null;
+        metrics.totalApptsPerCall = null;
+      }
+      return metrics;
+    };
+
+    if (entity?.isPcnAggregate) {
+      const memberOdsCodes = appointmentRecord.memberOdsCodes || [];
+      const telephonyByMonth = new Map(
+        (telephonyData?.[month]?.practices || []).map(item => [item.odsCode, item]),
+      );
+      const ocByMonth = new Map(
+        (ocMonthData?.practices || []).map(item => [item.odsCode, item]),
+      );
+      const meta = { pcnCode: entity.pcnCode, pcnName: entity.pcnName };
+      const telephony = aggregateTelephonyRecord(
+        memberOdsCodes.map(odsCode => telephonyByMonth.get(odsCode)),
+        meta,
+      );
+      const oc = aggregateOCRecord(
+        memberOdsCodes.map(odsCode => ocByMonth.get(odsCode)),
+        meta,
+      );
+      return {
+        metrics: applyGapProvenance(calculatePracticeMetrics(
+          appointmentRecord,
+          telephonyGap ? null : telephony,
+          ocGap ? null : oc,
+          appointmentRecord.listSize || null,
+          month,
+        )),
+        oc: ocGap ? null : oc,
+        gaps: supplementalGaps,
+      };
+    }
+
+    const telephony = telephonyData?.[month]?.practices?.find(
+      item => item.odsCode === appointmentRecord.odsCode,
+    ) || null;
+    const oc = ocMonthData?.practices?.find(
+      item => item.odsCode === appointmentRecord.odsCode,
+    ) || null;
+    return {
+      metrics: applyGapProvenance(calculatePracticeMetrics(
+        appointmentRecord,
+        telephonyGap ? null : telephony,
+        ocGap ? null : oc,
+        appointmentRecord.listSize || null,
+        month,
+      )),
+      oc: ocGap ? null : oc,
+      gaps: supplementalGaps,
+    };
+  }, [telephonyData, ocData, telephonyDataGaps, ocDataGaps]);
+
   const caipAnalysisDisabledReason = !selectedPractice
     ? 'Select a practice first'
     : isPcnSelected
@@ -980,9 +1075,8 @@ const NationalDemandCapacity = ({
     const latestMonth = timeRangeMonths[timeRangeMonths.length - 1];
     if (selectedMonth !== latestMonth) {
       setSelectedMonth(latestMonth);
-      loadMonthData(latestMonth);
     }
-  }, [timeRangeMonths, selectedMonth, loadMonthData]);
+  }, [timeRangeMonths, selectedMonth]);
 
   const addPracticesToCompare = useCallback((practicesToAdd) => {
     if (!practicesToAdd || practicesToAdd.length === 0) return;
@@ -1002,13 +1096,9 @@ const NationalDemandCapacity = ({
     }
   }, [comparePractices]);
 
-  // Months in range that are actually loaded. Both sources must be consulted:
-  // months fetched on demand land in appointmentData, so checking only the
-  // preloaded ref would silently shrink comparison charts to the priority month.
-  const compareTrendMonths = useMemo(() => {
-    const preloaded = preloadedJsonRef.current || {};
-    return timeRangeMonths.filter(month => preloaded[month] || appointmentData[month]);
-  }, [appointmentData, timeRangeMonths]);
+  // Comparison charts retain every requested label; repository gaps become null
+  // points rather than silently shortening the time axis.
+  const compareTrendMonths = timeRangeMonths;
 
   const compareChartMonths = useMemo(() => {
     if (compareZoom) {
@@ -1025,50 +1115,92 @@ const NationalDemandCapacity = ({
     return map;
   }, [comparePractices]);
 
-  const compareTrendData = useMemo(() => {
-    if (comparePractices.length === 0 || compareTrendMonths.length === 0) return [];
-    return comparePractices.map((practice, index) => {
-      const color = compareColorMap.get(practice.odsCode) || COMPARISON_COLORS[index % COMPARISON_COLORS.length];
-      const seriesByMonth = new Map();
-      compareTrendMonths.forEach(month => {
-        const monthData = appointmentData[month] || preloadedJsonRef.current?.[month];
+  useEffect(() => {
+    const requestGeneration = compareTrendRequestGenerationRef.current + 1;
+    compareTrendRequestGenerationRef.current = requestGeneration;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const isCurrentRequest = () => (
+      !signal.aborted && compareTrendRequestGenerationRef.current === requestGeneration
+    );
 
-        if (practice.isPcnAggregate) {
-          const members = monthData?.practices?.filter(p => (p.pcnCode || '') === practice.pcnCode) || [];
-          if (members.length === 0) {
-            seriesByMonth.set(month, null);
-            return;
+    setCompareTrendData([]);
+    setCompareTrendGaps([]);
+    if (comparePractices.length === 0 || compareTrendMonths.length === 0 || isLoading) {
+      setCompareTrendsLoading(false);
+      return () => controller.abort();
+    }
+
+    setCompareTrendsLoading(true);
+    const loadComparisonTrends = async () => {
+      const gaps = [];
+      try {
+        const entries = await Promise.all(comparePractices.map(async (practice, index) => {
+          const color = compareColorMap.get(practice.odsCode)
+            || COMPARISON_COLORS[index % COMPARISON_COLORS.length];
+          const seriesByMonth = new Map(compareTrendMonths.map(month => [month, null]));
+          try {
+            const result = await requestEntityAppointmentSeries(
+              practice,
+              compareTrendMonths,
+              { signal },
+            );
+            result.series.forEach((point, pointIndex) => {
+              const fallbackMonth = compareTrendMonths[pointIndex];
+              const month = getSeriesPointLabel(point, fallbackMonth);
+              if (point.status !== 'ok' || !point.record) {
+                gaps.push({
+                  entity: practice.gpName,
+                  month,
+                  error: point.error,
+                });
+                return;
+              }
+              const metricPoint = buildSeriesMetricPoint(practice, point.record, month);
+              metricPoint?.gaps.forEach(gap => {
+                gaps.push({
+                  entity: practice.gpName,
+                  month,
+                  dataset: gap.dataset,
+                  error: gap.error,
+                });
+              });
+              seriesByMonth.set(month, metricPoint);
+            });
+          } catch (error) {
+            if (error?.name === 'AbortError' || signal.aborted) throw error;
+            compareTrendMonths.forEach(month => {
+              gaps.push({ entity: practice.gpName, month, error: { message: error.message } });
+            });
           }
-          const telByOds = new Map((telephonyData?.[month]?.practices || []).map(p => [p.odsCode, p]));
-          const ocByOdsMonth = new Map((ocData?.[month]?.practices || []).map(p => [p.odsCode, p]));
-          const meta = { pcnCode: practice.pcnCode, pcnName: practice.pcnName };
-          const apptRec = aggregateAppointmentRecord(members, meta);
-          const telRec = aggregateTelephonyRecord(members.map(m => telByOds.get(m.odsCode)), meta);
-          const ocRec = aggregateOCRecord(members.map(m => ocByOdsMonth.get(m.odsCode)), meta);
-          const metrics = calculatePracticeMetrics(apptRec, telRec, ocRec, apptRec.listSize, month);
-          seriesByMonth.set(month, { metrics, oc: ocRec });
-          return;
-        }
+          return { practice, color, seriesByMonth };
+        }));
 
-        const apptPractice = monthData?.practices?.find(p => p.odsCode === practice.odsCode);
-        if (!apptPractice) {
-          seriesByMonth.set(month, null);
-          return;
+        if (isCurrentRequest()) {
+          setCompareTrendData(entries);
+          setCompareTrendGaps(gaps);
         }
-        const monthTelephony = telephonyData?.[month]?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-        const monthOc = ocData?.[month]?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-        const population = apptPractice.listSize || null;
-        const metrics = calculatePracticeMetrics(apptPractice, monthTelephony, monthOc, population, month);
-        seriesByMonth.set(month, { metrics, oc: monthOc });
-      });
+      } catch (error) {
+        if (isCurrentRequest() && error?.name !== 'AbortError') {
+          console.error('Error loading compact comparison trends:', error);
+          setCompareTrendGaps([{ entity: 'Comparison', month: '', error: { message: error.message } }]);
+        }
+      } finally {
+        if (isCurrentRequest()) setCompareTrendsLoading(false);
+      }
+    };
 
-      return {
-        practice,
-        color,
-        seriesByMonth,
-      };
-    });
-  }, [comparePractices, compareTrendMonths, appointmentData, telephonyData, ocData, compareColorMap]);
+    loadComparisonTrends();
+    return () => controller.abort();
+  }, [
+    comparePractices,
+    compareTrendMonths,
+    compareColorMap,
+    isLoading,
+    requestEntityAppointmentSeries,
+    buildSeriesMetricPoint,
+    compareTrendRetry,
+  ]);
 
   const compareRows = useMemo(() => {
     return comparePractices.map(practice => {
@@ -1217,9 +1349,12 @@ const NationalDemandCapacity = ({
       const sortedICB = [...icbPeers].sort((a, b) => b.gpApptPerDayPct - a.gpApptPerDayPct);
       const icbRank = sortedICB.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
 
-      const sortedNationalGpOc = [...peers].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
+      const gpOcPeers = peers.filter(r => r.gpApptOrOCPerDayPct != null);
+      const sortedNationalGpOc = [...gpOcPeers].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
       const gpOcNationalRank = sortedNationalGpOc.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
-      const sortedIcbGpOc = [...icbPeers].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
+      const sortedIcbGpOc = gpOcPeers
+        .filter(r => r.subICBCode === pcnRecord.subICBCode)
+        .sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
       const gpOcIcbRank = sortedIcbGpOc.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
 
       const spectrumPeers = peers.filter(r => r.listSize >= 1000);
@@ -1231,7 +1366,7 @@ const NationalDemandCapacity = ({
         subICBCode: r.subICBCode,
         listSize: r.listSize,
         gpApptPerDayPct: r.gpApptPerDayPct || 0,
-        gpApptOrOCPerDayPct: r.gpApptOrOCPerDayPct || 0,
+        gpApptOrOCPerDayPct: r.gpApptOrOCPerDayPct ?? null,
       }));
 
       return {
@@ -1247,9 +1382,13 @@ const NationalDemandCapacity = ({
         pcnPracticeCount: pcnRecord.memberCount,
         rankEntityLabel: 'PCNs',
         allGpApptPerDayPctValues: spectrumPeers.map(r => r.gpApptPerDayPct),
-        allGpOcPerDayPctValues: spectrumPeers.map(r => r.gpApptOrOCPerDayPct),
+        allGpOcPerDayPctValues: spectrumPeers
+          .map(r => r.gpApptOrOCPerDayPct)
+          .filter(value => value != null),
         rankedByGpApptPerDay: rankRows,
-        rankedByGpOcPerDay: [...rankRows].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct),
+        rankedByGpOcPerDay: rankRows
+          .filter(row => row.gpApptOrOCPerDayPct != null)
+          .sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct),
       };
     }
     // ------------------------------------------------------------------------
@@ -1279,9 +1418,9 @@ const NationalDemandCapacity = ({
     );
 
     // Add OC clinical submissions for CAIP analysis
-    metrics.ocClinicalSubmissions = practiceOC?.clinicalSubmissions || 0;
-    metrics.inboundCalls = practiceTelephony?.inboundCalls || 0;
-    metrics.answeredCalls = practiceTelephony?.answered || 0;
+    metrics.ocClinicalSubmissions = practiceOC ? (practiceOC.clinicalSubmissions ?? 0) : null;
+    metrics.inboundCalls = practiceTelephony ? (practiceTelephony.inboundCalls ?? 0) : null;
+    metrics.answeredCalls = practiceTelephony ? (practiceTelephony.answered ?? 0) : null;
 
     // Calculate rankings based on gpApptPerDayPct metric (higher = better access)
     const allPractices = currentData.practices;
@@ -1298,7 +1437,7 @@ const NationalDemandCapacity = ({
         subICBCode: p.subICBCode,
         listSize: p.listSize || 0,
         gpApptPerDayPct: metrics.gpApptPerDayPct || 0,
-        gpApptOrOCPerDayPct: metrics.gpApptOrOCPerDayPct || 0,
+        gpApptOrOCPerDayPct: metrics.gpApptOrOCPerDayPct ?? null,
       };
     }).filter(m => m.gpApptPerDayPct > 0 && m.listSize >= 1500);
 
@@ -1316,18 +1455,25 @@ const NationalDemandCapacity = ({
     const sortedPCN = [...pcnPractices].sort((a, b) => b.gpApptPerDayPct - a.gpApptPerDayPct);
     const pcnRank = sortedPCN.findIndex(p => p.odsCode === practice.odsCode) + 1;
 
-    const sortedNationalGpOc = [...allMetricsWithOds].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
+    const gpOcMetrics = allMetricsWithOds.filter(p => p.gpApptOrOCPerDayPct != null);
+    const sortedNationalGpOc = [...gpOcMetrics].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
     const gpOcNationalRank = sortedNationalGpOc.findIndex(p => p.odsCode === practice.odsCode) + 1;
-    const sortedIcbGpOc = [...icbPractices].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
+    const sortedIcbGpOc = gpOcMetrics
+      .filter(p => p.subICBCode === practice.subICBCode)
+      .sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
     const gpOcIcbRank = sortedIcbGpOc.findIndex(p => p.odsCode === practice.odsCode) + 1;
-    const sortedPcnGpOc = [...pcnPractices].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
+    const sortedPcnGpOc = gpOcMetrics
+      .filter(p => p.pcnCode === practice.pcnCode)
+      .sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
     const gpOcPcnRank = sortedPcnGpOc.findIndex(p => p.odsCode === practice.odsCode) + 1;
 
     // Extract all national values for spectrum visualization (exclude small practices < 1000 patients)
     const MIN_POPULATION_FOR_SPECTRUM = 1000;
     const spectrumPractices = allMetricsWithOds.filter(m => m.listSize >= MIN_POPULATION_FOR_SPECTRUM);
     const allGpApptPerDayPctValues = spectrumPractices.map(m => m.gpApptPerDayPct);
-    const allGpOcPerDayPctValues = spectrumPractices.map(m => m.gpApptOrOCPerDayPct);
+    const allGpOcPerDayPctValues = spectrumPractices
+      .map(m => m.gpApptOrOCPerDayPct)
+      .filter(value => value != null);
 
     return {
       ...practice,
@@ -1354,42 +1500,48 @@ const NationalDemandCapacity = ({
 
   // Aggregate workforce record for the selected PCN (member practices summed)
   const pcnWorkforceRecord = useMemo(() => {
-    if (!isPcnSelected || !selectedPractice?.memberOdsCodes) return null;
-    const members = selectedPractice.memberOdsCodes
+    if (!isPcnSelected || currentPcnMemberOdsCodes.length === 0) return null;
+    const members = currentPcnMemberOdsCodes
       .map(ods => workforceByOds.get(ods))
       .filter(Boolean);
     if (members.length === 0) return null;
     return aggregateWorkforceRecord(members, {
       pcnCode: selectedPractice.pcnCode,
-      pcnName: selectedPractice.pcnName,
+      pcnName: currentPcnAggregate?.pcnName || selectedPractice.pcnName,
     });
-  }, [isPcnSelected, selectedPractice, workforceByOds]);
+  }, [isPcnSelected, currentPcnMemberOdsCodes, currentPcnAggregate, selectedPractice, workforceByOds]);
 
   // Aggregate telephony record for the selected PCN
   const pcnTelephonyRecord = useMemo(() => {
-    if (!isPcnSelected || !selectedPractice?.memberOdsCodes) return null;
+    if (!isPcnSelected || currentPcnMemberOdsCodes.length === 0) return null;
     return aggregateTelephonyRecord(
-      selectedPractice.memberOdsCodes.map(ods => telephonyByOds.get(ods)),
-      { pcnCode: selectedPractice.pcnCode, pcnName: selectedPractice.pcnName },
+      currentPcnMemberOdsCodes.map(ods => telephonyByOds.get(ods)),
+      {
+        pcnCode: selectedPractice.pcnCode,
+        pcnName: currentPcnAggregate?.pcnName || selectedPractice.pcnName,
+      },
     );
-  }, [isPcnSelected, selectedPractice, telephonyByOds]);
+  }, [isPcnSelected, currentPcnMemberOdsCodes, currentPcnAggregate, selectedPractice, telephonyByOds]);
 
   // Aggregate online-consultations record for the selected PCN
   const pcnOcRecord = useMemo(() => {
-    if (!isPcnSelected || !selectedPractice?.memberOdsCodes) return null;
+    if (!isPcnSelected || currentPcnMemberOdsCodes.length === 0) return null;
     return aggregateOCRecord(
-      selectedPractice.memberOdsCodes.map(ods => ocByOds.get(ods)),
-      { pcnCode: selectedPractice.pcnCode, pcnName: selectedPractice.pcnName },
+      currentPcnMemberOdsCodes.map(ods => ocByOds.get(ods)),
+      {
+        pcnCode: selectedPractice.pcnCode,
+        pcnName: currentPcnAggregate?.pcnName || selectedPractice.pcnName,
+      },
     );
-  }, [isPcnSelected, selectedPractice, ocByOds]);
+  }, [isPcnSelected, currentPcnMemberOdsCodes, currentPcnAggregate, selectedPractice, ocByOds]);
 
   // Per-member detail rows for the selected PCN (used in member breakdown tables)
   const pcnMemberRows = useMemo(() => {
-    if (!isPcnSelected || !selectedPractice?.memberOdsCodes) return [];
+    if (!isPcnSelected || currentPcnMemberOdsCodes.length === 0) return [];
     const monthData = appointmentData[selectedMonth];
     if (!monthData?.practices) return [];
     const byOds = new Map(monthData.practices.map(p => [p.odsCode, p]));
-    return selectedPractice.memberOdsCodes.map(ods => {
+    return currentPcnMemberOdsCodes.map(ods => {
       const appt = byOds.get(ods);
       const tel = telephonyByOds.get(ods) || null;
       const oc = ocByOds.get(ods) || null;
@@ -1410,27 +1562,13 @@ const NationalDemandCapacity = ({
         patientsPerGpWte: gpWte > 0 && listSize > 0 ? listSize / gpWte : null,
       };
     }).sort((a, b) => (b.listSize || 0) - (a.listSize || 0));
-  }, [isPcnSelected, selectedPractice, appointmentData, selectedMonth, telephonyByOds, ocByOds, workforceByOds]);
-
-  // Workforce snapshot for the scorecard overview (new view)
-  const scorecardWorkforce = useMemo(() => {
-    if (!selectedPractice) return null;
-    const workforcePractice = isPcnSelected
-      ? pcnWorkforceRecord
-      : workforceByOds.get(selectedPractice.odsCode);
-    const gpWte = workforcePractice?.workforce?.totals?.totalWteGP || 0;
-    const listSize = practiceMetrics?.listSize || workforcePractice?.listSize || 0;
-    return {
-      gpWte,
-      patientsPerGpWte: gpWte > 0 && listSize > 0 ? listSize / gpWte : null,
-    };
-  }, [selectedPractice, workforceByOds, practiceMetrics, isPcnSelected, pcnWorkforceRecord]);
+  }, [isPcnSelected, currentPcnMemberOdsCodes, appointmentData, selectedMonth, telephonyByOds, ocByOds, workforceByOds]);
 
   const pcnAverages = useMemo(() => {
     if (!appointmentData[selectedMonth] || !selectedPractice) return null;
     const currentData = appointmentData[selectedMonth];
     const pcnPractices = currentData.practices.filter(
-      practice => practice.pcnCode === selectedPractice.pcnCode
+      practice => practice.pcnCode === selectedEntityForMonth.pcnCode
     );
     if (pcnPractices.length === 0) return null;
 
@@ -1457,7 +1595,7 @@ const NationalDemandCapacity = ({
       key,
       totals[key].count > 0 ? totals[key].sum / totals[key].count : null,
     ]));
-  }, [appointmentData, selectedMonth, selectedPractice, telephonyByOds, ocByOds]);
+  }, [appointmentData, selectedMonth, selectedPractice, selectedEntityForMonth, telephonyByOds, ocByOds]);
 
   // National PCN averages (mean across every PCN) — used as the comparison
   // baseline when a PCN is selected, instead of the (circular) average of the
@@ -1547,7 +1685,7 @@ const NationalDemandCapacity = ({
       const practiceOC = ocByOds.get(practice.odsCode) || null;
       const metrics = calculatePracticeMetrics(practice, practiceTelephony, practiceOC, population, selectedMonth);
       // Add OC clinical submissions for percentile calculation
-      metrics.ocClinicalSubmissions = practiceOC?.clinicalSubmissions || 0;
+      metrics.ocClinicalSubmissions = practiceOC ? (practiceOC.clinicalSubmissions ?? 0) : null;
       return metrics;
     });
 
@@ -1614,20 +1752,29 @@ const NationalDemandCapacity = ({
       setHasExistingAnalysis(false);
       setIsAnalysisStale(false);
       setAiReport(null);
-      return;
+      return undefined;
     }
+
+    let cancelled = false;
+    const odsCode = selectedPractice.odsCode;
+    setSavedAnalysis(null);
+    setHasExistingAnalysis(false);
+    setIsAnalysisStale(false);
+    setAiReport(null);
 
     const checkExisting = async () => {
       try {
         let status = await checkAnalysisStatus(
-          selectedPractice.odsCode,
+          odsCode,
           selectedMonth,
           ENTIRE_TIMEFRAME_ANALYSIS_KEY
         );
+        if (cancelled) return;
 
         // Preserve existing analyses generated before the fixed full-range cache key existed.
         if (!status.exists) {
-          status = await checkAnalysisStatus(selectedPractice.odsCode, latestAvailableMonth);
+          status = await checkAnalysisStatus(odsCode, latestAvailableMonth);
+          if (cancelled) return;
         }
 
         if (status.exists && status.analysis) {
@@ -1643,11 +1790,14 @@ const NationalDemandCapacity = ({
         }
       } catch {
         // Silently handle - Firebase may not be configured
-        setIsAnalysisStale(false);
+        if (!cancelled) setIsAnalysisStale(false);
       }
     };
 
     checkExisting();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedPractice, selectedMonth, latestAvailableMonth]);
 
   // ========================================
@@ -1660,31 +1810,50 @@ const NationalDemandCapacity = ({
   }, [selectedPractice, sharedBookmarks]);
 
   const toggleBookmark = useCallback(() => {
-    if (!selectedPractice || !updateSharedBookmarks) return;
+    if (!selectedEntityForMonth || !updateSharedBookmarks) return;
 
     if (isBookmarked) {
-      updateSharedBookmarks(sharedBookmarks.filter(b => b.odsCode !== selectedPractice.odsCode));
+      updateSharedBookmarks(sharedBookmarks.filter(b => b.odsCode !== selectedEntityForMonth.odsCode));
       setToast({ type: 'info', message: 'Removed from bookmarks' });
-      trackEvent('bookmark_removed', { ods_code: selectedPractice.odsCode });
+      trackEvent('bookmark_removed', { ods_code: selectedEntityForMonth.odsCode });
     } else {
       updateSharedBookmarks([...sharedBookmarks, {
-        odsCode: selectedPractice.odsCode,
-        name: selectedPractice.gpName,
-        gpName: selectedPractice.gpName,
-        pcnCode: selectedPractice.pcnCode,
-        pcnName: selectedPractice.pcnName,
-        icbCode: selectedPractice.icbCode,
-        icbName: selectedPractice.icbName,
+        odsCode: selectedEntityForMonth.odsCode,
+        name: selectedEntityForMonth.gpName,
+        gpName: selectedEntityForMonth.gpName,
+        pcnCode: selectedEntityForMonth.pcnCode,
+        pcnName: selectedEntityForMonth.pcnName,
+        icbCode: selectedEntityForMonth.icbCode,
+        icbName: selectedEntityForMonth.icbName,
         timestamp: new Date().toISOString(),
       }]);
       setToast({ type: 'success', message: 'Added to bookmarks' });
-      trackEvent('bookmark_added', { ods_code: selectedPractice.odsCode });
+      trackEvent('bookmark_added', { ods_code: selectedEntityForMonth.odsCode });
     }
-  }, [selectedPractice, isBookmarked, sharedBookmarks, updateSharedBookmarks]);
+  }, [selectedEntityForMonth, isBookmarked, sharedBookmarks, updateSharedBookmarks]);
 
   // ========================================
   // CAIP ANALYSIS HANDLERS
   // ========================================
+
+  // An analysis belongs to one exact practice-month selection. Abort and
+  // invalidate it immediately when that identity changes so a late response can
+  // never overwrite the next selection's UI.
+  useEffect(() => {
+    aiRequestGenerationRef.current += 1;
+    aiRequestAbortRef.current?.abort('CAIP analysis selection changed');
+    aiRequestAbortRef.current = null;
+    setIsAiLoading(false);
+    setAiError(null);
+    setAiErrorType(null);
+    setShowAIConsent(false);
+
+    return () => {
+      aiRequestGenerationRef.current += 1;
+      aiRequestAbortRef.current?.abort('CAIP analysis selection changed');
+      aiRequestAbortRef.current = null;
+    };
+  }, [selectedPractice?.odsCode, selectedMonth]);
 
   // Handle CAIP Analysis button click
   const handleCAIPAnalysisClick = useCallback(() => {
@@ -1710,149 +1879,60 @@ const NationalDemandCapacity = ({
     handleCAIPAnalysisClick();
   }, [initialAutoAnalyze, selectedPractice, workforceLoading, practiceMetrics, handleCAIPAnalysisClick]);
 
-  // Calculate historical metrics for trend analysis
-  const getHistoricalMetrics = useCallback(() => {
-    if (!selectedPractice) return {};
-
-    const previousMonths = getPreviousMonths(selectedMonth, 3);
-    const historicalMetrics = {
-      gpApptsPerCall: [],
-      gpApptsPer1000: [],
-      gpApptPerDayPct: [],
-      gpApptOrOCPerDayPct: [],
-      otherApptPerDayPct: [],
-      dnaPct: [],
-      sameDayPct: [],
-      urgentSameDayPct: [],
-      nonUrgentWithin7DaysPct: [],
-      nonUrgentWithin14DaysPct: [],
-      inboundCallsPer1000: [],
-      missedCallPct: [],
-      ocPer1000: [],
-    };
-
-    for (const month of previousMonths) {
-      const monthData = appointmentData[month];
-      if (!monthData) continue;
-
-      const practice = monthData.practices.find(p => p.odsCode === selectedPractice.odsCode);
-      if (!practice) continue;
-
-      const population = practice.listSize || null;
-      const telephonyMonth = telephonyData?.[month];
-      const ocMonth = ocData?.[month];
-      const practiceTelephony = telephonyMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-      const practiceOC = ocMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-      const metrics = calculatePracticeMetrics(practice, practiceTelephony, practiceOC, population, month);
-
-      // Collect metrics for trends
-      if (metrics.gpApptsPerCall != null) historicalMetrics.gpApptsPerCall.push(metrics.gpApptsPerCall);
-      if (metrics.gpApptsPer1000 != null) historicalMetrics.gpApptsPer1000.push(metrics.gpApptsPer1000);
-      if (metrics.gpApptPerDayPct != null) historicalMetrics.gpApptPerDayPct.push(metrics.gpApptPerDayPct);
-      if (metrics.gpApptOrOCPerDayPct != null) historicalMetrics.gpApptOrOCPerDayPct.push(metrics.gpApptOrOCPerDayPct);
-      if (metrics.otherApptPerDayPct != null) historicalMetrics.otherApptPerDayPct.push(metrics.otherApptPerDayPct);
-      if (metrics.dnaPct != null) historicalMetrics.dnaPct.push(metrics.dnaPct);
-      if (metrics.sameDayPct != null) historicalMetrics.sameDayPct.push(metrics.sameDayPct);
-      if (metrics.urgentSameDayPct != null) historicalMetrics.urgentSameDayPct.push(metrics.urgentSameDayPct);
-      if (metrics.nonUrgentWithin7DaysPct != null) historicalMetrics.nonUrgentWithin7DaysPct.push(metrics.nonUrgentWithin7DaysPct);
-      if (metrics.nonUrgentWithin14DaysPct != null) historicalMetrics.nonUrgentWithin14DaysPct.push(metrics.nonUrgentWithin14DaysPct);
-      if (metrics.hasTelephonyData && metrics.inboundCalls && population) {
-        historicalMetrics.inboundCallsPer1000.push((metrics.inboundCalls / population) * 1000);
-      }
-      if (metrics.missedCallPct != null) historicalMetrics.missedCallPct.push(metrics.missedCallPct);
-      if (metrics.hasOCData && metrics.ocSubmissions && population) {
-        historicalMetrics.ocPer1000.push((metrics.ocSubmissions / population) * 1000);
-      }
-    }
-
-    return historicalMetrics;
-  }, [selectedPractice, selectedMonth, appointmentData, telephonyData, ocData]);
-
   // Run CAIP Analysis
   const runCAIPAnalysis = useCallback(async () => {
     if (!selectedPractice || !practiceMetrics) return;
+
+    aiRequestAbortRef.current?.abort('A newer CAIP analysis was started');
+    const controller = new AbortController();
+    const { signal } = controller;
+    aiRequestAbortRef.current = controller;
+    const requestGeneration = aiRequestGenerationRef.current + 1;
+    aiRequestGenerationRef.current = requestGeneration;
+    const analysisPractice = selectedEntityForMonth;
+    const analysisMonth = selectedMonth;
+    const analysisMetrics = practiceMetrics;
+    const isCurrentRequest = () => (
+      !signal.aborted && aiRequestGenerationRef.current === requestGeneration
+    );
 
     setIsAiLoading(true);
     setAiError(null);
     setAiErrorType(null);
 
     try {
-      // Load previous months' data for trend calculations
-      const previousMonths = getPreviousMonths(selectedMonth, 3);
-
-      // Load historical months and collect returned data directly
-      // (cannot rely on state — setAppointmentData is async)
-      const loadedHistoricalData = {};
-      for (const month of previousMonths) {
-        if (appointmentData[month]) {
-          loadedHistoricalData[month] = appointmentData[month];
-        } else {
-          const loaded = await loadMonthData(month);
-          if (loaded) loadedHistoricalData[month] = loaded;
-        }
-      }
-
-      // Calculate historical metrics from the directly-loaded data
-      const historicalMetrics = {
-        gpApptsPerCall: [],
-        gpApptsPer1000: [],
-        gpApptPerDayPct: [],
-        gpApptOrOCPerDayPct: [],
-        otherApptPerDayPct: [],
-        dnaPct: [],
-        sameDayPct: [],
-        urgentSameDayPct: [],
-        nonUrgentWithin7DaysPct: [],
-        nonUrgentWithin14DaysPct: [],
-        inboundCallsPer1000: [],
-        missedCallPct: [],
-        ocPer1000: [],
-      };
-
-      for (const month of previousMonths) {
-        const monthData = loadedHistoricalData[month];
-        if (!monthData) continue;
-
-        const practice = monthData.practices.find(p => p.odsCode === selectedPractice.odsCode);
-        if (!practice) continue;
-
-        const population = practice.listSize || null;
-        const telephonyMonth = telephonyData?.[month];
-        const ocMonth = ocData?.[month];
-        const practiceTelephony = telephonyMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-        const practiceOC = ocMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-        const metrics = calculatePracticeMetrics(practice, practiceTelephony, practiceOC, population, month);
-
-        if (metrics.gpApptsPerCall != null) historicalMetrics.gpApptsPerCall.push(metrics.gpApptsPerCall);
-        if (metrics.gpApptsPer1000 != null) historicalMetrics.gpApptsPer1000.push(metrics.gpApptsPer1000);
-        if (metrics.gpApptPerDayPct != null) historicalMetrics.gpApptPerDayPct.push(metrics.gpApptPerDayPct);
-        if (metrics.gpApptOrOCPerDayPct != null) historicalMetrics.gpApptOrOCPerDayPct.push(metrics.gpApptOrOCPerDayPct);
-        if (metrics.otherApptPerDayPct != null) historicalMetrics.otherApptPerDayPct.push(metrics.otherApptPerDayPct);
-        if (metrics.dnaPct != null) historicalMetrics.dnaPct.push(metrics.dnaPct);
-        if (metrics.sameDayPct != null) historicalMetrics.sameDayPct.push(metrics.sameDayPct);
-        if (metrics.urgentSameDayPct != null) historicalMetrics.urgentSameDayPct.push(metrics.urgentSameDayPct);
-        if (metrics.nonUrgentWithin7DaysPct != null) historicalMetrics.nonUrgentWithin7DaysPct.push(metrics.nonUrgentWithin7DaysPct);
-        if (metrics.nonUrgentWithin14DaysPct != null) historicalMetrics.nonUrgentWithin14DaysPct.push(metrics.nonUrgentWithin14DaysPct);
-        if (metrics.hasTelephonyData && metrics.inboundCalls && population) {
-          historicalMetrics.inboundCallsPer1000.push((metrics.inboundCalls / population) * 1000);
-        }
-        if (metrics.missedCallPct != null) historicalMetrics.missedCallPct.push(metrics.missedCallPct);
-        if (metrics.hasOCData && metrics.ocSubmissions && population) {
-          historicalMetrics.ocPer1000.push((metrics.ocSubmissions / population) * 1000);
-        }
-      }
+      // CAIP needs only this practice's prior points, never national snapshots.
+      const previousMonths = getPreviousMonths(analysisMonth, 3);
+      const historyResult = await requestEntityAppointmentSeries(
+        analysisPractice,
+        previousMonths,
+        { signal },
+      );
+      if (!isCurrentRequest()) return;
+      const historicalMetrics = createHistoricalMetricBuckets();
+      historyResult.series.forEach((point, pointIndex) => {
+        if (point.status !== 'ok' || !point.record) return;
+        const month = getSeriesPointLabel(point, previousMonths[pointIndex]);
+        const metricPoint = buildSeriesMetricPoint(analysisPractice, point.record, month);
+        if (!metricPoint) return;
+        appendHistoricalMetrics(
+          historicalMetrics,
+          metricPoint.metrics,
+          point.record.listSize || null,
+        );
+      });
 
       // Build system + user prompts (split for OpenAI prompt caching)
       const { systemPrompt, userPrompt } = buildCAIPPrompts({
-        practiceName: selectedPractice.gpName,
-        listSize: selectedPractice.listSize || practiceMetrics.listSize,
-        metrics: practiceMetrics,
+        practiceName: analysisPractice.gpName,
+        listSize: analysisMetrics.listSize || analysisPractice.listSize,
+        metrics: analysisMetrics,
         nationalArrays: nationalMetricArrays,
         historicalMetrics,
         workforceMetrics: workforceMetrics,
         nationalUrgency,
-        hasTelephonyData: practiceMetrics.hasTelephonyData,
-        hasOCData: practiceMetrics.hasOCData,
+        hasTelephonyData: analysisMetrics.hasTelephonyData,
+        hasOCData: analysisMetrics.hasOCData,
         hasWorkforceData: Boolean(workforceMetrics),
       });
 
@@ -1861,9 +1941,11 @@ const NationalDemandCapacity = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ systemPrompt, userPrompt }),
+        signal,
       });
 
       const data = await response.json();
+      if (!isCurrentRequest()) return;
 
       if (!response.ok) {
         throw new Error(data.error || `API error (${response.status})`);
@@ -1874,24 +1956,25 @@ const NationalDemandCapacity = ({
 
       // Save to Firebase
       const savedSuccessfully = await saveAnalysis({
-        odsCode: selectedPractice.odsCode,
-        practiceName: selectedPractice.gpName,
-        month: selectedMonth,
+        odsCode: analysisPractice.odsCode,
+        practiceName: analysisPractice.gpName,
+        month: analysisMonth,
         analysis: text,
         cacheKey: ENTIRE_TIMEFRAME_ANALYSIS_KEY,
         scope: 'entire_timeframe',
-        pcnName: selectedPractice.pcnName || '',
-        icbName: selectedPractice.icbName || selectedPractice.subICBName || '',
+        pcnName: analysisPractice.pcnName || '',
+        icbName: analysisPractice.icbName || analysisPractice.subICBName || '',
       });
+      if (!isCurrentRequest()) return;
 
       // Update state
       setAiReport(text);
       setHasExistingAnalysis(true);
       setIsAnalysisStale(false);
       setSavedAnalysis({
-        odsCode: selectedPractice.odsCode,
-        practiceName: selectedPractice.gpName,
-        month: selectedMonth,
+        odsCode: analysisPractice.odsCode,
+        practiceName: analysisPractice.gpName,
+        month: analysisMonth,
         cacheKey: ENTIRE_TIMEFRAME_ANALYSIS_KEY,
         scope: 'entire_timeframe',
         analysis: text,
@@ -1907,10 +1990,11 @@ const NationalDemandCapacity = ({
       }
 
       // Track analytics
-      trackNationalAIAnalysis(selectedPractice.odsCode);
+      trackNationalAIAnalysis(analysisPractice.odsCode);
       setToast({ type: 'success', message: 'CAIP Analysis generated successfully' });
 
     } catch (error) {
+      if (error?.name === 'AbortError' || !isCurrentRequest()) return;
       console.error('CAIP Analysis error:', error);
 
       const errorMessage = error.message?.toLowerCase() || '';
@@ -1926,17 +2010,21 @@ const NationalDemandCapacity = ({
         setAiError(`Analysis failed: ${error.message}`);
       }
       setIsAiLoading(false);
+    } finally {
+      if (aiRequestAbortRef.current === controller) {
+        aiRequestAbortRef.current = null;
+      }
     }
   }, [
     selectedPractice,
+    selectedEntityForMonth,
     practiceMetrics,
     nationalMetricArrays,
     nationalUrgency,
     workforceMetrics,
     selectedMonth,
-    getHistoricalMetrics,
-    loadMonthData,
-    appointmentData,
+    requestEntityAppointmentSeries,
+    buildSeriesMetricPoint,
   ]);
 
   // ========================================
@@ -1961,70 +2049,119 @@ const NationalDemandCapacity = ({
   // MULTI-MONTH DATA FOR TRENDS
   // ========================================
   const [historicalData, setHistoricalData] = useState([]);
+  const [historicalLoading, setHistoricalLoading] = useState(false);
+  const [historicalGaps, setHistoricalGaps] = useState([]);
+  const [historicalRetry, setHistoricalRetry] = useState(0);
+  const [historicalProgress, setHistoricalProgress] = useState({ completed: 0, total: 0 });
+  const historicalRequestGenerationRef = useRef(0);
 
   // Load historical data for selected time range
   useEffect(() => {
-    if (selectedPractice) {
-      const loadHistoricalData = async () => {
-        const dataPoints = [];
-        const monthsToLoad = timeRangeMonths;
+    const requestGeneration = historicalRequestGenerationRef.current + 1;
+    historicalRequestGenerationRef.current = requestGeneration;
+    const controller = new AbortController();
+    const { signal } = controller;
 
-        // Load all months and collect the returned data directly
-        // (can't rely on state because it's async)
-        const loadedData = {};
-        for (const month of monthsToLoad) {
-          // Use preloaded JSON ref if available
-          if (preloadedJsonRef.current && preloadedJsonRef.current[month]) {
-            loadedData[month] = preloadedJsonRef.current[month];
-          } else if (appointmentData[month]) {
-            loadedData[month] = appointmentData[month];
-          } else {
-            const data = await loadMonthData(month);
-            if (data) loadedData[month] = data;
-          }
-        }
+    const isCurrentRequest = () => (
+      !signal.aborted && historicalRequestGenerationRef.current === requestGeneration
+    );
 
-        // Collect data points for the selected practice (or PCN aggregate)
-        for (const month of monthsToLoad) {
-          const monthData = loadedData[month];
-          if (!monthData) continue;
-
-          if (selectedPractice.isPcnAggregate) {
-            // Aggregate the PCN's member practices for this month
-            const members = monthData.practices.filter(p => (p.pcnCode || '') === selectedPractice.pcnCode);
-            if (members.length === 0) continue;
-            const telMonthByOds = new Map((telephonyData?.[month]?.practices || []).map(p => [p.odsCode, p]));
-            const ocMonthByOds = new Map((ocData?.[month]?.practices || []).map(p => [p.odsCode, p]));
-            const apptRec = aggregateAppointmentRecord(members, {
-              pcnCode: selectedPractice.pcnCode,
-              pcnName: selectedPractice.pcnName,
-            });
-            const telRec = aggregateTelephonyRecord(members.map(m => telMonthByOds.get(m.odsCode)));
-            const ocRec = aggregateOCRecord(members.map(m => ocMonthByOds.get(m.odsCode)));
-            const metrics = calculatePracticeMetrics(apptRec, telRec, ocRec, apptRec.listSize, month);
-            dataPoints.push({ month, ...metrics });
-            continue;
-          }
-
-          const practice = monthData.practices.find(p => p.odsCode === selectedPractice.odsCode);
-          if (practice) {
-            const population = practice.listSize || null;
-            const telephonyMonth = telephonyData?.[month];
-            const ocMonth = ocData?.[month];
-            const practiceTelephony = telephonyMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-            const practiceOC = ocMonth?.practices?.find(p => p.odsCode === practice.odsCode) || null;
-            const metrics = calculatePracticeMetrics(practice, practiceTelephony, practiceOC, population, month);
-            dataPoints.push({ month, ...metrics });
-          }
-        }
-        setHistoricalData(dataPoints);
-      };
-      loadHistoricalData();
+    if (!selectedPractice) {
+      setHistoricalData([]);
+      setHistoricalGaps([]);
+      setHistoricalProgress({ completed: 0, total: 0 });
+      setHistoricalLoading(false);
+      return () => controller.abort();
     }
-  }, [selectedPractice, appointmentData, telephonyData, ocData, timeRangeMonths]);
+
+    // A URL deep-link can select a practice while the initial national datasets
+    // are still loading. Wait until that stage is complete so historical files do
+    // not compete with the already-large supplemental datasets on mobile devices.
+    setHistoricalData([]);
+    setHistoricalGaps([]);
+    setHistoricalProgress({ completed: 0, total: timeRangeMonths.length });
+    setHistoricalLoading(true);
+    if (isLoading) {
+      return () => controller.abort();
+    }
+
+    const loadHistoricalData = async () => {
+      try {
+        const dataPoints = [];
+        const gaps = [];
+        const result = await requestEntityAppointmentSeries(
+          selectedPractice,
+          timeRangeMonths,
+          {
+            signal,
+            onProgress: (completed, total) => {
+              if (isCurrentRequest()) setHistoricalProgress({ completed, total });
+            },
+          },
+        );
+
+        result.series.forEach((point, pointIndex) => {
+          const month = getSeriesPointLabel(point, timeRangeMonths[pointIndex]);
+          if (point.status !== 'ok' || !point.record) {
+            gaps.push({ month, error: point.error });
+            return;
+          }
+          const metricPoint = buildSeriesMetricPoint(selectedPractice, point.record, month);
+          if (!metricPoint) {
+            gaps.push({ month, error: { message: 'Appointment trend point could not be calculated' } });
+            return;
+          }
+          metricPoint.gaps.forEach(gap => {
+            gaps.push({ month, error: gap.error, dataset: gap.dataset });
+          });
+          dataPoints.push({ month, ...metricPoint.metrics });
+        });
+
+        if (isCurrentRequest()) {
+          setHistoricalData(dataPoints);
+          setHistoricalGaps(gaps);
+        }
+      } catch (error) {
+        if (isCurrentRequest()) {
+          console.error('Error loading compact historical appointment data:', error);
+          setHistoricalGaps([{
+            month: '',
+            error: { message: error.message || 'Historical appointment data could not be loaded' },
+          }]);
+        }
+      } finally {
+        if (isCurrentRequest()) {
+          setHistoricalLoading(false);
+        }
+      }
+    };
+
+    loadHistoricalData();
+    return () => controller.abort();
+  }, [
+    selectedPractice,
+    timeRangeMonths,
+    isLoading,
+    requestEntityAppointmentSeries,
+    buildSeriesMetricPoint,
+    historicalRetry,
+  ]);
+
+  // Keep the requested month axis intact even when one compact artifact is
+  // missing or the entity did not exist that month. Metric calculations continue
+  // to use historicalData (successful points only), while charts receive nulls so
+  // Chart.js renders a visible discontinuity instead of joining adjacent months.
+  const historicalTimelineData = useMemo(() => {
+    if (!selectedPractice || timeRangeMonths.length === 0) return historicalData;
+    const successfulByMonth = new Map(historicalData.map(point => [point.month, point]));
+    return timeRangeMonths.map(month => successfulByMonth.get(month) || {
+      month,
+      isGap: true,
+    });
+  }, [historicalData, selectedPractice, timeRangeMonths]);
 
   const gpBandSeries = historicalData.length > 0
-    ? historicalData
+    ? historicalTimelineData
     : (practiceMetrics ? [{ month: selectedMonth, ...practiceMetrics }] : []);
 
   // ========================================
@@ -2163,31 +2300,6 @@ const NationalDemandCapacity = ({
                 </button>
               )}
             </div>
-            {/* New / Legacy view toggle */}
-            <div
-              className="flex items-center flex-shrink-0 rounded-lg bg-white/15 border border-white/30 p-0.5"
-              title="Switch between the new scorecard overview (beta) and the classic tabbed view"
-            >
-              <button
-                onClick={() => switchViewMode('new')}
-                className={`px-3 py-2 rounded-md text-xs font-semibold transition-colors ${
-                  viewMode === 'new' ? 'bg-white text-blue-700 shadow-sm' : 'text-blue-100 hover:text-white'
-                }`}
-              >
-                <span className="inline-flex items-center gap-1">
-                  <Sparkles size={12} />
-                  New
-                </span>
-              </button>
-              <button
-                onClick={() => switchViewMode('legacy')}
-                className={`px-3 py-2 rounded-md text-xs font-semibold transition-colors ${
-                  viewMode === 'legacy' ? 'bg-white text-blue-700 shadow-sm' : 'text-blue-100 hover:text-white'
-                }`}
-              >
-                Classic
-              </button>
-            </div>
           </div>
 
           {/* Search Results & Bookmarks Dropdown */}
@@ -2309,13 +2421,13 @@ const NationalDemandCapacity = ({
                 {isPcnSelected && (
                   <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-400/30 text-violet-50 border border-violet-200/40">PCN</span>
                 )}
-                <span className="truncate">{selectedPractice.gpName}</span>
+                <span className="truncate">{selectedEntityForMonth.gpName}</span>
               </p>
               <p className="text-sm text-blue-200 truncate">
                 {isPcnSelected ? (
-                  <>{selectedPractice.memberCount} practices • {(selectedPractice.listSize || 0).toLocaleString()} patients • {selectedPractice.subICBName || 'Unknown ICB'}</>
+                  <>{selectedEntityForMonth.memberCount} practices • {(selectedEntityForMonth.listSize || 0).toLocaleString()} patients • {selectedEntityForMonth.subICBName || 'Unknown ICB'}</>
                 ) : (
-                  <>{selectedPractice.odsCode} • {selectedPractice.pcnName || 'Unknown PCN'} • {selectedPractice.subICBName || 'Unknown ICB'}</>
+                  <>{selectedEntityForMonth.odsCode} • {selectedEntityForMonth.pcnName || 'Unknown PCN'} • {selectedEntityForMonth.subICBName || 'Unknown ICB'}</>
                 )}
               </p>
             </div>
@@ -2333,7 +2445,7 @@ const NationalDemandCapacity = ({
                 <div title="Subscribe to CAIP.app updates &amp; news for this practice">
                   <SubscribeButton
                     odsCode={selectedPractice.odsCode}
-                    practiceName={selectedPractice.gpName}
+                    practiceName={selectedEntityForMonth.gpName}
                     signupSource="practice-dashboard"
                     label="Subscribe"
                     className="!border-white/30 !bg-white/15 !text-white hover:!bg-white/25"
@@ -2405,6 +2517,135 @@ const NationalDemandCapacity = ({
         </div>
       </Card>
 
+      {appointmentSnapshotError && (
+        <Card className="bg-red-50 border-red-200">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="text-red-600 shrink-0 mt-0.5" size={18} />
+            <div className="flex-1">
+              <p className="font-semibold text-red-800">Selected-month appointment data unavailable</p>
+              <p className="text-sm text-red-700 mt-1">{appointmentSnapshotError}</p>
+              <button
+                type="button"
+                onClick={() => setAppointmentSnapshotRetry(value => value + 1)}
+                className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {!telephonyLoading && selectedTelephonyGap && (
+        <Card className="bg-red-50 border-red-200">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="text-red-600 shrink-0 mt-0.5" size={18} />
+            <div className="flex-1">
+              <p className="font-semibold text-red-800">Selected-month telephony data unavailable</p>
+              <p className="text-sm text-red-700 mt-1">
+                {selectedTelephonyGap.error?.message || `Telephony data for ${selectedMonth} could not be loaded.`}
+              </p>
+              <button
+                type="button"
+                onClick={() => setSupplementalRetry(value => value + 1)}
+                className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {!ocLoading && selectedOcGap && (
+        <Card className="bg-red-50 border-red-200">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="text-red-600 shrink-0 mt-0.5" size={18} />
+            <div className="flex-1">
+              <p className="font-semibold text-red-800">Selected-month online consultation data unavailable</p>
+              <p className="text-sm text-red-700 mt-1">
+                {selectedOcGap.error?.message || `Online consultation data for ${selectedMonth} could not be loaded.`}
+              </p>
+              <button
+                type="button"
+                onClick={() => setSupplementalRetry(value => value + 1)}
+                className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {!workforceLoading && workforceLoadGap && (
+        <Card className="bg-red-50 border-red-200">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="text-red-600 shrink-0 mt-0.5" size={18} />
+            <div className="flex-1">
+              <p className="font-semibold text-red-800">Workforce data unavailable</p>
+              <p className="text-sm text-red-700 mt-1">
+                {workforceLoadGap.error?.message || 'The workforce snapshot could not be loaded.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setWorkforceRetry(value => value + 1)}
+                className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {selectedPractice
+        && !workforceLoadGap
+        && workforceDataMetadata?.fallback
+        && workforceDataMetadata.requestedMonth === selectedMonth && (
+        <Card className="bg-amber-50 border-amber-200">
+          <div className="flex items-start gap-3">
+            <Info className="text-amber-600 shrink-0 mt-0.5" size={18} />
+            <div>
+              <p className="font-semibold text-amber-800">No matching workforce month</p>
+              <p className="text-sm text-amber-700 mt-1">
+                Workforce is available for {workforceDataMetadata.effectiveMonth}, not {selectedMonth}.
+                The Workforce tab labels that fallback; combined Overview, Compare and AI metrics omit it.
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {selectedPractice && !historicalLoading && historicalGaps.length > 0 && (
+        <Card className="bg-amber-50 border-amber-200">
+          <div className="flex items-start gap-3">
+            <Info className="text-amber-600 shrink-0 mt-0.5" size={18} />
+            <div className="flex-1">
+              <p className="font-semibold text-amber-800">
+                {historicalGaps.length} historical point{historicalGaps.length === 1 ? '' : 's'} unavailable
+              </p>
+              <p className="text-sm text-amber-700 mt-1">
+                Trend and forecast charts leave explicit gaps for{' '}
+                {[...new Set(historicalGaps.map(gap => gap.month).filter(Boolean))].slice(0, 6).join(', ')
+                  || 'one or more requested months'}
+                {historicalGaps.length > 6 ? ', and others' : ''}. Current-month rankings are unaffected.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoricalRetry(value => value + 1);
+                  setSupplementalRetry(value => value + 1);
+                }}
+                className="mt-3 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
+              >
+                Retry missing points
+              </button>
+            </div>
+          </div>
+        </Card>
+      )}
+
       {/* CAIP AI Analysis Banner - prominent call-to-action above the tab menu */}
       {selectedPractice && (
         <button
@@ -2466,7 +2707,7 @@ const NationalDemandCapacity = ({
           const Icon = tab.icon;
           const isActive = activeSubTab === tab.id;
           // Disable data tabs until a practice is selected
-          const requiresPractice = ['overview', 'appointments', 'telephony', 'online-consultations', 'workforce', 'trends', 'forecasting', 'compare'].includes(tab.id);
+          const requiresPractice = ['appointments', 'telephony', 'online-consultations', 'workforce', 'trends', 'forecasting', 'compare'].includes(tab.id);
           const isDisabled = tab.disabled || (requiresPractice && !selectedPractice);
 
           return (
@@ -2538,25 +2779,6 @@ const NationalDemandCapacity = ({
             </div>
           </div>
         </Card>
-      )}
-
-      {/* ========================================
-          OVERVIEW TAB (new scorecard view)
-          ======================================== */}
-      {viewMode === 'new' && activeSubTab === 'overview' && selectedPractice && practiceMetrics && (
-        <NationalScorecard
-          practiceMetrics={practiceMetrics}
-          nationalMetricArrays={nationalMetricArrays}
-          historicalData={historicalData}
-          workforce={scorecardWorkforce}
-          selectedMonth={selectedMonth}
-          entityLabel={isPcnSelected ? 'PCNs' : 'practices'}
-          onOpenLegacyTab={(tabId) => {
-            switchViewMode('legacy');
-            setActiveSubTab(tabId);
-            trackTabView('national', tabId);
-          }}
-        />
       )}
 
       {/* ========================================
@@ -2871,11 +3093,11 @@ const NationalDemandCapacity = ({
                   <div className="h-72">
                   <Line
                     data={{
-                      labels: historicalData.map(d => d.month.replace(' 202', '\n202')),
+                      labels: historicalTimelineData.map(d => d.month.replace(' 202', '\n202')),
                       datasets: [
                           {
                             label: 'Patients with GP Appointment per Day (%)',
-                            data: historicalData.map(d => d.gpApptPerDayPct),
+                            data: historicalTimelineData.map(d => d.gpApptPerDayPct ?? null),
                             borderColor: NHS_BLUE,
                             backgroundColor: 'transparent',
                             fill: false,
@@ -2885,7 +3107,7 @@ const NationalDemandCapacity = ({
                           },
                           {
                             label: '% GP + OC per Day',
-                            data: historicalData.map(d => d.gpApptOrOCPerDayPct || d.gpApptPerDayPct),
+                            data: historicalTimelineData.map(resolveGpAppointmentOrOcValue),
                             borderColor: '#8B5CF6',
                             backgroundColor: 'transparent',
                             borderDash: [5, 5],
@@ -2929,11 +3151,23 @@ const NationalDemandCapacity = ({
                 </Card>
               )}
 
-              {/* Prompt to enable comparison if historical data not loaded */}
-              {historicalData.length < 2 && (
+              {historicalLoading && (
                 <Card className="text-center py-6 bg-blue-50 border-blue-200">
                   <Loader2 className="mx-auto text-blue-500 animate-spin mb-2" size={24} />
-                  <p className="text-sm text-blue-700">Loading historical data for trend analysis...</p>
+                  <p className="text-sm text-blue-700">
+                    Loading compact history for trend analysis
+                    {historicalProgress.total > 0
+                      ? ` (${historicalProgress.completed}/${historicalProgress.total})`
+                      : ''}...
+                  </p>
+                </Card>
+              )}
+              {!historicalLoading && historicalData.length < 2 && (
+                <Card className="text-center py-6 bg-slate-50 border-slate-200">
+                  <Activity className="mx-auto text-slate-400 mb-2" size={24} />
+                  <p className="text-sm text-slate-600">
+                    At least 2 months of data are needed for trend analysis.
+                  </p>
                 </Card>
               )}
             </>
@@ -3258,10 +3492,10 @@ const NationalDemandCapacity = ({
                   <BarChart3 size={18} className="text-blue-600" />
                   Practice Breakdown
                 </h3>
-                {(appointmentData[MONTHS_NEWEST_FIRST[0]] || preloadedJsonRef.current?.[MONTHS_NEWEST_FIRST[0]]) && selectedPractice ? (
+                {appointmentData[selectedMonth] && selectedPractice ? (
                   <div className="space-y-6">
                     <div>
-                      <h4 className="text-sm font-semibold text-slate-600 mb-2">Category Breakdown (Latest month)</h4>
+                      <h4 className="text-sm font-semibold text-slate-600 mb-2">Category Breakdown ({selectedMonth})</h4>
                       <div className="overflow-x-auto">
                         <table className="w-full text-sm">
                           <thead className="bg-slate-50">
@@ -3273,7 +3507,7 @@ const NationalDemandCapacity = ({
                           </thead>
                           <tbody>
                             {(() => {
-                              const monthData = appointmentData[MONTHS_NEWEST_FIRST[0]] || preloadedJsonRef.current?.[MONTHS_NEWEST_FIRST[0]];
+                              const monthData = appointmentData[selectedMonth];
                               const practice = monthData.practices.find(
                                 p => p.odsCode === selectedPractice.odsCode
                               );
@@ -3311,7 +3545,7 @@ const NationalDemandCapacity = ({
                     </div>
 
                     <div>
-                      <h4 className="text-sm font-semibold text-slate-600 mb-2">Appointment Mode Breakdown (Latest month)</h4>
+                      <h4 className="text-sm font-semibold text-slate-600 mb-2">Appointment Mode Breakdown ({selectedMonth})</h4>
                       <div className="overflow-x-auto">
                         <table className="w-full text-sm">
                           <thead className="bg-slate-50">
@@ -3323,7 +3557,7 @@ const NationalDemandCapacity = ({
                           </thead>
                           <tbody>
                             {(() => {
-                              const monthData = appointmentData[MONTHS_NEWEST_FIRST[0]] || preloadedJsonRef.current?.[MONTHS_NEWEST_FIRST[0]];
+                              const monthData = appointmentData[selectedMonth];
                               const practice = monthData.practices.find(
                                 p => p.odsCode === selectedPractice.odsCode
                               );
@@ -3368,7 +3602,17 @@ const NationalDemandCapacity = ({
           {/* TRENDS SUB-TAB */}
           {appointmentSubTab === 'trends' && (
             <>
-              {historicalData.length >= 2 ? (
+              {historicalLoading ? (
+                <Card className="text-center py-8">
+                  <Loader2 className="mx-auto text-blue-500 animate-spin mb-4" size={32} />
+                  <p className="text-slate-500">
+                    Loading compact history
+                    {historicalProgress.total > 0
+                      ? ` (${historicalProgress.completed}/${historicalProgress.total})`
+                      : ''}...
+                  </p>
+                </Card>
+              ) : historicalData.length >= 2 ? (
                 <>
                   <Card>
                     <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
@@ -3378,11 +3622,11 @@ const NationalDemandCapacity = ({
                     <div className="h-64">
                       <Line
                         data={{
-                          labels: historicalData.map(d => d.month.replace(' 202', '\n202')),
+                          labels: historicalTimelineData.map(d => d.month.replace(' 202', '\n202')),
                           datasets: [
                             {
                               label: 'GP Appts/Day %',
-                              data: historicalData.map(d => d.gpApptPerDayPct),
+                              data: historicalTimelineData.map(d => d.gpApptPerDayPct ?? null),
                               borderColor: NHS_BLUE,
                               backgroundColor: `${NHS_BLUE}33`,
                               fill: true,
@@ -3390,7 +3634,7 @@ const NationalDemandCapacity = ({
                             },
                             {
                               label: 'GP+OC/Day %',
-                              data: historicalData.map(d => d.gpApptOrOCPerDayPct || d.gpApptPerDayPct),
+                              data: historicalTimelineData.map(resolveGpAppointmentOrOcValue),
                               borderColor: NHS_GREEN,
                               borderDash: [5, 5],
                               fill: false,
@@ -3419,10 +3663,10 @@ const NationalDemandCapacity = ({
                     <div className="h-64">
                       <Line
                         data={{
-                          labels: historicalData.map(d => d.month.replace(' 202', '\n202')),
+                          labels: historicalTimelineData.map(d => d.month.replace(' 202', '\n202')),
                           datasets: [{
                             label: 'DNA Rate %',
-                            data: historicalData.map(d => d.dnaPct),
+                            data: historicalTimelineData.map(d => d.dnaPct ?? null),
                             borderColor: NHS_RED,
                             backgroundColor: `${NHS_RED}33`,
                             fill: true,
@@ -3445,8 +3689,8 @@ const NationalDemandCapacity = ({
                 </>
               ) : (
                 <Card className="text-center py-8">
-                  <Loader2 className="mx-auto text-blue-500 animate-spin mb-4" size={32} />
-                  <p className="text-slate-500">Loading historical data...</p>
+                  <Activity className="mx-auto text-slate-300 mb-4" size={32} />
+                  <p className="text-slate-500">At least 2 months of data are needed for trends.</p>
                 </Card>
               )}
             </>
@@ -3578,6 +3822,103 @@ const NationalDemandCapacity = ({
                         Select {URGENCY_DATA_FIRST_MONTH} or later to see them. The national category mix below is available for every month.
                       </p>
                     </div>
+                  </div>
+                </Card>
+              )}
+
+              {/* Current-month member practice access measures for a selected PCN */}
+              {isPcnSelected && pcnMemberRows.length > 0 && (
+                <Card>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between mb-4">
+                    <div>
+                      <h3 className="font-bold text-slate-700 flex items-center gap-2">
+                        <Users size={18} className="text-red-600" />
+                        Member Practice Urgent Access
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-1">
+                        All {pcnMemberRows.length} practices in this PCN for {selectedMonth}. Membership updates with the selected month.
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-slate-500 sm:text-right">
+                      Urgent same-day is coloured against the {URGENT_SAME_DAY_TARGET_PCT}% target;<br className="hidden sm:block" />
+                      other access percentages are coloured against England.
+                    </p>
+                  </div>
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full min-w-[1050px] text-sm">
+                      <caption className="sr-only">
+                        Clinically urgent and non-urgent access measures for every member practice in the selected PCN
+                      </caption>
+                      <thead className="bg-slate-50 text-xs text-slate-600">
+                        <tr>
+                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">Practice</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Urgent appointments</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold" title={`Clinically urgent appointments dealt with on the day of booking. Target ${URGENT_SAME_DAY_TARGET_PCT}%`}>
+                            Urgent same day
+                          </th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Urgent within 7 days</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Urgent within 14 days</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Non-urgent appointments</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Non-urgent within 7 days</th>
+                          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Non-urgent within 14 days</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {pcnMemberRows.map(row => {
+                          const sameDayStanding = urgentSameDayStanding(row.urgentSameDayPct);
+                          const within7Standing = urgencyStanding(
+                            row.nonUrgentWithin7DaysPct,
+                            nationalUrgency?.nonUrgent?.within7DaysPct ?? null,
+                          );
+                          const within14Standing = urgencyStanding(
+                            row.nonUrgentWithin14DaysPct,
+                            nationalUrgency?.nonUrgent?.within14DaysPct ?? null,
+                          );
+                          const urgentWithin7Standing = urgencyStanding(
+                            row.urgentWithin7DaysPct,
+                            nationalUrgency?.urgent?.within7DaysPct ?? null,
+                          );
+                          const urgentWithin14Standing = urgencyStanding(
+                            row.urgentBookingWait?.within14DaysPct ?? null,
+                            nationalUrgency?.urgent?.within14DaysPct ?? null,
+                          );
+                          return (
+                            <tr key={row.odsCode} className="hover:bg-slate-50/70">
+                              <th scope="row" className="px-3 py-2.5 text-left font-medium text-slate-800">
+                                <span className="block max-w-xs truncate" title={row.gpName}>{row.gpName}</span>
+                                <span className="block text-[11px] font-normal text-slate-500">{row.odsCode}</span>
+                              </th>
+                              <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
+                                {row.urgentAppts != null ? row.urgentAppts.toLocaleString() : 'N/A'}
+                              </td>
+                              <td className="px-3 py-2.5 text-right tabular-nums">
+                                <span
+                                  className={`inline-flex min-w-14 justify-end rounded border px-2 py-0.5 font-semibold ${sameDayStanding.ring} ${sameDayStanding.text}`}
+                                  title={sameDayStanding.label}
+                                >
+                                  {formatMetricValue(row.urgentSameDayPct, 'percent1')}
+                                </span>
+                              </td>
+                              <td className={`px-3 py-2.5 text-right tabular-nums font-semibold ${urgentWithin7Standing.text}`} title={urgentWithin7Standing.label}>
+                                {formatMetricValue(row.urgentWithin7DaysPct, 'percent1')}
+                              </td>
+                              <td className={`px-3 py-2.5 text-right tabular-nums font-semibold ${urgentWithin14Standing.text}`} title={urgentWithin14Standing.label}>
+                                {formatMetricValue(row.urgentBookingWait?.within14DaysPct ?? null, 'percent1')}
+                              </td>
+                              <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
+                                {row.nonUrgentPublishedAppts != null ? row.nonUrgentPublishedAppts.toLocaleString() : 'N/A'}
+                              </td>
+                              <td className={`px-3 py-2.5 text-right tabular-nums font-semibold ${within7Standing.text}`} title={within7Standing.label}>
+                                {formatMetricValue(row.nonUrgentWithin7DaysPct, 'percent1')}
+                              </td>
+                              <td className={`px-3 py-2.5 text-right tabular-nums font-semibold ${within14Standing.text}`} title={within14Standing.label}>
+                                {formatMetricValue(row.nonUrgentWithin14DaysPct, 'percent1')}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </Card>
               )}
@@ -3981,11 +4322,11 @@ const NationalDemandCapacity = ({
                   <div className="h-64">
                     <Line
                       data={{
-                        labels: historicalData.map(d => d.month.replace(' 202', '\n202')),
+                        labels: historicalTimelineData.map(d => d.month.replace(' 202', '\n202')),
                         datasets: [
                           {
                             label: 'Urgent same day %',
-                            data: historicalData.map(d => d.urgentSameDayPct ?? null),
+                            data: historicalTimelineData.map(d => d.urgentSameDayPct ?? null),
                             borderColor: '#EF4444',
                             backgroundColor: '#EF444433',
                             fill: false,
@@ -3994,7 +4335,7 @@ const NationalDemandCapacity = ({
                           },
                           {
                             label: 'Non-urgent within 7 days %',
-                            data: historicalData.map(d => d.nonUrgentWithin7DaysPct ?? null),
+                            data: historicalTimelineData.map(d => d.nonUrgentWithin7DaysPct ?? null),
                             borderColor: '#10B981',
                             backgroundColor: '#10B98133',
                             fill: false,
@@ -4003,7 +4344,7 @@ const NationalDemandCapacity = ({
                           },
                           {
                             label: 'Non-urgent within 14 days %',
-                            data: historicalData.map(d => d.nonUrgentWithin14DaysPct ?? null),
+                            data: historicalTimelineData.map(d => d.nonUrgentWithin14DaysPct ?? null),
                             borderColor: '#6366F1',
                             backgroundColor: '#6366F133',
                             fill: false,
@@ -4037,11 +4378,11 @@ const NationalDemandCapacity = ({
                   <div className="h-64">
                     <Line
                       data={{
-                        labels: historicalData.map(d => d.month.replace(' 202', '\n202')),
+                        labels: historicalTimelineData.map(d => d.month.replace(' 202', '\n202')),
                         datasets: [
                           {
                             label: 'Acute %',
-                            data: historicalData.map(d => d.acutePct),
+                            data: historicalTimelineData.map(d => d.acutePct ?? null),
                             borderColor: '#EF4444',
                             backgroundColor: '#EF444433',
                             fill: true,
@@ -4049,7 +4390,7 @@ const NationalDemandCapacity = ({
                           },
                           {
                             label: 'Routine %',
-                            data: historicalData.map(d => d.routinePct),
+                            data: historicalTimelineData.map(d => d.routinePct ?? null),
                             borderColor: '#3B82F6',
                             backgroundColor: '#3B82F633',
                             fill: true,
@@ -4057,7 +4398,7 @@ const NationalDemandCapacity = ({
                           },
                           {
                             label: 'Inconsistent Mapping %',
-                            data: historicalData.map(d => d.inconsistentMappingPct),
+                            data: historicalTimelineData.map(d => d.inconsistentMappingPct ?? null),
                             borderColor: '#F59E0B',
                             borderDash: [5, 5],
                             fill: false,
@@ -4170,7 +4511,7 @@ const NationalDemandCapacity = ({
                       #{practiceMetrics.icbRank || 'N/A'}
                     </p>
                     <p className="text-xs text-blue-600">
-                      {isPcnSelected ? 'PCNs in ' : 'in '}{selectedPractice.subICBName || 'Unknown ICB'}
+                      {isPcnSelected ? 'PCNs in ' : 'in '}{selectedEntityForMonth.subICBName || 'Unknown ICB'}
                     </p>
                   </div>
                     {!isPcnSelected && (
@@ -4180,7 +4521,7 @@ const NationalDemandCapacity = ({
                         #{practiceMetrics.pcnRank || 'N/A'}
                       </p>
                       <p className="text-xs text-green-600">
-                        in {selectedPractice.pcnName || 'Unknown PCN'}
+                        in {selectedEntityForMonth.pcnName || 'Unknown PCN'}
                       </p>
                     </div>
                     )}
@@ -4201,7 +4542,7 @@ const NationalDemandCapacity = ({
                         #{practiceMetrics.gpOcIcbRank || 'N/A'}
                       </p>
                       <p className="text-xs text-indigo-600">
-                        {isPcnSelected ? 'PCNs in ' : 'in '}{selectedPractice.subICBName || 'Unknown ICB'}
+                        {isPcnSelected ? 'PCNs in ' : 'in '}{selectedEntityForMonth.subICBName || 'Unknown ICB'}
                       </p>
                     </div>
                     {!isPcnSelected && (
@@ -4211,7 +4552,7 @@ const NationalDemandCapacity = ({
                         #{practiceMetrics.gpOcPcnRank || 'N/A'}
                       </p>
                       <p className="text-xs text-emerald-600">
-                        in {selectedPractice.pcnName || 'Unknown PCN'}
+                        in {selectedEntityForMonth.pcnName || 'Unknown PCN'}
                       </p>
                     </div>
                     )}
@@ -4295,7 +4636,7 @@ const NationalDemandCapacity = ({
                 <div>
                   <h3 className="font-bold text-purple-800">CAIP Analysis</h3>
                   <p className="text-sm text-purple-600">
-                    AI-powered demand & capacity analysis for {selectedPractice.gpName}
+                    AI-powered demand & capacity analysis for {selectedEntityForMonth.gpName}
                   </p>
                 </div>
               </div>
@@ -4375,6 +4716,20 @@ const NationalDemandCapacity = ({
           TRENDS TAB
           ======================================== */}
       {activeSubTab === 'trends' && selectedPractice && (() => {
+        if (historicalLoading) {
+          return (
+            <Card className="text-center py-12">
+              <Loader2 className="mx-auto text-blue-500 animate-spin mb-4" size={40} />
+              <p className="text-slate-500">
+                Loading compact history
+                {historicalProgress.total > 0
+                  ? ` (${historicalProgress.completed}/${historicalProgress.total})`
+                  : ''}...
+              </p>
+            </Card>
+          );
+        }
+
         if (!historicalData || historicalData.length < 2) {
           return (
             <div className="space-y-6">
@@ -4403,7 +4758,6 @@ const NationalDemandCapacity = ({
         const previous = historicalData[historicalData.length - 2];
         const earliest = historicalData[0];
 
-        const calcChange = (curr, prev) => prev && prev !== 0 ? ((curr - prev) / Math.abs(prev) * 100) : null;
         const calcAbsChange = (curr, prev) => (curr != null && prev != null ? curr - prev : null);
 
         // Build trend metrics
@@ -4414,18 +4768,18 @@ const NationalDemandCapacity = ({
             previous: previous.gpApptPerDayPct,
             change: calcAbsChange(latest.gpApptPerDayPct, previous.gpApptPerDayPct),
             overall: calcAbsChange(latest.gpApptPerDayPct, earliest.gpApptPerDayPct),
-            series: historicalData.map(d => d.gpApptPerDayPct),
+            series: historicalTimelineData.map(d => d.gpApptPerDayPct ?? null),
             format: v => v?.toFixed(2) + '%',
             color: '#2563eb',
             higherIsBetter: true,
           },
           {
             label: 'GP+OC / Day %',
-            current: latest.gpApptOrOCPerDayPct || latest.gpApptPerDayPct,
-            previous: previous.gpApptOrOCPerDayPct || previous.gpApptPerDayPct,
-            change: calcAbsChange(latest.gpApptOrOCPerDayPct || latest.gpApptPerDayPct, previous.gpApptOrOCPerDayPct || previous.gpApptPerDayPct),
-            overall: calcAbsChange(latest.gpApptOrOCPerDayPct || latest.gpApptPerDayPct, earliest.gpApptOrOCPerDayPct || earliest.gpApptPerDayPct),
-            series: historicalData.map(d => d.gpApptOrOCPerDayPct || d.gpApptPerDayPct),
+            current: resolveGpAppointmentOrOcValue(latest),
+            previous: resolveGpAppointmentOrOcValue(previous),
+            change: calcAbsChange(resolveGpAppointmentOrOcValue(latest), resolveGpAppointmentOrOcValue(previous)),
+            overall: calcAbsChange(resolveGpAppointmentOrOcValue(latest), resolveGpAppointmentOrOcValue(earliest)),
+            series: historicalTimelineData.map(resolveGpAppointmentOrOcValue),
             format: v => v?.toFixed(2) + '%',
             color: '#4f46e5',
             higherIsBetter: true,
@@ -4436,7 +4790,7 @@ const NationalDemandCapacity = ({
             previous: previous.dnaPct,
             change: calcAbsChange(latest.dnaPct, previous.dnaPct),
             overall: calcAbsChange(latest.dnaPct, earliest.dnaPct),
-            series: historicalData.map(d => d.dnaPct),
+            series: historicalTimelineData.map(d => d.dnaPct ?? null),
             format: v => v?.toFixed(1) + '%',
             color: '#dc2626',
             higherIsBetter: false,
@@ -4447,7 +4801,7 @@ const NationalDemandCapacity = ({
             previous: previous.sameDayPct,
             change: calcAbsChange(latest.sameDayPct, previous.sameDayPct),
             overall: calcAbsChange(latest.sameDayPct, earliest.sameDayPct),
-            series: historicalData.map(d => d.sameDayPct),
+            series: historicalTimelineData.map(d => d.sameDayPct ?? null),
             format: v => v?.toFixed(1) + '%',
             color: '#0d9488',
             higherIsBetter: true,
@@ -4458,7 +4812,7 @@ const NationalDemandCapacity = ({
             previous: previous.faceToFacePct,
             change: calcAbsChange(latest.faceToFacePct, previous.faceToFacePct),
             overall: calcAbsChange(latest.faceToFacePct, earliest.faceToFacePct),
-            series: historicalData.map(d => d.faceToFacePct),
+            series: historicalTimelineData.map(d => d.faceToFacePct ?? null),
             format: v => v?.toFixed(1) + '%',
             color: '#7c3aed',
             higherIsBetter: null, // Neutral
@@ -4474,7 +4828,7 @@ const NationalDemandCapacity = ({
               previous: previous.urgentSameDayPct,
               change: calcAbsChange(latest.urgentSameDayPct, previous.urgentSameDayPct),
               overall: calcAbsChange(latest.urgentSameDayPct, earliest.urgentSameDayPct),
-              series: historicalData.map(d => d.urgentSameDayPct),
+              series: historicalTimelineData.map(d => d.urgentSameDayPct ?? null),
               format: v => (v != null ? v.toFixed(1) + '%' : 'N/A'),
               color: '#dc2626',
               higherIsBetter: true,
@@ -4485,7 +4839,7 @@ const NationalDemandCapacity = ({
               previous: previous.nonUrgentWithin7DaysPct,
               change: calcAbsChange(latest.nonUrgentWithin7DaysPct, previous.nonUrgentWithin7DaysPct),
               overall: calcAbsChange(latest.nonUrgentWithin7DaysPct, earliest.nonUrgentWithin7DaysPct),
-              series: historicalData.map(d => d.nonUrgentWithin7DaysPct),
+              series: historicalTimelineData.map(d => d.nonUrgentWithin7DaysPct ?? null),
               format: v => (v != null ? v.toFixed(1) + '%' : 'N/A'),
               color: '#059669',
               higherIsBetter: true,
@@ -4496,7 +4850,7 @@ const NationalDemandCapacity = ({
               previous: previous.nonUrgentWithin14DaysPct,
               change: calcAbsChange(latest.nonUrgentWithin14DaysPct, previous.nonUrgentWithin14DaysPct),
               overall: calcAbsChange(latest.nonUrgentWithin14DaysPct, earliest.nonUrgentWithin14DaysPct),
-              series: historicalData.map(d => d.nonUrgentWithin14DaysPct),
+              series: historicalTimelineData.map(d => d.nonUrgentWithin14DaysPct ?? null),
               format: v => (v != null ? v.toFixed(1) + '%' : 'N/A'),
               color: '#6366f1',
               higherIsBetter: true,
@@ -4512,7 +4866,7 @@ const NationalDemandCapacity = ({
             previous: previous.missedCallPct,
             change: latest.missedCallPct != null && previous.missedCallPct != null ? calcAbsChange(latest.missedCallPct, previous.missedCallPct) : null,
             overall: latest.missedCallPct != null && earliest.missedCallPct != null ? calcAbsChange(latest.missedCallPct, earliest.missedCallPct) : null,
-            series: historicalData.map(d => d.missedCallPct),
+            series: historicalTimelineData.map(d => d.missedCallPct ?? null),
             format: v => v != null ? v.toFixed(1) + '%' : 'N/A',
             color: '#d97706',
             higherIsBetter: false,
@@ -4521,10 +4875,12 @@ const NationalDemandCapacity = ({
 
         // Add OC if available
         if (historicalData.some(d => d.hasOCData)) {
-          const ocRates = historicalData.map(d => {
+          const getOcRate = (d) => {
             const pop = d.population || d.listSize;
             return d.hasOCData && pop ? (d.ocSubmissions / pop) * 1000 : null;
-          });
+          };
+          const ocRates = historicalData.map(getOcRate);
+          const ocTimelineRates = historicalTimelineData.map(getOcRate);
           const latestOcRate = ocRates[ocRates.length - 1];
           const prevOcRate = ocRates[ocRates.length - 2];
           const earliestOcRate = ocRates[0];
@@ -4534,7 +4890,7 @@ const NationalDemandCapacity = ({
             previous: prevOcRate,
             change: latestOcRate != null && prevOcRate != null ? calcAbsChange(latestOcRate, prevOcRate) : null,
             overall: latestOcRate != null && earliestOcRate != null ? calcAbsChange(latestOcRate, earliestOcRate) : null,
-            series: ocRates,
+            series: ocTimelineRates,
             format: v => v != null ? v.toFixed(1) : 'N/A',
             color: '#059669',
             higherIsBetter: true,
@@ -4552,7 +4908,7 @@ const NationalDemandCapacity = ({
         const bestImproving = improving.length > 0 ? improving[0] : null;
         const biggestConcern = improving.length > 0 ? improving[improving.length - 1] : null;
 
-        const trendLabels = historicalData.map(d => {
+        const trendLabels = historicalTimelineData.map(d => {
           const [mn, yr] = d.month.split(' ');
           return `${mn.substring(0,3)} ${yr.substring(2)}`;
         });
@@ -4664,7 +5020,7 @@ const NationalDemandCapacity = ({
                       datasets: [
                         {
                           label: 'GP Appts/Day %',
-                          data: historicalData.map(d => d.gpApptPerDayPct),
+                          data: historicalTimelineData.map(d => d.gpApptPerDayPct ?? null),
                           borderColor: '#2563eb',
                           backgroundColor: '#2563eb20',
                           fill: true,
@@ -4674,7 +5030,7 @@ const NationalDemandCapacity = ({
                         },
                         {
                           label: 'GP+OC/Day %',
-                          data: historicalData.map(d => d.gpApptOrOCPerDayPct || d.gpApptPerDayPct),
+                          data: historicalTimelineData.map(resolveGpAppointmentOrOcValue),
                           borderColor: '#4f46e5',
                           backgroundColor: '#4f46e520',
                           fill: false,
@@ -4708,7 +5064,7 @@ const NationalDemandCapacity = ({
                       datasets: [
                         {
                           label: 'DNA %',
-                          data: historicalData.map(d => d.dnaPct),
+                          data: historicalTimelineData.map(d => d.dnaPct ?? null),
                           borderColor: '#dc2626',
                           backgroundColor: '#dc262620',
                           fill: true,
@@ -4718,7 +5074,7 @@ const NationalDemandCapacity = ({
                         },
                         {
                           label: 'Same Day %',
-                          data: historicalData.map(d => d.sameDayPct),
+                          data: historicalTimelineData.map(d => d.sameDayPct ?? null),
                           borderColor: '#0d9488',
                           backgroundColor: '#0d948820',
                           fill: false,
@@ -4751,7 +5107,7 @@ const NationalDemandCapacity = ({
                       datasets: [
                         {
                           label: 'Face-to-Face %',
-                          data: historicalData.map(d => d.faceToFacePct),
+                          data: historicalTimelineData.map(d => d.faceToFacePct ?? null),
                           borderColor: '#7c3aed',
                           fill: false,
                           tension: 0.3,
@@ -4760,7 +5116,7 @@ const NationalDemandCapacity = ({
                         },
                         {
                           label: 'Telephone %',
-                          data: historicalData.map(d => d.telephonePct),
+                          data: historicalTimelineData.map(d => d.telephonePct ?? null),
                           borderColor: '#0ea5e9',
                           fill: false,
                           tension: 0.3,
@@ -4769,7 +5125,7 @@ const NationalDemandCapacity = ({
                         },
                         {
                           label: 'Online/Video %',
-                          data: historicalData.map(d => d.videoPct),
+                          data: historicalTimelineData.map(d => d.videoPct ?? null),
                           borderColor: '#10b981',
                           fill: false,
                           tension: 0.3,
@@ -4801,7 +5157,7 @@ const NationalDemandCapacity = ({
                         labels: trendLabels,
                         datasets: [{
                           label: 'Missed Call %',
-                          data: historicalData.map(d => d.missedCallPct),
+                          data: historicalTimelineData.map(d => d.missedCallPct ?? null),
                           borderColor: '#d97706',
                           backgroundColor: '#d9770620',
                           fill: true,
@@ -4872,6 +5228,20 @@ const NationalDemandCapacity = ({
           FORECASTING TAB
           ======================================== */}
       {activeSubTab === 'forecasting' && selectedPractice && (() => {
+        if (historicalLoading) {
+          return (
+            <Card className="text-center py-12">
+              <Loader2 className="mx-auto text-purple-500 animate-spin mb-4" size={40} />
+              <p className="text-slate-500">
+                Loading compact history
+                {historicalProgress.total > 0
+                  ? ` (${historicalProgress.completed}/${historicalProgress.total})`
+                  : ''}...
+              </p>
+            </Card>
+          );
+        }
+
         // Need at least 3 data points for forecasting
         if (!historicalData || historicalData.length < 3) {
           return (
@@ -4904,7 +5274,7 @@ const NationalDemandCapacity = ({
         // when the source table or list size is missing for a month)
         const notNull = (v) => v != null && !Number.isNaN(v);
         const gpApptDayForecast = forecastValues(historicalData.map(d => d.gpApptPerDayPct).filter(notNull));
-        const gpApptOcDayForecast = forecastValues(historicalData.map(d => d.gpApptOrOCPerDayPct ?? d.gpApptPerDayPct).filter(notNull));
+        const gpApptOcDayForecast = forecastValues(historicalData.map(resolveGpAppointmentOrOcValue).filter(notNull));
         const missedCallForecast = historicalData.some(d => d.hasTelephonyData)
           ? forecastValues(historicalData.filter(d => d.missedCallPct != null).map(d => d.missedCallPct))
           : null;
@@ -4929,7 +5299,7 @@ const NationalDemandCapacity = ({
           const yr = lastMIdx + i > 11 ? parseInt(lastYStr) + 1 : parseInt(lastYStr);
           futureLabels.push(`${monthNames[mi].substring(0,3)} ${String(yr).substring(2)}`);
         }
-        const historicalLabels = historicalData.map(d => {
+        const historicalLabels = historicalTimelineData.map(d => {
           const [mn, yr] = d.month.split(' ');
           return `${mn.substring(0,3)} ${yr.substring(2)}`;
         });
@@ -4941,7 +5311,7 @@ const NationalDemandCapacity = ({
           datasets: [
             {
               label: label,
-              data: [...historical, null],
+              data: [...historical, ...new Array(futureLabels.length).fill(null)],
               borderColor: color,
               backgroundColor: color + '20',
               fill: true,
@@ -5104,7 +5474,7 @@ const NationalDemandCapacity = ({
                 <div style={{ height: '200px' }}>
                   <Line
                     data={buildSparkline(
-                      historicalData.map(d => d.gpApptPerDayPct),
+                      historicalTimelineData.map(d => d.gpApptPerDayPct ?? null),
                       gpApptDayForecast,
                       '#2563eb',
                       'GP Appts/Day %'
@@ -5120,7 +5490,7 @@ const NationalDemandCapacity = ({
                 <div style={{ height: '200px' }}>
                   <Line
                     data={buildSparkline(
-                      historicalData.map(d => d.gpApptOrOCPerDayPct || d.gpApptPerDayPct),
+                      historicalTimelineData.map(resolveGpAppointmentOrOcValue),
                       gpApptOcDayForecast,
                       '#4f46e5',
                       'GP+OC/Day %'
@@ -5137,7 +5507,7 @@ const NationalDemandCapacity = ({
                   <div style={{ height: '200px' }}>
                     <Line
                       data={buildSparkline(
-                        historicalData.filter(d => d.missedCallPct != null).map(d => d.missedCallPct),
+                        historicalTimelineData.map(d => d.missedCallPct ?? null),
                         missedCallForecast,
                         '#d97706',
                         'Missed Call %'
@@ -5155,7 +5525,11 @@ const NationalDemandCapacity = ({
                   <div style={{ height: '200px' }}>
                     <Line
                       data={buildSparkline(
-                        historicalData.filter(d => d.ocSubmissions > 0 && (d.population || d.listSize)).map(d => (d.ocSubmissions / (d.population || d.listSize)) * 1000),
+                        historicalTimelineData.map(d => (
+                          d.ocSubmissions > 0 && (d.population || d.listSize)
+                            ? (d.ocSubmissions / (d.population || d.listSize)) * 1000
+                            : null
+                        )),
                         ocRateForecast,
                         '#059669',
                         'OC/1000'
@@ -5172,7 +5546,7 @@ const NationalDemandCapacity = ({
                 <div style={{ height: '200px' }}>
                   <Line
                     data={buildSparkline(
-                      historicalData.map(d => d.dnaPct),
+                      historicalTimelineData.map(d => d.dnaPct ?? null),
                       dnaPctForecast,
                       '#dc2626',
                       'DNA %'
@@ -5188,7 +5562,7 @@ const NationalDemandCapacity = ({
                 <div style={{ height: '200px' }}>
                   <Line
                     data={buildSparkline(
-                      historicalData.map(d => d.sameDayPct),
+                      historicalTimelineData.map(d => d.sameDayPct ?? null),
                       sameDayPctForecast,
                       '#0d9488',
                       'Same Day %'
@@ -5275,12 +5649,12 @@ const NationalDemandCapacity = ({
                   <button
                     onClick={() => {
                       const similar = findSimilarPractices(
-                        selectedPractice,
+                        selectedEntityForMonth,
                         appointmentData[selectedMonth].practices,
                         5
                       );
                       if (similar.length > 0) {
-                        setComparePractices([selectedPractice, ...similar]);
+                        setComparePractices([selectedEntityForMonth, ...similar]);
                       }
                     }}
                     className="px-3 py-1.5 text-xs font-medium text-orange-700 bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100 flex items-center gap-1.5"
@@ -5289,11 +5663,11 @@ const NationalDemandCapacity = ({
                     Compare to Similar Size
                   </button>
                 )}
-                {selectedPractice && !isPcnSelected && selectedPractice.pcnCode && appointmentData[selectedMonth]?.practices && (
+                {selectedPractice && !isPcnSelected && selectedEntityForMonth.pcnCode && appointmentData[selectedMonth]?.practices && (
                   <button
                     onClick={() => {
                       const members = appointmentData[selectedMonth].practices.filter(
-                        p => p.pcnCode && p.pcnCode === selectedPractice.pcnCode
+                        p => p.pcnCode && p.pcnCode === selectedEntityForMonth.pcnCode
                       );
                       if (members.length > 0) {
                         // Put the selected practice first for easy reference
@@ -5311,15 +5685,15 @@ const NationalDemandCapacity = ({
                     Compare with PCN practices
                   </button>
                 )}
-                {isPcnSelected && selectedPractice.subICBCode && (
+                {isPcnSelected && selectedEntityForMonth.subICBCode && (
                   <button
                     onClick={() => {
                       const icbPcns = pcnAggregates
-                        .filter(r => r.subICBCode === selectedPractice.subICBCode)
+                        .filter(r => r.subICBCode === selectedEntityForMonth.subICBCode)
                         .sort((a, b) => (b.listSize || 0) - (a.listSize || 0));
                       const ordered = [
-                        ...icbPcns.filter(r => r.pcnCode === selectedPractice.pcnCode),
-                        ...icbPcns.filter(r => r.pcnCode !== selectedPractice.pcnCode),
+                        ...icbPcns.filter(r => r.pcnCode === selectedEntityForMonth.pcnCode),
+                        ...icbPcns.filter(r => r.pcnCode !== selectedEntityForMonth.pcnCode),
                       ];
                       if (ordered.length > 0) setComparePractices(ordered);
                     }}
@@ -5751,7 +6125,42 @@ const NationalDemandCapacity = ({
                 </table>
               </div>
 
-              {compareTrendMonths.length >= 2 && compareTrendData.length > 0 && (
+              {compareTrendsLoading && compareTrendMonths.length >= 2 && (
+                <Card className="mt-6 text-center py-6 bg-blue-50 border-blue-200">
+                  <Loader2 className="mx-auto text-blue-500 animate-spin mb-2" size={24} />
+                  <p className="text-sm text-blue-700">
+                    Loading compact comparison history for {comparePractices.length}{' '}
+                    {comparePractices.length === 1 ? 'entity' : 'entities'}...
+                  </p>
+                </Card>
+              )}
+
+              {!compareTrendsLoading && compareTrendGaps.length > 0 && (
+                <Card className="mt-6 bg-amber-50 border-amber-200">
+                  <div className="flex items-start gap-3">
+                    <Info className="text-amber-600 shrink-0 mt-0.5" size={18} />
+                    <div className="flex-1">
+                      <p className="text-sm text-amber-700">
+                        {compareTrendGaps.length} comparison point
+                        {compareTrendGaps.length === 1 ? '' : 's'} could not be loaded. Charts show gaps for
+                        affected entity-month combinations; selected-month table rows remain available.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCompareTrendRetry(value => value + 1);
+                          setSupplementalRetry(value => value + 1);
+                        }}
+                        className="mt-3 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
+                      >
+                        Retry missing points
+                      </button>
+                    </div>
+                  </div>
+                </Card>
+              )}
+
+              {!compareTrendsLoading && compareTrendMonths.length >= 2 && compareTrendData.length > 0 && (
                 <div className="mt-6 space-y-6">
                   <div className="flex flex-wrap items-center gap-4">
                     <label className="flex items-center gap-2 text-sm text-slate-600">
@@ -6008,19 +6417,23 @@ const NationalDemandCapacity = ({
           updateSharedBookmarks={updateSharedBookmarks}
           sharedUsageStats={sharedUsageStats}
           onLoadingChange={setTelephonyLoading}
-          onDataLoaded={setTelephonyData}
+          onDataLoaded={(data, metadata) => {
+            setTelephonyData(data);
+            setTelephonyDataGaps(metadata?.gaps || []);
+          }}
           hideSearch={true} // Search and month controls handled by parent
           parentSelectedMonth={selectedMonth}
           parentCompareMode={compareMode}
           parentTimeRangeMonths={timeRangeMonths}
           workforceMetrics={workforceMetrics}
+          retryToken={supplementalRetry}
         />
       </div>
       {activeSubTab === 'telephony' && isPcnSelected && (
         <PcnTelephonyPanel
           record={pcnTelephonyRecord}
           memberRows={pcnMemberRows}
-          pcnListSize={selectedPractice?.listSize || 0}
+          pcnListSize={selectedEntityForMonth?.listSize || 0}
         />
       )}
 
@@ -6041,12 +6454,16 @@ const NationalDemandCapacity = ({
           updateSharedBookmarks={updateSharedBookmarks}
           sharedUsageStats={sharedUsageStats}
           onLoadingChange={setOcLoading}
-          onDataLoaded={setOcData}
+          onDataLoaded={(data, metadata) => {
+            setOcData(data);
+            setOcDataGaps(metadata?.gaps || []);
+          }}
           hideSearch={true} // Search and month controls handled by parent
           parentSelectedMonth={selectedMonth}
           parentCompareMode={compareMode}
           parentTimeRangeMonths={timeRangeMonths}
           workforceMetrics={workforceMetrics}
+          retryToken={supplementalRetry}
         />
       </div>
       {activeSubTab === 'online-consultations' && isPcnSelected && (
@@ -6067,7 +6484,12 @@ const NationalDemandCapacity = ({
           telephonyData={telephonyData}
           ocData={ocData}
           onLoadingChange={setWorkforceLoading}
-          onMetricsChange={setWorkforceMetrics}
+          onDataLoaded={(data, metadata) => {
+            setWorkforceNationalData(data);
+            setWorkforceDataMetadata(metadata || null);
+          }}
+          onMetricsChange={setLoadedWorkforceMetrics}
+          retryToken={workforceRetry}
           nationalWorkforceArrays={{
             patientsPerGpWte: nationalMetricArrays.patientsPerGpWte || [],
             patientsPerClinicalWte: nationalMetricArrays.patientsPerClinicalWte || [],
@@ -6078,7 +6500,7 @@ const NationalDemandCapacity = ({
         <PcnWorkforcePanel
           record={pcnWorkforceRecord}
           memberRows={pcnMemberRows}
-          pcnListSize={selectedPractice?.listSize || 0}
+          pcnListSize={selectedEntityForMonth?.listSize || 0}
         />
       )}
 
