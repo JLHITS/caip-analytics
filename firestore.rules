@@ -1,117 +1,319 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
 
-    // Existing telephony stats rules (legacy)
+    function shortString(value, maxLength) {
+      return value is string && value.size() <= maxLength;
+    }
+
+    function optionalString(data, field, maxLength) {
+      return !data.keys().hasAny([field]) || shortString(data[field], maxLength);
+    }
+
+    function validStatsCreate() {
+      return request.resource.data.keys().hasOnly(['totalChecks', 'totalAnalyses', 'updatedAt'])
+        && request.resource.data.keys().hasAny(['totalChecks', 'totalAnalyses'])
+        && (!request.resource.data.keys().hasAny(['totalChecks'])
+          || (request.resource.data.totalChecks is int && request.resource.data.totalChecks == 1))
+        && (!request.resource.data.keys().hasAny(['totalAnalyses'])
+          || (request.resource.data.totalAnalyses is int && request.resource.data.totalAnalyses == 1))
+        && (!request.resource.data.keys().hasAny(['updatedAt'])
+          || request.resource.data.updatedAt == request.time);
+    }
+
+    function incrementsTotalChecks() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalChecks', 'updatedAt'])
+        && request.resource.data.totalChecks is int
+        && request.resource.data.updatedAt == request.time
+        && (
+          (!resource.data.keys().hasAny(['totalChecks']) && request.resource.data.totalChecks == 1)
+          || (resource.data.keys().hasAny(['totalChecks'])
+            && request.resource.data.totalChecks == resource.data.totalChecks + 1)
+        );
+    }
+
+    function incrementsTotalAnalyses() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalAnalyses'])
+        && request.resource.data.totalAnalyses is int
+        && (
+          (!resource.data.keys().hasAny(['totalAnalyses']) && request.resource.data.totalAnalyses == 1)
+          || (resource.data.keys().hasAny(['totalAnalyses'])
+            && request.resource.data.totalAnalyses == resource.data.totalAnalyses + 1)
+        );
+    }
+
+    function validPracticeUsageCreate(docId) {
+      return request.resource.data.keys().hasOnly([
+          'odsCode', 'gpName', 'pcnName', 'icbName', 'lastUsed', 'count'
+        ])
+        && request.resource.data.keys().hasAll(['odsCode', 'gpName', 'lastUsed', 'count'])
+        && request.resource.data.odsCode == docId
+        && shortString(request.resource.data.odsCode, 20)
+        && shortString(request.resource.data.gpName, 300)
+        && optionalString(request.resource.data, 'pcnName', 300)
+        && optionalString(request.resource.data, 'icbName', 300)
+        && request.resource.data.lastUsed == request.time
+        && request.resource.data.count is int
+        && request.resource.data.count == 1;
+    }
+
+    function validPracticeUsageUpdate(docId) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'gpName', 'pcnName', 'icbName', 'lastUsed', 'count'
+        ])
+        && request.resource.data.odsCode == docId
+        && request.resource.data.odsCode == resource.data.odsCode
+        && shortString(request.resource.data.gpName, 300)
+        && optionalString(request.resource.data, 'pcnName', 300)
+        && optionalString(request.resource.data, 'icbName', 300)
+        && request.resource.data.lastUsed == request.time
+        && request.resource.data.count is int
+        && (
+          (!resource.data.keys().hasAny(['count']) && request.resource.data.count == 1)
+          || (resource.data.keys().hasAny(['count'])
+            && request.resource.data.count == resource.data.count + 1)
+        );
+    }
+
+    function validUsageEvent() {
+      return (
+          request.resource.data.eventType == 'national_lookup'
+          && request.resource.data.keys().hasOnly([
+            'eventType', 'odsCode', 'gpName', 'pcnName', 'icbName', 'createdAt'
+          ])
+          && request.resource.data.keys().hasAll(['eventType', 'odsCode', 'createdAt'])
+          && shortString(request.resource.data.odsCode, 20)
+          && optionalString(request.resource.data, 'gpName', 300)
+          && optionalString(request.resource.data, 'pcnName', 300)
+          && optionalString(request.resource.data, 'icbName', 300)
+          && request.resource.data.createdAt == request.time
+        ) || (
+          request.resource.data.eventType == 'local_tool'
+          && request.resource.data.keys().hasOnly([
+            'eventType', 'tool', 'action', 'surface', 'source', 'system', 'createdAt'
+          ])
+          && request.resource.data.keys().hasAll(['eventType', 'tool', 'action', 'createdAt'])
+          && shortString(request.resource.data.tool, 64)
+          && shortString(request.resource.data.action, 64)
+          && optionalString(request.resource.data, 'surface', 64)
+          && optionalString(request.resource.data, 'source', 64)
+          && optionalString(request.resource.data, 'system', 64)
+          && request.resource.data.createdAt == request.time
+        );
+    }
+
+    function validAnalysisEvent() {
+      return request.resource.data.keys().hasOnly([
+          'odsCode', 'practiceName', 'pcnName', 'icbName', 'month', 'scope',
+          'promptVersion', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'odsCode', 'practiceName', 'month', 'scope', 'promptVersion', 'createdAt'
+        ])
+        && shortString(request.resource.data.odsCode, 20)
+        && shortString(request.resource.data.practiceName, 300)
+        && optionalString(request.resource.data, 'pcnName', 300)
+        && optionalString(request.resource.data, 'icbName', 300)
+        && shortString(request.resource.data.month, 40)
+        && shortString(request.resource.data.scope, 40)
+        && shortString(request.resource.data.promptVersion, 20)
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function validTestimonial() {
+      return request.resource.data.keys().hasOnly([
+          'stars', 'text', 'displayConsent', 'name', 'role', 'approved',
+          'createdAt', 'userAgent'
+        ])
+        && request.resource.data.keys().hasAll([
+          'stars', 'text', 'displayConsent', 'approved', 'createdAt'
+        ])
+        && request.resource.data.stars is int
+        && request.resource.data.stars >= 1
+        && request.resource.data.stars <= 5
+        && shortString(request.resource.data.text, 2000)
+        && request.resource.data.text.size() > 0
+        && request.resource.data.displayConsent is bool
+        && request.resource.data.approved == false
+        && optionalString(request.resource.data, 'name', 120)
+        && optionalString(request.resource.data, 'role', 120)
+        && optionalString(request.resource.data, 'userAgent', 512)
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function validAnalysis() {
+      return request.resource.data.keys().hasOnly([
+          'odsCode', 'practiceName', 'month', 'cacheKey', 'scope', 'analysis',
+          'generatedAt', 'promptVersion'
+        ])
+        && request.resource.data.keys().hasAll([
+          'odsCode', 'practiceName', 'month', 'cacheKey', 'scope', 'analysis',
+          'generatedAt', 'promptVersion'
+        ])
+        && shortString(request.resource.data.odsCode, 20)
+        && shortString(request.resource.data.practiceName, 300)
+        && shortString(request.resource.data.month, 40)
+        && shortString(request.resource.data.cacheKey, 80)
+        && shortString(request.resource.data.scope, 40)
+        && shortString(request.resource.data.analysis, 500000)
+        && request.resource.data.analysis.size() > 0
+        && shortString(request.resource.data.promptVersion, 20)
+        && request.resource.data.generatedAt == request.time;
+    }
+
+    function validNews() {
+      return request.resource.data.keys().hasOnly([
+          'headline', 'body', 'active', 'priority', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'headline', 'body', 'active', 'priority', 'createdAt', 'updatedAt'
+        ])
+        && shortString(request.resource.data.headline, 200)
+        && request.resource.data.headline.size() > 0
+        && shortString(request.resource.data.body, 10000)
+        && request.resource.data.body.size() > 0
+        && request.resource.data.active is bool
+        && (request.resource.data.priority is int || request.resource.data.priority is float)
+        && request.resource.data.priority >= -1000
+        && request.resource.data.priority <= 1000;
+    }
+
+    // Legacy public counter retained for compatibility. New code uses
+    // usageStatsV3 below.
     match /telephonyStats/global {
       allow read: if true;
       allow write: if true;
     }
 
-    // New usage stats counter (current)
-    // Holds lifetime running totals: totalChecks + totalAnalyses
     match /usageStatsV3/{doc} {
       allow read: if true;
-      allow write: if true;
+      allow create: if isAdmin() || validStatsCreate();
+      allow update: if isAdmin() || incrementsTotalChecks() || incrementsTotalAnalyses();
+      allow delete: if isAdmin();
     }
 
-    // Practice usage list (admin view)
+    // Anonymous clients can increment their own practice's aggregate record;
+    // only admins may enumerate the full usage collection.
     match /practiceUsage/{doc} {
-      allow read: if true;
-      allow write: if true;
+      allow get, list: if isAdmin();
+      allow create: if validPracticeUsageCreate(doc);
+      allow update: if validPracticeUsageUpdate(doc);
+      allow delete: if isAdmin();
     }
 
-    // Append-only national look-up + local-tool event log (admin analytics).
-    // `eventType` keeps the two streams separate in the dashboard.
-    // Immutable: clients may append and read, but never edit or delete.
+    // Anonymous analytics are append-only and schema constrained. Historical
+    // event streams are visible only to approved administrators.
     match /usageEvents/{doc} {
-      allow read: if true;
-      allow create: if true;
+      allow read: if isAdmin();
+      allow create: if validUsageEvent();
       allow update, delete: if false;
     }
 
-    // Append-only AI-analysis event log (admin dashboard analytics).
-    // Survives the monthly cache reset, so history is never lost.
     match /analysisEvents/{doc} {
-      allow read: if true;
-      allow create: if true;
+      allow read: if isAdmin();
+      allow create: if validAnalysisEvent();
       allow update, delete: if false;
     }
 
-    // Power-user testimonials (star rating + written feedback).
-    // Append-only: clients may submit and read, but never edit or delete.
-    // `displayConsent` records whether the quote may be shown publicly.
     match /testimonials/{doc} {
-      allow read: if true;
-      allow create: if true;
-      allow update, delete: if false;
+      allow read, update, delete: if isAdmin();
+      allow create: if validTestimonial();
     }
 
-    // Beta access codes for CAIP Analysis
+    // Public clients may check one code and atomically mark an unused code as
+    // consumed. They cannot list, create, reset, or delete access codes.
     match /beta-access-codes/{code} {
-      allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if false;
+      allow get: if true;
+      allow list, create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        (!resource.data.keys().hasAny(['used']) || resource.data.used != true)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedAt', 'usedBy'])
+        && request.resource.data.used == true
+        && request.resource.data.usedAt == request.time
+        && shortString(request.resource.data.usedBy, 20)
+      );
     }
 
-    // CAIP Analysis cache - stores AI-generated analyses per practice/month
+    // Individual cached analyses remain public because the main application
+    // loads them by deterministic ID. Collection listing and deletion are
+    // administrator-only, and public writes are tightly schema constrained.
     match /caip-analyses/{analysisId} {
-      allow read: if true;
-      allow write: if true;
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if validAnalysis();
+      allow update: if validAnalysis()
+        && request.resource.data.odsCode == resource.data.odsCode
+        && request.resource.data.cacheKey == resource.data.cacheKey;
+      allow delete: if isAdmin();
     }
 
-    // Rules for shared dashboards
     match /sharedDashboards/{shareId} {
       allow create: if request.resource.data.type in ['demand-capacity', 'triage-slots']
                     && request.resource.data.data != null
                     && request.resource.data.createdAt != null
                     && request.resource.data.expiresAt != null;
-
       allow read: if true;
-
       allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'lastViewedAt']);
-
       allow delete: if true;
     }
 
-    // News/noticeboard items
+    // Unpublished news is private. Public queries must explicitly filter for
+    // active == true; administrators can list and manage every item.
     match /news/{newsId} {
-      allow read: if true;
-      allow create: if request.resource.data.keys().hasAll(['headline', 'body', 'active', 'createdAt', 'updatedAt']);
-      allow update: if request.resource.data.keys().hasAll(['headline', 'body', 'active', 'createdAt', 'updatedAt']);
-      allow delete: if true;
+      allow read: if isAdmin() || resource.data.active == true;
+      allow create: if isAdmin()
+        && validNews()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin()
+        && validNews()
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
     }
 
-    // Surgery Runner mini-game leaderboard (global arcade high scores).
-    // Append-only: clients may submit a score and read the board, never edit.
     match /surgeryRunnerScores/{doc} {
       allow read: if true;
-      allow create: if request.resource.data.keys().hasAll(['name', 'score', 'days', 'createdAt'])
-                    && request.resource.data.name is string
-                    && request.resource.data.name.size() <= 10
-                    && request.resource.data.score is number
-                    && request.resource.data.score >= 0;
+      allow create: if request.resource.data.keys().hasOnly(['name', 'score', 'days', 'createdAt'])
+                    && request.resource.data.keys().hasAll(['name', 'score', 'days', 'createdAt'])
+                    && shortString(request.resource.data.name, 10)
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.score is int
+                    && request.resource.data.score >= 0
+                    && request.resource.data.days is int
+                    && request.resource.data.days >= 0
+                    && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
     }
 
-    // Surgery Runner anonymous play log (admin engagement analytics).
-    // Append-only: one document per completed game, no personal data.
     match /surgeryRunnerPlays/{doc} {
-      allow read: if true;
-      allow create: if request.resource.data.keys().hasAll(['score', 'createdAt'])
-                    && request.resource.data.score is number
-                    && request.resource.data.score >= 0;
+      allow read: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly([
+                        'score', 'days', 'hitBy', 'maxCombo', 'powerHours', 'createdAt'
+                      ])
+                    && request.resource.data.keys().hasAll(['score', 'days', 'createdAt'])
+                    && request.resource.data.score is int
+                    && request.resource.data.score >= 0
+                    && request.resource.data.days is int
+                    && request.resource.data.days >= 0
+                    && optionalString(request.resource.data, 'hitBy', 24)
+                    && (!request.resource.data.keys().hasAny(['maxCombo'])
+                      || (request.resource.data.maxCombo is int && request.resource.data.maxCombo >= 0))
+                    && (!request.resource.data.keys().hasAny(['powerHours'])
+                      || (request.resource.data.powerHours is int && request.resource.data.powerHours >= 0))
+                    && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
     }
 
-    // Email subscriptions — server-only (firebase-admin bypasses rules).
-    // Deny all client access; emails and tokens must never be exposed client-side.
+    // Server-side Admin SDK calls bypass these rules. Personal subscriber data
+    // and notification audit records must never be exposed to browser clients.
     match /emailSubscriptions/{doc} {
       allow read, write: if false;
     }
 
-    // Notification dispatch audit log — server-only.
     match /notificationDispatches/{doc} {
       allow read, write: if false;
     }

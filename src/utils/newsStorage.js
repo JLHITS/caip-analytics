@@ -1,5 +1,5 @@
 import { db } from '../firebase/config';
-import { collection, doc, setDoc, getDoc, getDocs, deleteDoc, Timestamp, query, orderBy } from 'firebase/firestore';
+import { collection, doc, setDoc, getDoc, getDocs, deleteDoc, serverTimestamp, query, orderBy, where } from 'firebase/firestore';
 
 const COLLECTION = 'news';
 
@@ -23,9 +23,12 @@ export async function listNews() {
  * Fetch only active news items, sorted by priority then createdAt desc
  */
 export async function listActiveNews() {
-  const all = await listNews();
-  return all
-    .filter(n => n.active)
+  // The active filter must be part of the Firestore query. Security rules
+  // permit public reads of published items only and do not act as filters.
+  const activeQuery = query(collection(db, COLLECTION), where('active', '==', true));
+  const snap = await getDocs(activeQuery);
+  return snap.docs
+    .map(d => ({ id: d.id, ...d.data() }))
     .sort((a, b) => (b.priority || 0) - (a.priority || 0) || (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
 }
 
@@ -39,8 +42,8 @@ export async function createNews({ headline, body, active = true, priority = 0 }
     body: body.trim(),
     active,
     priority,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
   };
   await setDoc(doc(db, COLLECTION, id), data);
   return { id, ...data };
@@ -57,7 +60,7 @@ export async function updateNews(id, updates) {
   const merged = {
     ...current,
     ...updates,
-    updatedAt: Timestamp.now(),
+    updatedAt: serverTimestamp(),
   };
   // Ensure headline/body are trimmed if provided
   if (merged.headline) merged.headline = merged.headline.trim();
@@ -97,6 +100,6 @@ export async function toggleNewsActive(id) {
   if (!snap.exists()) throw new Error('News item not found');
   const current = snap.data();
   const newActive = !current.active;
-  await setDoc(docRef, { ...current, active: newActive, updatedAt: Timestamp.now() });
+  await setDoc(docRef, { ...current, active: newActive, updatedAt: serverTimestamp() });
   return newActive;
 }

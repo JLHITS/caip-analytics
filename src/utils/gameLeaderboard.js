@@ -1,5 +1,5 @@
 import { db } from '../firebase/config';
-import { collection, addDoc, getDocs, Timestamp, query, orderBy, limit } from 'firebase/firestore';
+import { collection, addDoc, getDocs, serverTimestamp, query, orderBy, limit } from 'firebase/firestore';
 
 const COLLECTION = 'surgeryRunnerScores';
 const PLAYS_COLLECTION = 'surgeryRunnerPlays';
@@ -37,7 +37,7 @@ export async function submitScore({ name, score, days = 0 }) {
     name: cleaned,
     score: Math.max(0, Math.floor(Number(score) || 0)),
     days: Math.max(0, Math.floor(Number(days) || 0)),
-    createdAt: Timestamp.now(),
+    createdAt: serverTimestamp(),
   };
   const ref = await addDoc(collection(db, COLLECTION), data);
   return { id: ref.id, ...data };
@@ -66,7 +66,7 @@ export async function recordPlay({ score, days = 0, hitBy = '', maxCombo = 0, po
       hitBy: String(hitBy || '').slice(0, 24),
       maxCombo: Math.max(0, Math.floor(Number(maxCombo) || 0)),
       powerHours: Math.max(0, Math.floor(Number(powerHours) || 0)),
-      createdAt: Timestamp.now(),
+      createdAt: serverTimestamp(),
     });
   } catch {
     // Ignore — analytics must never interrupt play.

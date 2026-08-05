@@ -1,4 +1,4 @@
-import { requireAdminToken } from './_lib/verifyAdminToken.js';
+import { requireAdmin } from './_lib/requireAdmin.js';
 import { getAppUrl } from './_lib/sendEmail.js';
 import { monthlyUpdateEmail } from './_lib/emailTemplates.js';
 import { listActiveNewsAdmin } from './_lib/newsStoreAdmin.js';
@@ -17,7 +17,7 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed' });
   }
-  if (!requireAdminToken(req, res)) return;
+  if (!await requireAdmin(req, res)) return;
 
   const { month, practiceName, odsCode } = req.body || {};
   if (!month || typeof month !== 'string') {

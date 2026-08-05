@@ -46,6 +46,9 @@ Useful commands:
   budget and the input fingerprint.
 - `npm test` — run the Node test suite.
 
+Administrator authentication setup and access-management commands are
+documented in [`docs/ADMIN_AUTH_SETUP.md`](docs/ADMIN_AUTH_SETUP.md).
+
 Key implementation files:
 
 - Runtime repositories: `src/data/nationalDataRepository.js` and

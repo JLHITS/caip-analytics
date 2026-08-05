@@ -1,4 +1,4 @@
-import { requireAdminToken } from './_lib/verifyAdminToken.js';
+import { requireAdmin } from './_lib/requireAdmin.js';
 import { getAppUrl, sendEmail } from './_lib/sendEmail.js';
 import {
   verificationEmail,
@@ -86,7 +86,7 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed' });
   }
-  if (!requireAdminToken(req, res)) return;
+  if (!await requireAdmin(req, res)) return;
 
   const { type, email, month, practiceName, odsCode } = req.body || {};
   if (!VALID_TYPES.includes(type)) {

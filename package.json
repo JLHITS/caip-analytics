@@ -8,6 +8,7 @@
     "preprocess": "node scripts/preprocess-data.js --datasets=all --verify",
     "preprocess:appointments": "node scripts/preprocess-data.js --datasets=appointments --verify",
     "verify:data": "node scripts/verify-data-artifacts.js --datasets=all",
+    "admin:access": "node scripts/manage-admin-access.js",
     "build": "node scripts/preprocess-if-needed.js && vite build",
     "lint": "eslint .",
     "test": "node --test tests/*.test.js",

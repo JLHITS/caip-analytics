@@ -1,4 +1,4 @@
-import { requireAdminToken } from './_lib/verifyAdminToken.js';
+import { requireAdmin } from './_lib/requireAdmin.js';
 import {
   listVerifiedSubscribers,
   logDispatch,
@@ -35,7 +35,9 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed' });
   }
-  if (!requireAdminToken(req, res)) return;
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const triggeredBy = admin.email || admin.uid;
 
   const {
     type,
@@ -117,7 +119,7 @@ export default async function handler(req, res) {
     }
 
     const dispatchId = await logDispatch({
-      triggeredBy: 'admin',
+      triggeredBy,
       type,
       subject: String(subject || '').trim() || null,
       heading: String(heading || '').trim() || null,

@@ -7,7 +7,7 @@
  * from the month label shown in the UI/admin tooling.
  */
 
-import { doc, getDoc, setDoc, getDocs, deleteDoc, addDoc, increment, serverTimestamp, Timestamp, collection } from 'firebase/firestore';
+import { doc, getDoc, setDoc, getDocs, deleteDoc, addDoc, increment, serverTimestamp, collection } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
 // Global running-stats document. Holds lifetime counters that survive the
@@ -71,7 +71,7 @@ export async function saveAnalysis({
       cacheKey,
       scope,
       analysis,
-      generatedAt: Timestamp.now(),
+      generatedAt: serverTimestamp(),
       promptVersion: PROMPT_VERSION,
     });
 
@@ -544,7 +544,7 @@ export async function consumeBetaCode(code, odsCode) {
     const docRef = doc(db, 'beta-access-codes', code);
     await setDoc(docRef, {
       used: true,
-      usedAt: Timestamp.now(),
+      usedAt: serverTimestamp(),
       usedBy: odsCode,
     }, { merge: true });
     return true;

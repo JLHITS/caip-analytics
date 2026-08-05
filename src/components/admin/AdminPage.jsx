@@ -24,6 +24,12 @@ import {
   seedDefaultNews,
 } from '../../utils/newsStorage';
 import { MONTHS_NEWEST_FIRST } from '../../assets/appt/index.js';
+import {
+  adminFetch,
+  signInAsAdmin,
+  signOutAdmin,
+  watchAdminSession,
+} from '../../firebase/adminAuth.js';
 
 /**
  * Tab groups for the full admin page. Analytics is read-only reporting;
@@ -70,9 +76,9 @@ const TAB_COUNTS = {
 };
 
 const AdminPage = () => {
-  const [password, setPassword] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-  const [authed, setAuthed] = useState(false);
+  const [adminUser, setAdminUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [activeGroup, setActiveGroup] = useState('analytics');
   const [activeTab, setActiveTab] = useState('dashboard');
 
@@ -151,17 +157,17 @@ const AdminPage = () => {
   const [lastTestRecipient, setLastTestRecipient] = useState('');
   const [sendingTestType, setSendingTestType] = useState('');
 
-  // On mount: resume an existing admin session if the token is still valid
+  const authed = Boolean(adminUser);
+
+  // Resolve the Firebase session and verify the latest server-managed admin
+  // custom claim before rendering or loading protected data.
   useEffect(() => {
-    const token = sessionStorage.getItem('adminToken');
-    if (!token) return;
-    fetch('/api/admin-verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token }),
-    })
-      .then(r => { if (r.ok) setAuthed(true); else sessionStorage.removeItem('adminToken'); })
-      .catch(() => sessionStorage.removeItem('adminToken'));
+    const unsubscribe = watchAdminSession(({ user, error }) => {
+      setAdminUser(user);
+      setAuthError(error?.message || '');
+      setAuthReady(true);
+    });
+    return unsubscribe;
   }, []);
 
   // Keep the tab and its group in step, whichever one the user changed.
@@ -178,30 +184,20 @@ const AdminPage = () => {
     }
   }, [activeTab]);
 
-  const handleLogout = () => {
-    sessionStorage.removeItem('adminToken');
-    setAuthed(false);
-    setPassword('');
+  const handleLogout = async () => {
+    setAuthError('');
+    await signOutAdmin();
   };
 
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    if (!password.trim()) { setPasswordError('Please enter a password.'); return; }
+  const handleLogin = async () => {
     setLoginLoading(true);
-    setPasswordError('');
+    setAuthError('');
     try {
-      const res = await fetch('/api/admin-auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      const data = await res.json();
-      if (!res.ok) { setPasswordError(data.error || 'Authentication failed.'); return; }
-      sessionStorage.setItem('adminToken', data.token);
-      setAuthed(true);
-      setPassword('');
-    } catch {
-      setPasswordError('Unable to reach authentication server.');
+      const user = await signInAsAdmin();
+      setAdminUser(user);
+    } catch (error) {
+      if (error?.code === 'auth/popup-closed-by-user') return;
+      setAuthError(error?.message || 'Unable to sign in with Google.');
     } finally {
       setLoginLoading(false);
     }
@@ -270,12 +266,10 @@ const AdminPage = () => {
    * the news item failed to save.
    */
   const notifyNewsItem = async (newsId, headline) => {
-    const token = sessionStorage.getItem('adminToken');
-    if (!token) return ' (not emailed — admin session expired)';
     try {
-      const res = await fetch('/api/send-broadcast', {
+      const res = await adminFetch('/api/send-broadcast', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'news-digest', newsIds: [newsId], heading: headline }),
       });
       const data = await res.json().catch(() => ({}));
@@ -362,14 +356,12 @@ const AdminPage = () => {
   };
 
   const fetchSubscriptions = useCallback(async () => {
-    const token = sessionStorage.getItem('adminToken');
-    if (!token) { setSubsError('Not authenticated.'); return; }
     setSubsLoading(true);
     setSubsError('');
     try {
-      const res = await fetch('/api/subscriptions-list', {
+      const res = await adminFetch('/api/subscriptions-list', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
       });
       const data = await res.json();
       if (!res.ok) { setSubsError(data.error || 'Failed to load subscriptions.'); return; }
@@ -384,14 +376,12 @@ const AdminPage = () => {
   }, []);
 
   const handlePreviewAudience = async () => {
-    const token = sessionStorage.getItem('adminToken');
-    if (!token) return;
     setSendResult(null);
     setSendDryRun(null);
     try {
-      const res = await fetch('/api/send-monthly-update', {
+      const res = await adminFetch('/api/send-monthly-update', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ month: updateMonth, dryRun: true }),
       });
       const data = await res.json();
@@ -405,14 +395,12 @@ const AdminPage = () => {
   const handleSendMonthlyUpdate = async () => {
     if (!updateMonth) { setSendResult({ type: 'error', message: 'Choose a month first.' }); return; }
     if (!confirmSend) { setConfirmSend(true); return; }
-    const token = sessionStorage.getItem('adminToken');
-    if (!token) return;
     setSending(true);
     setSendResult(null);
     try {
-      const res = await fetch('/api/send-monthly-update', {
+      const res = await adminFetch('/api/send-monthly-update', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ month: updateMonth }),
       });
       const data = await res.json();
@@ -435,17 +423,15 @@ const AdminPage = () => {
 
   const handleLoadPreview = async () => {
     if (!updateMonth) { setPreviewError('Choose a month first.'); return; }
-    const token = sessionStorage.getItem('adminToken');
-    if (!token) { setPreviewError('Not authenticated.'); return; }
     setPreviewLoading(true);
     setPreviewError('');
     setPreviewHtml('');
     setPreviewSubject('');
     setPreviewMeta(null);
     try {
-      const res = await fetch('/api/preview-monthly-update', {
+      const res = await adminFetch('/api/preview-monthly-update', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ month: updateMonth }),
       });
       const data = await res.json();
@@ -494,17 +480,12 @@ const AdminPage = () => {
     : broadcastNewsIds.length > 0;
 
   const callBroadcast = useCallback(async (extra, { busyLabel } = {}) => {
-    const token = sessionStorage.getItem('adminToken');
-    if (!token) {
-      setBroadcastResult({ type: 'error', message: 'Not authenticated.' });
-      return null;
-    }
     setBroadcastBusy(busyLabel || 'working');
     setBroadcastResult(null);
     try {
-      const res = await fetch('/api/send-broadcast', {
+      const res = await adminFetch('/api/send-broadcast', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...buildBroadcastPayload(), ...extra }),
       });
       const data = await res.json().catch(() => ({}));
@@ -572,8 +553,6 @@ const AdminPage = () => {
 
   const handleSendTestUpdate = async () => {
     if (!updateMonth) { setTestEmailResult({ type: 'error', message: 'Choose a month first.' }); return; }
-    const token = sessionStorage.getItem('adminToken');
-    if (!token) { setTestEmailResult({ type: 'error', message: 'Not authenticated.' }); return; }
     const requested = window.prompt(`Send a test ${updateMonth} update email to:`, lastTestRecipient || '');
     if (requested === null) return;
     const email = requested.trim();
@@ -581,9 +560,9 @@ const AdminPage = () => {
     setSendingTest(true);
     setTestEmailResult(null);
     try {
-      const res = await fetch('/api/send-test-email', {
+      const res = await adminFetch('/api/send-test-email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'monthly-update', email, month: updateMonth }),
       });
       const data = await res.json().catch(() => ({}));
@@ -611,12 +590,6 @@ const AdminPage = () => {
   };
 
   const handleSendTestEmail = async (type) => {
-    const token = sessionStorage.getItem('adminToken');
-    if (!token) {
-      setTestEmailResult({ type: 'error', message: 'Not authenticated.' });
-      return;
-    }
-
     const promptLabel = {
       verification: 'Send test verification email to:',
       'monthly-update': `Send test ${updateMonth || 'monthly update'} email to:`,
@@ -638,9 +611,9 @@ const AdminPage = () => {
       const body = type === 'monthly-update'
         ? { type, email, month: updateMonth }
         : { type, email };
-      const res = await fetch('/api/send-test-email', {
+      const res = await adminFetch('/api/send-test-email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
@@ -793,18 +766,23 @@ const AdminPage = () => {
                   Admin
                 </h1>
                 <p className="text-xs text-white/70 truncate">
-                  {authed ? currentGroup.description : 'Restricted area — password required'}
+                  {authed ? currentGroup.description : 'Restricted area — approved account required'}
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               {authed && (
-                <button
-                  onClick={handleLogout}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white/10 hover:bg-white/20 transition-colors"
-                >
-                  <LogOut size={13} /> <span className="hidden sm:inline">Sign out</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <span className="hidden md:inline text-xs text-white/70 max-w-52 truncate">
+                    {adminUser.email}
+                  </span>
+                  <button
+                    onClick={handleLogout}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white/10 hover:bg-white/20 transition-colors"
+                  >
+                    <LogOut size={13} /> <span className="hidden sm:inline">Sign out</span>
+                  </button>
+                </div>
               )}
               <a
                 href="/"
@@ -842,30 +820,35 @@ const AdminPage = () => {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        {!authed ? (
+        {!authReady ? (
+          <div className="max-w-xs mx-auto py-20 text-center">
+            <RefreshCw className="mx-auto text-slate-400 mb-3 animate-spin" size={28} />
+            <p className="text-sm text-slate-600">Checking administrator session…</p>
+          </div>
+        ) : !authed ? (
           <div className="max-w-xs mx-auto py-16">
             <div className="text-center mb-6">
               <Lock className="mx-auto text-slate-400 mb-2" size={32} />
-              <p className="text-sm text-slate-600">Enter admin password to continue</p>
+              <p className="text-sm text-slate-700 font-medium">Sign in to CAIP Admin</p>
+              <p className="text-xs text-slate-500 mt-1">Only approved Google accounts can continue.</p>
             </div>
-            <form onSubmit={handleLogin} className="space-y-3">
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Admin password"
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
-                autoFocus
-              />
-              {passwordError && <p className="text-xs text-red-600">{passwordError}</p>}
+            <div className="space-y-3">
+              {authError && (
+                <div className="flex items-start gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                  <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                  <span>{authError}</span>
+                </div>
+              )}
               <button
-                type="submit"
+                type="button"
+                onClick={handleLogin}
                 disabled={loginLoading}
-                className="w-full py-2 bg-slate-800 text-white text-sm font-medium rounded-lg hover:bg-slate-900 transition-colors disabled:opacity-50"
+                className="w-full py-2.5 bg-slate-800 text-white text-sm font-medium rounded-lg hover:bg-slate-900 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
               >
-                {loginLoading ? 'Verifying...' : 'Unlock'}
+                {loginLoading ? <RefreshCw size={15} className="animate-spin" /> : <Shield size={15} />}
+                {loginLoading ? 'Signing in…' : 'Continue with Google'}
               </button>
-            </form>
+            </div>
           </div>
         ) : (
           <>
