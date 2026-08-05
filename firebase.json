@@ -1,4 +1,16 @@
 {
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "CAIP.app",
+        "supportEmail": "jason.gomez@nhs.net",
+        "authorizedRedirectUris": [
+          "https://caip.app",
+          "https://www.caip.app"
+        ]
+      }
+    }
+  },
   "firestore": {
     "rules": "firestore.rules"
   }
