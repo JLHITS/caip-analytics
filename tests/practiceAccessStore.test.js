@@ -1,5 +1,6 @@
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 
 import {
@@ -133,6 +134,20 @@ test('production-style store creation fails closed when durable storage is unava
     (error) => error?.code === 'inspector_temporarily_unavailable' && error.status === 503,
   );
   assert.equal(createInspectionStore({ allowMemory: true }).kind, 'memory');
+});
+
+test('Firebase Admin remains loadable without synchronous ESM interop', () => {
+  const probe = spawnSync(process.execPath, [
+    '--no-experimental-require-module',
+    '--input-type=commonjs',
+    '--eval',
+    "require('firebase-admin/auth'); require('firebase-admin/firestore');",
+  ], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+  });
+
+  assert.equal(probe.status, 0, probe.stderr || probe.stdout);
 });
 
 test('client IP parsing uses the trusted first forwarded value and bounds it', () => {
