@@ -9,11 +9,14 @@ import {
   consumeInspectionLimits,
   createInspectionStore,
   hmacKey,
+  isProductionDeployment,
   publicCacheKey,
   readClientIp,
 } from '../api/_lib/practiceAccess/store.js';
 
 const originalFirebaseServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT;
+const originalNodeEnv = process.env.NODE_ENV;
+const originalVercelEnv = process.env.VERCEL_ENV;
 
 beforeEach(() => {
   clearMemoryInspectionStore();
@@ -23,6 +26,10 @@ afterEach(() => {
   clearMemoryInspectionStore();
   if (originalFirebaseServiceAccount === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT;
   else process.env.FIREBASE_SERVICE_ACCOUNT = originalFirebaseServiceAccount;
+  if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = originalNodeEnv;
+  if (originalVercelEnv === undefined) delete process.env.VERCEL_ENV;
+  else process.env.VERCEL_ENV = originalVercelEnv;
 });
 
 test('memory inspection cache and ODS cache honour TTLs', async () => {
@@ -134,6 +141,21 @@ test('production-style store creation fails closed when durable storage is unava
     (error) => error?.code === 'inspector_temporarily_unavailable' && error.status === 503,
   );
   assert.equal(createInspectionStore({ allowMemory: true }).kind, 'memory');
+});
+
+test('Vercel environment takes precedence when detecting production', () => {
+  process.env.NODE_ENV = 'production';
+  process.env.VERCEL_ENV = 'preview';
+  assert.equal(isProductionDeployment(), false);
+
+  process.env.VERCEL_ENV = 'production';
+  assert.equal(isProductionDeployment(), true);
+
+  delete process.env.VERCEL_ENV;
+  assert.equal(isProductionDeployment(), true);
+
+  process.env.NODE_ENV = 'development';
+  assert.equal(isProductionDeployment(), false);
 });
 
 test('Firebase Admin remains loadable without synchronous ESM interop', () => {

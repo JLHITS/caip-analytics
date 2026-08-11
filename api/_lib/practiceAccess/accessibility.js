@@ -11,7 +11,10 @@ export const ACCESSIBILITY_AUDIT_TIMEOUT_MS = 6_000;
 export const ACCESSIBILITY_QUEUE_TIMEOUT_MS = 45_000;
 
 const MIN_TEST_TIMEOUT_MS = 25;
-const WORKER_STARTUP_TIMEOUT_MS = 10_000;
+// Cold serverless instances and parallel test workers can spend several
+// seconds loading JSDOM and axe before the worker becomes ready. This budget is
+// separate from both queue wait and the hard per-audit runtime limit.
+const WORKER_STARTUP_TIMEOUT_MS = 30_000;
 const WORKER_IDLE_TIMEOUT_MS = 30_000;
 const AUDIT_WORKER_URL = new URL('./accessibilityWorker.js', import.meta.url);
 
