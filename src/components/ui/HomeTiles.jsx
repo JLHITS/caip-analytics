@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight, BarChart3, Activity, Users, Upload,
   AlertTriangle, Sparkles, Info, FileSpreadsheet, Heart,
+  ScanSearch, ShieldCheck, Globe2,
 } from 'lucide-react';
 import logo from '../../assets/logo.png';
+import { validatePracticeWebsiteInput } from '../../utils/practiceAccessClient';
 
 /**
  * Home page tile grid. One prominent "Demand & Capacity" hero tile (national
@@ -71,8 +73,24 @@ const HomeTiles = ({
         disabled={!disclaimerAccepted}
       />
 
+      <PracticeAccessHomePanel
+        disabled={!disclaimerAccepted}
+        onSubmit={(initialUrl) => onSelectTool({
+          dataSource: 'practice-access',
+          mainTab: 'inspector',
+          initialUrl,
+        })}
+      />
+
       {/* Secondary tiles row — local tools, all four on one row from lg up */}
-      <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="mt-7 mb-3 flex items-center gap-3" aria-hidden="true">
+        <div className="h-px flex-1 bg-slate-200" />
+        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">
+          Local analysis tools
+        </span>
+        <div className="h-px flex-1 bg-slate-200" />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <SecondaryTile
           accent="purple"
           icon={Activity}
@@ -122,9 +140,9 @@ const HomeTiles = ({
               <h4 className="text-base font-bold text-slate-900">Before you continue</h4>
             </div>
             <p className="text-sm text-slate-600 mb-4 leading-relaxed">
-              This tool supports GP practices and PCNs with demand and capacity analysis for
-              decision-making. It is <strong>not intended for performance monitoring or
-              management oversight</strong>.
+              CAIP provides improvement and planning tools for general practice. Its outputs
+              are <strong>not official performance, compliance or regulatory assessments</strong>,
+              and patient-identifiable information should never be entered or uploaded.
             </p>
             <button
               onClick={onAcceptDisclaimer}
@@ -140,6 +158,101 @@ const HomeTiles = ({
 };
 
 /* ----------------------------- Featured tile ---------------------------- */
+
+const PracticeAccessHomePanel = ({ disabled, onSubmit }) => {
+  const [website, setWebsite] = useState('');
+  const [error, setError] = useState('');
+
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    if (disabled) return;
+
+    const validation = validatePracticeWebsiteInput(website);
+    if (!validation.valid) {
+      setError(validation.error);
+      return;
+    }
+
+    setError('');
+    onSubmit(validation.submitted);
+  };
+
+  return (
+    <section
+      aria-labelledby="practice-access-home-title"
+      className={`relative mt-5 overflow-hidden rounded-3xl border-2 border-cyan-200 bg-gradient-to-br from-white via-cyan-50/70 to-blue-50 shadow-sm ${disabled ? 'opacity-60' : ''}`}
+    >
+      <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-cyan-200/40 blur-3xl" />
+      <div className="relative grid gap-6 p-6 sm:p-7 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:gap-9">
+        <div>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-cyan-800">
+              <ScanSearch size={11} aria-hidden="true" />
+              Website access tool
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 ring-1 ring-emerald-200">
+              <ShieldCheck size={11} aria-hidden="true" />
+              Public pages only
+            </span>
+          </div>
+          <div className="flex items-start gap-3.5">
+            <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-cyan-100 text-cyan-800 sm:flex">
+              <Globe2 size={23} aria-hidden="true" />
+            </div>
+            <div>
+              <h2 id="practice-access-home-title" className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                Practice Access Inspector
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                Check how easy it is for patients to find, understand and use the access routes on a GP practice website.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate className="rounded-2xl border border-white/80 bg-white/90 p-4 shadow-sm sm:p-5">
+          <label htmlFor="practice-access-home-url" className="block text-sm font-bold text-slate-800">
+            Enter your GP practice website
+          </label>
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+            <input
+              id="practice-access-home-url"
+              type="url"
+              inputMode="url"
+              autoComplete="url"
+              value={website}
+              onChange={(event) => {
+                setWebsite(event.target.value);
+                if (error) setError('');
+              }}
+              disabled={disabled}
+              aria-invalid={Boolean(error)}
+              aria-describedby={`practice-access-home-help${error ? ' practice-access-home-error' : ''}`}
+              placeholder="www.yourpractice.nhs.uk"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-[#005EB8] focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed"
+            />
+            <button
+              type="submit"
+              disabled={disabled}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#005EB8] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#003087] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005EB8] focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+            >
+              Run access inspection
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <p id="practice-access-home-help" className="mt-2 text-xs leading-relaxed text-slate-500">
+            The inspector only checks publicly available website pages. It does not access clinical systems or patient information.
+          </p>
+          {error && (
+            <p id="practice-access-home-error" role="alert" className="mt-2 text-sm font-medium text-red-700">
+              {error}
+            </p>
+          )}
+        </form>
+      </div>
+    </section>
+  );
+};
 
 const FEATURE_PILLS = [
   { label: 'Appointments', tone: 'blue' },
@@ -269,7 +382,7 @@ const ACCENTS = {
   },
 };
 
-const SecondaryTile = ({ accent, icon: Icon, title, description, tag, onClick, disabled }) => {
+const SecondaryTile = ({ accent, icon, title, description, tag, onClick, disabled }) => {
   const a = ACCENTS[accent] || ACCENTS.slate;
   const isLegacy = tag?.toLowerCase() === 'legacy';
 
@@ -282,7 +395,7 @@ const SecondaryTile = ({ accent, icon: Icon, title, description, tag, onClick, d
     >
       <div className="flex items-start justify-between gap-3 mb-4">
         <div className={`w-11 h-11 rounded-xl flex items-center justify-center transition-colors ${a.iconBg} ${disabled ? '' : a.iconHover}`}>
-          <Icon size={20} />
+          {React.createElement(icon, { size: 20, 'aria-hidden': true })}
         </div>
         {tag && (
           <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-bold tracking-wide uppercase ${a.chip}`}>

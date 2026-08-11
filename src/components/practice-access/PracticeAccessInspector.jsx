@@ -1,0 +1,521 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Globe2,
+  Loader2,
+  LockKeyhole,
+  RotateCcw,
+  ScanSearch,
+  ShieldCheck,
+} from 'lucide-react';
+import Card from '../ui/Card';
+import InspectionProgress from './InspectionProgress';
+import InspectionReport from './InspectionReport';
+import {
+  inspectPracticeWebsite,
+  validateOdsCode,
+  validatePracticeWebsiteInput,
+} from '../../utils/practiceAccessClient';
+import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../../utils/localToolAnalytics';
+
+const STARTING_STAGE = Object.freeze({
+  id: 'starting',
+  label: 'Starting inspection',
+  message: 'Connecting securely to the inspection service.',
+  status: 'current',
+});
+
+const stageId = (stage) => {
+  const explicit = String(stage?.id || '').trim();
+  if (explicit) return explicit;
+  const fromLabel = String(stage?.label || 'inspection-stage')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  return fromLabel || `stage-${Date.now()}`;
+};
+
+const mergeProgressStage = (previous, incoming) => {
+  const id = stageId(incoming);
+  const nextStage = {
+    id,
+    label: String(incoming?.label || 'Inspection step'),
+    message: String(incoming?.message || ''),
+    ...(incoming?.completed !== undefined ? { completed: incoming.completed } : {}),
+    ...(incoming?.total !== undefined ? { total: incoming.total } : {}),
+    status: 'current',
+  };
+  const existingIndex = previous.findIndex((stage) => stage.id === id);
+  const settled = previous.map((stage) => (
+    stage.status === 'current' && stage.id !== id ? { ...stage, status: 'done' } : stage
+  ));
+
+  if (existingIndex === -1) return [...settled, nextStage];
+  return settled.map((stage, index) => (index === existingIndex ? { ...stage, ...nextStage } : stage));
+};
+
+const isValidationFailure = (report) => (
+  report?.status === 'validation_failed'
+  || String(report?.validation?.state || '').toLowerCase() === 'unable'
+);
+
+function InspectorForm({
+  url,
+  onUrlChange,
+  onSubmit,
+  urlError,
+  inputRef,
+  submitting = false,
+}) {
+  const errorId = urlError ? 'practice-access-url-error' : undefined;
+  return (
+    <form onSubmit={onSubmit} noValidate>
+      <label htmlFor="practice-access-url" className="block text-sm font-bold text-slate-800">
+        Enter your GP practice website
+      </label>
+      <p id="practice-access-url-help" className="mt-1 text-sm text-slate-500">
+        You can enter a full web address or just the domain, for example examplemedicalpractice.nhs.uk.
+      </p>
+      <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+        <div className="min-w-0 flex-1">
+          <div className="relative">
+            <Globe2 size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <input
+              ref={inputRef}
+              id="practice-access-url"
+              type="text"
+              inputMode="url"
+              autoComplete="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck="false"
+              value={url}
+              onChange={(event) => onUrlChange(event.target.value)}
+              aria-invalid={Boolean(urlError)}
+              aria-describedby={['practice-access-url-help', errorId].filter(Boolean).join(' ')}
+              placeholder="www.yourpractice.nhs.uk"
+              disabled={submitting}
+              className={`w-full rounded-xl border bg-white py-3 pl-10 pr-4 text-base text-slate-900 shadow-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 disabled:cursor-wait disabled:bg-slate-50 ${
+                urlError
+                  ? 'border-red-400 focus:border-red-500 focus:ring-red-500/25'
+                  : 'border-slate-300 focus:border-blue-500 focus:ring-blue-500/25'
+              }`}
+            />
+          </div>
+          {urlError && <p id={errorId} className="mt-1.5 text-sm font-medium text-red-700" role="alert">{urlError}</p>}
+        </div>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#005EB8] px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#003087] disabled:cursor-wait disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+        >
+          {submitting ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ScanSearch size={18} aria-hidden="true" />}
+          Run access inspection
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ValidationFailure({ report, odsCode, onOdsCodeChange, odsError, onRetry, onEditWebsite }) {
+  const validation = report?.validation || {};
+  const evidence = Array.isArray(validation.evidence) ? validation.evidence : [];
+  return (
+    <div className="mx-auto max-w-3xl space-y-5">
+      <Card className="border-2 border-amber-200 bg-gradient-to-br from-amber-50 via-white to-orange-50 p-5 sm:p-6">
+        <div className="flex items-start gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+            <AlertCircle size={22} aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-slate-900">We could not confidently match this website to an active NHS GP practice.</h1>
+            {validation.reason && <p className="mt-2 text-sm leading-relaxed text-slate-600">{validation.reason}</p>}
+            {evidence.length > 0 && (
+              <div className="mt-4 rounded-lg border border-amber-200 bg-white/80 p-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-amber-800">What the validator found</p>
+                <ul className="mt-2 space-y-1 text-sm text-slate-700">
+                  {evidence.map((item, index) => <li key={`${String(item)}-${index}`} className="flex gap-2"><span aria-hidden="true">•</span><span>{typeof item === 'string' ? item : JSON.stringify(item)}</span></li>)}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      <Card className="p-5 sm:p-6">
+        <h2 className="font-bold text-slate-900">Try an ODS code</h2>
+        <p className="mt-1 text-sm leading-relaxed text-slate-500">
+          Enter the practice’s ODS code. We will validate the code against organisation data and compare it with the submitted website.
+        </p>
+        <form onSubmit={onRetry} className="mt-4" noValidate>
+          <label htmlFor="practice-access-ods-code" className="block text-sm font-semibold text-slate-700">Practice ODS code</label>
+          <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+            <input
+              id="practice-access-ods-code"
+              type="text"
+              inputMode="text"
+              autoCapitalize="characters"
+              autoComplete="off"
+              value={odsCode}
+              onChange={(event) => onOdsCodeChange(event.target.value.toUpperCase())}
+              aria-invalid={Boolean(odsError)}
+              aria-describedby={odsError ? 'practice-access-ods-error' : undefined}
+              placeholder="e.g. A81001"
+              maxLength={10}
+              className={`min-h-11 flex-1 rounded-xl border bg-white px-3.5 py-2.5 font-mono text-base uppercase tracking-wide text-slate-900 focus:outline-none focus:ring-2 ${
+                odsError
+                  ? 'border-red-400 focus:border-red-500 focus:ring-red-500/25'
+                  : 'border-slate-300 focus:border-blue-500 focus:ring-blue-500/25'
+              }`}
+            />
+            <button
+              type="submit"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#005EB8] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#003087] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            >
+              <RotateCcw size={16} aria-hidden="true" /> Try again with ODS code
+            </button>
+          </div>
+          {odsError && <p id="practice-access-ods-error" className="mt-1.5 text-sm font-medium text-red-700" role="alert">{odsError}</p>}
+        </form>
+        <div className="mt-4 border-t border-slate-100 pt-4">
+          <button
+            type="button"
+            onClick={onEditWebsite}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+          >
+            <ArrowLeft size={15} aria-hidden="true" /> Check the website address
+          </button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function InspectionError({ error, onRetry, onEditWebsite }) {
+  return (
+    <div className="mx-auto max-w-2xl">
+      <Card className="border-2 border-red-200 bg-red-50/60 p-5 sm:p-6" role="alert">
+        <div className="flex items-start gap-3">
+          <AlertCircle size={22} className="mt-0.5 shrink-0 text-red-600" aria-hidden="true" />
+          <div>
+            <h1 className="text-xl font-bold text-red-950">The inspection could not be completed</h1>
+            <p className="mt-2 text-sm leading-relaxed text-red-900">{error?.message || 'Please try again.'}</p>
+            {error?.code && <p className="mt-2 text-xs text-red-700">Reference: {error.code}</p>}
+            <div className="mt-5 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-red-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
+              >
+                <RotateCcw size={16} aria-hidden="true" /> Retry inspection
+              </button>
+              <button
+                type="button"
+                onClick={onEditWebsite}
+                className="rounded-lg border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-800 hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
+              >
+                Change website address
+              </button>
+            </div>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/**
+ * Public tool surface. Supplying `initialUrl` starts an inspection immediately;
+ * omit it to show the website form. All outbound work is delegated to the
+ * server API, and the active request is aborted when this component unmounts.
+ */
+export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlConsumed, onExit }) {
+  const [url, setUrl] = useState(() => String(initialUrl || '').trim());
+  const [odsCode, setOdsCode] = useState('');
+  const [urlError, setUrlError] = useState('');
+  const [odsError, setOdsError] = useState('');
+  const [requestError, setRequestError] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [report, setReport] = useState(null);
+  const [isRunning, setIsRunning] = useState(false);
+  const [progressStages, setProgressStages] = useState([]);
+
+  const controllerRef = useRef(null);
+  const requestGenerationRef = useRef(0);
+  const urlInputRef = useRef(null);
+  const resultRef = useRef(null);
+
+  const executeInspection = useCallback(async (rawUrl, rawOdsCode = '') => {
+    const urlValidation = validatePracticeWebsiteInput(rawUrl);
+    if (!urlValidation.valid) {
+      setUrlError(urlValidation.error);
+      window.setTimeout(() => urlInputRef.current?.focus(), 0);
+      return;
+    }
+
+    const odsValidation = validateOdsCode(rawOdsCode);
+    if (!odsValidation.valid) {
+      setOdsError(odsValidation.error);
+      return;
+    }
+
+    controllerRef.current?.abort('A newer inspection was started');
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const generation = requestGenerationRef.current + 1;
+    requestGenerationRef.current = generation;
+
+    setUrlError('');
+    setOdsError('');
+    setRequestError(null);
+    setNotice('');
+    setReport(null);
+    setProgressStages([{ ...STARTING_STAGE }]);
+    setIsRunning(true);
+
+    try {
+      const nextReport = await inspectPracticeWebsite({
+        url: urlValidation.submitted,
+        odsCode: odsValidation.odsCode,
+        signal: controller.signal,
+        onProgress: (stage) => {
+          if (requestGenerationRef.current !== generation || controller.signal.aborted) return;
+          setProgressStages((previous) => mergeProgressStage(previous, stage));
+        },
+      });
+
+      if (requestGenerationRef.current !== generation || controller.signal.aborted) return;
+      setReport(nextReport);
+      if (nextReport?.normalizedUrl) setUrl(nextReport.normalizedUrl);
+
+      const completionStatus = String(nextReport?.status || '').trim().toLowerCase();
+      if (completionStatus === 'complete' || completionStatus === 'partial') {
+        trackLocalToolEvent({
+          tool: LOCAL_TOOL_IDS.PRACTICE_ACCESS,
+          action: 'analysis_completed',
+          eventName: 'practice_access_analysis_completed',
+          surface: 'main',
+          source: nextReport?.cached ? 'cache' : 'live',
+          params: { type: completionStatus },
+        });
+      }
+    } catch (error) {
+      if (requestGenerationRef.current !== generation || controller.signal.aborted || error?.name === 'AbortError') return;
+      setRequestError({
+        message: error?.message || 'The inspection could not be completed. Please try again.',
+        code: error?.code || '',
+      });
+    } finally {
+      if (requestGenerationRef.current === generation) {
+        setIsRunning(false);
+        controllerRef.current = null;
+      }
+    }
+  }, []);
+
+  useEffect(() => () => {
+    requestGenerationRef.current += 1;
+    controllerRef.current?.abort('Practice Access Inspector unmounted');
+  }, []);
+
+  useEffect(() => {
+    const suppliedUrl = String(initialUrl || '').trim();
+    if (!suppliedUrl) return undefined;
+    setUrl(suppliedUrl);
+    // StrictMode runs effect setup/cleanup twice in development. Deferring the
+    // request lets the first cleanup cancel its timer before any rate-limited
+    // inspection starts; only the settled setup reaches the API.
+    const timer = window.setTimeout(() => {
+      void executeInspection(suppliedUrl, '');
+      onInitialUrlConsumed?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [initialUrl, executeInspection, onInitialUrlConsumed]);
+
+  useEffect(() => {
+    // Move assistive-technology focus to the result without scrolling the
+    // report under CAIP's sticky header.
+    if (report) {
+      resultRef.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
+  }, [report]);
+
+  const cancelInspection = () => {
+    requestGenerationRef.current += 1;
+    controllerRef.current?.abort('Inspection cancelled by user');
+    controllerRef.current = null;
+    setIsRunning(false);
+    setProgressStages([]);
+    setNotice('Inspection cancelled. You can edit the address and try again.');
+  };
+
+  const resetToForm = ({ clearUrl = false } = {}) => {
+    requestGenerationRef.current += 1;
+    controllerRef.current?.abort('Inspection reset');
+    controllerRef.current = null;
+    setIsRunning(false);
+    setReport(null);
+    setRequestError(null);
+    setProgressStages([]);
+    setOdsCode('');
+    setOdsError('');
+    setUrlError('');
+    setNotice('');
+    if (clearUrl) setUrl('');
+    window.setTimeout(() => urlInputRef.current?.focus(), 0);
+  };
+
+  const handleExit = () => {
+    cancelInspection();
+    onExit?.();
+  };
+
+  const handleReportExport = useCallback((exportFormat) => {
+    trackLocalToolEvent({
+      tool: LOCAL_TOOL_IDS.PRACTICE_ACCESS,
+      action: 'report_exported',
+      eventName: 'practice_access_report_exported',
+      surface: 'main',
+      source: report?.cached ? 'cache' : 'live',
+      params: {
+        type: exportFormat,
+        export_format: exportFormat,
+      },
+    });
+  }, [report?.cached]);
+
+  if (isRunning) {
+    return <InspectionProgress stages={progressStages} onCancel={cancelInspection} onExit={onExit ? handleExit : undefined} />;
+  }
+
+  if (report && isValidationFailure(report)) {
+    return (
+      <div ref={resultRef} tabIndex="-1" role="region" aria-label="Practice validation result" className="focus:outline-none">
+        <ValidationFailure
+          report={report}
+          odsCode={odsCode}
+          onOdsCodeChange={(value) => { setOdsCode(value); setOdsError(''); }}
+          odsError={odsError}
+          onRetry={(event) => {
+            event.preventDefault();
+            const validation = validateOdsCode(odsCode);
+            if (!validation.valid || !validation.odsCode) {
+              setOdsError(validation.error || 'Enter the practice ODS code.');
+              return;
+            }
+            void executeInspection(report.submittedUrl || url, validation.odsCode);
+          }}
+          onEditWebsite={() => resetToForm({ clearUrl: false })}
+        />
+      </div>
+    );
+  }
+
+  if (report) {
+    return (
+      <div ref={resultRef} tabIndex="-1" role="region" aria-label="Inspection results" className="focus:outline-none">
+        <InspectionReport
+          report={report}
+          onNewInspection={() => resetToForm({ clearUrl: true })}
+          onExport={handleReportExport}
+        />
+      </div>
+    );
+  }
+
+  if (requestError) {
+    return (
+      <InspectionError
+        error={requestError}
+        onRetry={() => void executeInspection(url, odsCode)}
+        onEditWebsite={() => resetToForm({ clearUrl: false })}
+      />
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      {onExit && (
+        <button
+          type="button"
+          onClick={handleExit}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+        >
+          <ArrowLeft size={15} aria-hidden="true" /> Back to tools
+        </button>
+      )}
+
+      <Card className="overflow-hidden border-2 border-blue-200 bg-gradient-to-br from-blue-50 via-white to-indigo-50 p-5 sm:p-7">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#005EB8] text-white shadow-sm">
+            <ScanSearch size={28} aria-hidden="true" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Practice Access Inspector</h1>
+              <span className="rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-700">Public websites</span>
+            </div>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
+              Check how easy it is for patients to find, understand and use the access routes on a GP practice website.
+            </p>
+          </div>
+        </div>
+      </Card>
+
+      {notice && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900" role="status">
+          {notice}
+        </div>
+      )}
+
+      <Card className="p-5 sm:p-7">
+        <InspectorForm
+          url={url}
+          onUrlChange={(value) => { setUrl(value); setUrlError(''); setNotice(''); }}
+          onSubmit={(event) => { event.preventDefault(); void executeInspection(url, ''); }}
+          urlError={urlError}
+          inputRef={urlInputRef}
+        />
+        <div className="mt-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
+          <ShieldCheck size={19} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
+          <p className="text-sm leading-relaxed text-emerald-900">
+            The inspector only checks publicly available website pages. It does not access clinical systems or patient information.
+          </p>
+        </div>
+      </Card>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Card className="p-5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+              <CheckCircle2 size={18} aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="font-bold text-slate-800">What it checks</h2>
+              <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                Access routes, opening times, online services, registration, urgent information, common tasks, accessibility, broken links and patient usability.
+              </p>
+            </div>
+          </div>
+        </Card>
+        <Card className="p-5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+              <LockKeyhole size={18} aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="font-bold text-slate-800">Safe boundaries</h2>
+              <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                It never signs in, submits patient forms, creates appointments or sends requests to the practice. Results support improvement and are not an official compliance assessment.
+              </p>
+            </div>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}

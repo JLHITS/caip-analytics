@@ -64,6 +64,7 @@ import Toast from './components/ui/Toast';
 import ImportButton from './components/ui/ImportButton';
 import PracticeLookup from './components/ui/PracticeLookup';
 import HomeTiles from './components/ui/HomeTiles';
+import PracticeAccessInspector from './components/practice-access/PracticeAccessInspector';
 import GPRunnerGame, { GPManIcon } from './components/ui/GPRunnerGame';
 import HomeNewsSubscribe from './components/ui/HomeNewsSubscribe';
 import NationalDemandCapacity from './components/NationalDemandCapacity';
@@ -78,6 +79,11 @@ import { parseCSV, extractTextFromPDF } from './utils/parsers';
 import { validateHeaders } from './utils/validators';
 import { exportDemandCapacityToExcel, restoreDemandCapacityFromExcel, validateExcelFile, generateExcelFilename } from './utils/excelUtils';
 import { createFirebaseShare, loadFirebaseShare, maybeCleanupExpiredShares } from './utils/shareUtils';
+import {
+  canEnterPracticeAccessRoute,
+  isPracticeAccessRoute,
+  normalizeRoutePath,
+} from './utils/practiceAccessRouting';
 import * as XLSX from 'xlsx';
 
 // Constants imports
@@ -203,17 +209,21 @@ export default function App() {
   const [forecastData, setForecastData] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState(null);
-  // Navigation state - two levels: dataSource (local/national) then subTab
-  const [dataSource, setDataSource] = useState(null); // null = intro, 'local', 'national'
+  // Navigation state - two levels: dataSource then subTab.
+  const [dataSource, setDataSource] = useState(null); // null = intro; local, national or practice-access
   const [mainTab, setMainTab] = useState('demand'); // Local: 'demand', 'triage', 'followup' | National: 'telephony', 'online-consultations'
+  const [initialPracticeAccessUrl, setInitialPracticeAccessUrl] = useState('');
   const lastLocalToolOpenRef = useRef({ tool: '', at: 0 });
 
   // A single navigation-level hook records genuine local-tool opens across
   // home tiles, deep links and shared dashboards. Components stay mounted
   // while hidden, so tracking on mount would over-count tools never opened.
   useEffect(() => {
-    if (dataSource !== 'local') return;
-    const tool = LOCAL_TOOL_BY_TAB[mainTab];
+    const tool = dataSource === 'practice-access'
+      ? LOCAL_TOOL_IDS.PRACTICE_ACCESS
+      : dataSource === 'local'
+        ? LOCAL_TOOL_BY_TAB[mainTab]
+        : null;
     if (!tool) return;
     const now = Date.now();
     if (lastLocalToolOpenRef.current.tool === tool && now - lastLocalToolOpenRef.current.at < 1000) return;
@@ -516,9 +526,8 @@ export default function App() {
     });
   }, [showAbout]);
 
-  // Set document title and favicon on mount
+  // Set the favicon and one-time application setup on mount.
   useEffect(() => {
-    document.title = "CAIP Analytics";
     const link = document.querySelector("link[rel~='icon']");
     if (!link) {
       const newLink = document.createElement('link');
@@ -538,9 +547,28 @@ export default function App() {
     maybeCleanupExpiredShares();
   }, []);
 
+  // Keep page metadata aligned with the active tool without relying on a
+  // routing dependency. Restore the general description on exit.
+  useEffect(() => {
+    const isPracticeAccess = dataSource === 'practice-access';
+    document.title = isPracticeAccess
+      ? 'Practice Access Inspector | CAIP Analytics'
+      : 'CAIP Analytics';
+
+    let description = document.querySelector('meta[name="description"]');
+    if (!description) {
+      description = document.createElement('meta');
+      description.name = 'description';
+      document.head.appendChild(description);
+    }
+    description.content = isPracticeAccess
+      ? 'Analyse a GP practice website for patient access routes, online services, registration, accessibility and broken links.'
+      : 'Free data analytics to help improve capacity and access in primary care.';
+  }, [dataSource]);
+
   // Auto-select tab based on URL path
   useEffect(() => {
-    const path = window.location.pathname;
+    const path = normalizeRoutePath(window.location.pathname);
 
     // Check for comparison URL first
     const compareMatch = path.match(/^\/compare\/([a-zA-Z0-9]+)$/);
@@ -552,7 +580,11 @@ export default function App() {
 
     // Named routes (must be checked before ODS code catch-all)
     const lowerPath = path.toLowerCase();
-    if (lowerPath === '/triage' || lowerPath === '/slots') {
+    if (isPracticeAccessRoute(path)) {
+      setMainTab('inspector');
+      setDataSource(canEnterPracticeAccessRoute(path, disclaimerAccepted) ? 'practice-access' : null);
+      return;
+    } else if (lowerPath === '/triage' || lowerPath === '/slots') {
       setDataSource('local');
       setMainTab('triage');
       return;
@@ -582,7 +614,25 @@ export default function App() {
       setMainTab('telephony');
       return;
     }
-  }, []);
+  }, [disclaimerAccepted]);
+
+  // The legacy app only reads most paths on first load. The inspector adds a
+  // real shareable route, so keep browser Back/Forward correct for this route
+  // and home without changing the behaviour of established tool links.
+  useEffect(() => {
+    const handlePracticeAccessHistory = () => {
+      const path = normalizeRoutePath(window.location.pathname);
+      if (isPracticeAccessRoute(path)) {
+        setMainTab('inspector');
+        setDataSource(canEnterPracticeAccessRoute(path, disclaimerAccepted) ? 'practice-access' : null);
+      } else if (path === '/' && dataSource === 'practice-access') {
+        setDataSource(null);
+      }
+    };
+
+    window.addEventListener('popstate', handlePracticeAccessHistory);
+    return () => window.removeEventListener('popstate', handlePracticeAccessHistory);
+  }, [dataSource, disclaimerAccepted]);
 
   // Handle subscription query params (?verify=, ?unsubscribe=, ?practice=X&autoAnalyze=true,
   // ?verifyResult=, ?unsubscribeResult=). Runs once on mount.
@@ -2463,7 +2513,11 @@ export default function App() {
               }}
               onLearnMore={() => setShowAbout(true)}
               onOpenTestimonial={() => setShowTestimonial(true)}
-              onSelectTool={({ dataSource: ds, mainTab: mt }) => {
+              onSelectTool={({ dataSource: ds, mainTab: mt, initialUrl = '' }) => {
+                if (ds === 'practice-access') {
+                  setInitialPracticeAccessUrl(initialUrl);
+                  window.history.pushState(null, '', '/practice-access');
+                }
                 setDataSource(ds);
                 setMainTab(mt);
                 trackDataSourceSelected(ds);
@@ -3361,6 +3415,14 @@ export default function App() {
               setDataSource(null);
               window.history.pushState(null, '', '/');
             }}
+          />
+        )}
+
+        {/* PRACTICE ACCESS INSPECTOR */}
+        {dataSource === 'practice-access' && mainTab === 'inspector' && (
+          <PracticeAccessInspector
+            initialUrl={initialPracticeAccessUrl}
+            onInitialUrlConsumed={() => setInitialPracticeAccessUrl('')}
           />
         )}
 

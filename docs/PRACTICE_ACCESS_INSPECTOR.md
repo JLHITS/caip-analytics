@@ -1,0 +1,228 @@
+# Practice Access Inspector
+
+Practice Access Inspector is a public-web review tool for NHS GP practices in
+England. It validates a submitted practice website against NHS Organisation
+Data Service (ODS) evidence, safely checks a bounded set of public pages, and
+returns deterministic, evidence-backed improvement findings.
+
+It never signs in, submits a form, enters patient details, creates an
+appointment, or sends a request to a practice. The report is a CAIP improvement
+indicator, not an NHS England, ICB, CQC, legal, contractual or regulatory
+assessment.
+
+## Request flow
+
+The React client posts the website and optional ODS code to
+`/api/practice-access-inspect`. The Vercel function streams newline-delimited
+JSON events so the interface only shows stages that the server has actually
+reached:
+
+1. Open website
+2. Verify practice
+3. Inspect public pages (including static accessibility checks)
+4. Analyse access
+5. Prepare report
+
+An inspection is stopped before the crawl when the site cannot be matched to an
+active GP practice or branch. The user can correct the address or retry with an
+ODS code. A valid but unrelated ODS code does not unlock the crawl.
+
+The server keeps the engine under `api/_lib/practiceAccess/`, split into URL and
+network safety, ODS access, page parsing, crawl discovery, accessibility,
+versioned audit rules, scoring, reporting, and storage/rate controls. The
+frontend is isolated under `src/components/practice-access/` with reusable
+client and export helpers in `src/utils/`.
+
+## URL and crawler safety
+
+Submitted URLs are treated as hostile input.
+
+- Missing schemes default to HTTPS; only HTTP and HTTPS on their standard ports
+  are accepted.
+- Credentials, localhost/internal hostnames, private/reserved/loopback/
+  link-local addresses, cloud metadata destinations, IPv4-mapped private IPv6,
+  and non-HTML initial responses are rejected.
+- Every redirect is normalised, resolved and checked again. All DNS answers
+  must be public, and the approved address is pinned into the actual HTTP/TLS
+  connection to close the DNS-rebinding gap.
+- Redirects, request duration, response bytes, total attempts, pages, crawl
+  depth, external reachability checks and overall inspection time are bounded.
+- Connections do not retain cookies, scripts are never executed, forms are
+  recorded only as page facts, and login/account routes and file downloads are
+  excluded from the crawl.
+- Same-site HTML pages are prioritised by patient-access relevance. Important
+  external destinations may receive a bounded reachability check but are never
+  recursively crawled.
+
+Default limits are configured in `api/_lib/practiceAccess/constants.js`. The
+initial release allows up to 20 relevant HTML pages, three same-site requests
+at a time, roughly 30 total HTTP attempts, eight seconds per individual
+request, and a 150-second internal deadline. Vercel allows the route up to 300
+seconds so a partial report can still be assembled cleanly near the deadline.
+
+## Practice validation
+
+The matcher uses the open NHS ODS ORD API at the fixed NHS production host.
+ODS requests are serialised below the published five-requests-per-second
+guidance and cached.
+
+- `Verified GP practice` requires a strong authoritative match, normally the
+  submitted domain matching an active ODS website contact for a GP practice.
+- `Likely GP practice` requires strong website evidence plus a probable active
+  ODS match, such as practice name with postcode or telephone agreement.
+- `Unable to verify` stops the crawl and offers the ODS-code fallback.
+
+Active GP practices require the expected ODS GP roles. Branch records are
+checked as branches and must relate back to an appropriate active practice.
+Name, postcode, telephone, published ODS code, domain and GP-service signals
+are retained only as small structured facts for matching.
+
+## Accessibility and audit rules
+
+Fetched HTML is parsed without executing page code. Before accessibility
+analysis, scripts, frames, objects, embeds, event-handler attributes and refresh
+instructions are removed. `axe-core` runs against an inert JSDOM document for
+structural rules such as names, labels, language, landmarks and alternative
+text.
+
+To keep this work bounded on hostile or unusually complex pages, accessibility
+analysis accepts at most 250 KiB and 2,500 elements per page. JSDOM and
+`axe-core` execute in an isolated worker with a six-second end-to-end limit;
+the worker is terminated on timeout and the check is reported as unable to
+test rather than holding the API process open.
+
+Static automation cannot prove WCAG 2.2 AA. Colour contrast, visual focus,
+keyboard order, responsive reflow, tap targets, overlays, JavaScript-only menus
+and third-party/authenticated journeys are explicitly returned as manual review
+or unable to test. A single observation of an online consultation route never
+claims availability throughout core hours; the report records the Europe/
+London observation time and calls for repeated testing.
+
+Every deterministic check has a stable ID and rule-set version and returns one
+of: Good, Needs attention, Significant issue, Manual review, Unable to test, or
+Not applicable. Evidence is a short excerpt, status, rule result or link target;
+complete page HTML is never returned or persisted.
+
+The initial rules are versioned independently from the tool. Any material rule
+or scoring correction increments that version, which also invalidates cached
+reports created by the previous rules.
+
+## Scoring
+
+Scoring configuration is centralised with the rule definitions rather than
+embedded in the UI. The ten category weights total 100. Detected issues are
+penalised by status and patient-impact importance, while Manual review, Unable
+to test and Not applicable are neutral. Category caps ensure a large collection
+of minor technical observations cannot outweigh a serious access or urgent-care
+failure.
+
+The overall score is clamped to 0-100 and labelled:
+
+- 85-100: Strong
+- 70-84: Generally good
+- 50-69: Improvement needed
+- Below 50: Significant access concerns
+
+The headline score and band are shown only when the automated evidence covers
+at least half of the applicable checks, scored categories represent at least
+70% of the configured category weight, and access routes, urgent/out-of-hours
+information and digital inclusion all have a scored result. Otherwise the
+category results and manual-review findings remain available, but the headline
+is shown as not scored. Manual review, unable-to-test and not-applicable results
+remain neutral rather than becoming automatic failures.
+
+The deterministic executive summary, positive findings and priority actions
+are derived only from structured findings. Crawled text is not sent to the
+existing AI endpoint.
+
+## Data, caching and rate limits
+
+Production uses the existing Firebase Admin connection for cross-instance
+controls. Firestore holds only structured reports, small cached ODS responses,
+expiry timestamps, HMAC identifiers, rate counters and short-lived domain
+locks. It does not store full HTML, raw IP addresses, cookies, credentials or
+form data. Browser access to all inspector collections is explicitly denied in
+`firestore.rules`.
+
+The default limits are five requests per IP in 15 minutes, ten per hashed
+IP/user-agent client in an hour, and two fresh crawls per domain per hour.
+Recent results are reused for the same normalised domain and rule version.
+Local development and automated tests can use the warm-process memory store;
+production fails closed for a fresh crawl if durable limits cannot be
+initialised.
+
+Configure Firestore TTL policies on the `expiresAt` field for these collections
+so expired documents are removed automatically:
+
+- `practiceAccessCache`
+- `practiceAccessRateLimits`
+- `practiceAccessLocks`
+- `practiceAccessOdsCache`
+- `practiceAccessInspections`
+
+There is no general end-user account surface in CAIP today, so personal recent
+inspection history is intentionally deferred. Completed reports remain in the
+current browser state and can be exported.
+
+## Environment and deployment
+
+### Local full-stack development
+
+The inspector frontend calls the same-origin Vercel function at
+`/api/practice-access-inspect`. The standard `npm run dev` command starts Vite
+only, so it is suitable for isolated frontend work but cannot run a complete
+inspection. To serve the SPA and API function together, run this from the
+repository root:
+
+```sh
+npx vercel dev
+```
+
+Follow the Vercel CLI prompts to link the local checkout and make the required
+environment variables available. Non-production runs can use the inspector's
+warm-process memory store for cache, locking and rate-limit state.
+
+Production requires:
+
+- `FIREBASE_SERVICE_ACCOUNT` - the existing Firebase Admin service-account JSON
+  or base64 value.
+- `PRACTICE_ACCESS_RATE_LIMIT_SALT` - a new high-entropy secret used to HMAC
+  rate-limit subjects. Generate and store it as a Vercel secret; do not expose
+  it through a `VITE_` variable.
+
+ODS is open access and requires no API key. Its base URL is fixed in server code
+so a request cannot redirect the ODS client to an attacker-controlled service.
+
+`vercel.json` gives `api/practice-access-inspect.js` a 300-second maximum and
+cancellation support. The function applies its stricter internal deadline and
+returns partial findings when individual public pages time out or fail.
+
+## Validation commands
+
+All external website and ODS responses are mocked in automated tests.
+
+```sh
+npm run test:unit
+npm run test:ui
+npm test
+npm run build
+```
+
+The UI tests cover form errors, real streamed stage updates, ODS fallback,
+success/partial/error-and-retry states, filtering, accessible labels and export
+controls. Server tests cover URL/DNS safety, redirects and response limits, ODS
+matching, crawl boundaries, audit rule contracts, scoring, cache/rate controls,
+partial results and response schemas.
+
+## First-release limitations
+
+- JavaScript-rendered content may not be visible to the inert HTML scanner.
+- Authenticated or form-only third-party journeys are not opened or submitted.
+- Static accessibility automation cannot assess visual/layout behaviour or
+  establish full WCAG conformance.
+- Online availability requires repeated scheduled observations; one report is
+  a timestamped observation only.
+- ODS records do not always contain a practice website, so some genuine sites
+  can be `Likely` rather than `Verified`.
+- Firestore TTL deletion is asynchronous; expired records are ignored by the
+  service immediately even when physical deletion happens later.

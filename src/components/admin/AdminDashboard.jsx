@@ -120,6 +120,7 @@ const LOCAL_TOOLS = [
   { key: 'follow_up', label: 'Follow Up Rate Analysis' },
   { key: 'gsf', label: 'GSF Report' },
   { key: 'local_demand_capacity', label: 'Local Demand & Capacity' },
+  { key: 'practice_access', label: 'Practice Access Inspector' },
 ];
 
 const AdminDashboard = () => {
