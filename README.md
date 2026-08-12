@@ -2,6 +2,17 @@
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
+## CAIP tools
+
+CAIP Analytics includes national demand-and-capacity benchmarking, local upload
+analyses, and the **Practice Access Inspector**. The inspector accepts a public
+NHS GP practice website, validates it against Organisation Data Service
+evidence, safely checks a bounded set of patient-access pages, and produces a
+deterministic score, evidence-backed findings and exportable priority actions.
+
+Setup, security boundaries, rate limits and deployment requirements are in
+[`docs/PRACTICE_ACCESS_INSPECTOR.md`](docs/PRACTICE_ACCESS_INSPECTOR.md).
+
 Currently, two official plugins are available:
 
 - [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh

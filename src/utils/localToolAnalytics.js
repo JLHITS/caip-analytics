@@ -6,6 +6,7 @@ export const LOCAL_TOOL_IDS = Object.freeze({
   FOLLOW_UP: 'follow_up',
   GSF: 'gsf',
   DEMAND_CAPACITY: 'local_demand_capacity',
+  PRACTICE_ACCESS: 'practice_access',
 });
 
 const VALID_TOOLS = new Set(Object.values(LOCAL_TOOL_IDS));

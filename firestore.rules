@@ -308,6 +308,46 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Practice Access Inspector state is written only by the server-side
+    // Admin SDK. Browser clients must never read cache entries, reports,
+    // rate-limit counters, ODS lookups or domain locks directly.
+    match /practiceAccessCache/{doc} {
+      allow read, write: if false;
+    }
+
+    match /practiceAccessRateLimits/{doc} {
+      allow read, write: if false;
+    }
+
+    match /practiceAccessLocks/{doc} {
+      allow read, write: if false;
+    }
+
+    match /practiceAccessOdsCache/{doc} {
+      allow read, write: if false;
+    }
+
+    match /practiceAccessInspections/{doc} {
+      allow read, write: if false;
+    }
+
+    // Detailed inspector interactions and free-text feedback are written by
+    // the schema-validating server endpoint. Approved administrators may read
+    // them; browser clients can never create, alter or delete these records.
+    match /practiceAccessEvents/{doc} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /practiceAccessFeedback/{doc} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /practiceAccessRateLimits/{doc} {
+      allow read, write: if false;
+    }
+
     // Server-side Admin SDK calls bypass these rules. Personal subscriber data
     // and notification audit records must never be exposed to browser clients.
     match /emailSubscriptions/{doc} {

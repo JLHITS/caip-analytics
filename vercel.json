@@ -1,6 +1,13 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "api/analyze.js": { "maxDuration": 300 },
+    "api/practice-access-inspect.js": {
+      "maxDuration": 300,
+      "supportsCancellation": true,
+      "includeFiles": "api/_lib/practiceAccess/*.js"
+    },
+    "api/practice-access-events.js": { "maxDuration": 30 },
     "api/send-broadcast.js": { "maxDuration": 300 },
     "api/send-monthly-update.js": { "maxDuration": 300 },
     "api/send-notifications.js": { "maxDuration": 300 }

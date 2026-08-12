@@ -11,7 +11,7 @@ const version = packageJson.version;
 let gitCommit = '';
 try {
   gitCommit = execSync('git rev-parse --short HEAD').toString().trim();
-} catch (e) {
+} catch {
   gitCommit = 'dev';
 }
 
@@ -27,6 +27,13 @@ const buildDate = new Date().toLocaleDateString('en-GB', {
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
+  test: {
+    environment: 'jsdom',
+    include: ['tests-ui/**/*.test.{js,jsx}'],
+    setupFiles: ['./tests-ui/setup.js'],
+    clearMocks: true,
+    restoreMocks: true,
+  },
   define: {
     // Define global constants that are replaced at build time
     '__APP_VERSION__': JSON.stringify(version),

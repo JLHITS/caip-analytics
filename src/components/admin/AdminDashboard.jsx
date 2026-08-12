@@ -12,6 +12,7 @@ import {
   getLifetimeStats,
 } from '../../utils/caipAnalysisStorage';
 import { NHS_BLUE, NHS_PURPLE } from '../../constants/colors';
+import PracticeAccessAnalytics from './PracticeAccessAnalytics.jsx';
 
 /* ------------------------------------------------------------------ *
  * Date helpers
@@ -120,6 +121,7 @@ const LOCAL_TOOLS = [
   { key: 'follow_up', label: 'Follow Up Rate Analysis' },
   { key: 'gsf', label: 'GSF Report' },
   { key: 'local_demand_capacity', label: 'Local Demand & Capacity' },
+  { key: 'practice_access', label: 'Practice Access Inspector' },
 ];
 
 const AdminDashboard = () => {
@@ -613,6 +615,8 @@ const AdminDashboard = () => {
           </table>
         </div>
       </div>
+
+      <PracticeAccessAnalytics />
 
       {/* Windowed KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
