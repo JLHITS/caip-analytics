@@ -65,7 +65,7 @@ const buildReport = (overrides = {}) => ({
   ],
   executiveSummary: {
     strengths: ['The practice name and address are easy to find.'],
-    barriers: ['The online consultation link did not load.'],
+    barriers: ['Significant issue. Observed: The online consultation link returned HTTP 404. Why this matters: Patients may be unable to request help online.'],
     priorityActions: ['Repair the online consultation link.'],
     manualReviewCount: 1,
     limitations: ['Availability was observed once and requires repeated testing.'],
@@ -165,6 +165,9 @@ describe('InspectionReport', () => {
     expect(screen.getByText(/not an official compliance assessment/i)).toBeTruthy();
     expect(screen.getByText(/Practice identity is prominent/i)).toBeTruthy();
     expect(screen.getByText(/Ongoing availability requires repeated testing/i)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Priority issues to review' })).toBeTruthy();
+    expect(screen.getByText(/Observed: The online consultation link returned HTTP 404/i)).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Most important barriers' })).toBeNull();
 
     const restart = screen.getByRole('button', { name: 'Inspect another website' });
     restart.focus();

@@ -305,15 +305,21 @@ export function runPracticeAccessAudit({ crawl, validation, inspectedAt = new Da
       manual: true,
     }));
   const contradictoryHours = detectContradictoryOpeningTimes(pages);
-  findings.push(finding('PAI-URGENT-005', 'Opening times are consistent across pages', 'urgent_out_of_hours',
-    contradictoryHours.contradictory ? 'significant_issue' : 'manual_review', 'high', {
+  const openingHoursDay = {
+    mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday',
+    fri: 'Friday', sat: 'Saturday', sun: 'Sunday',
+  }[contradictoryHours.day] || contradictoryHours.day;
+  findings.push(finding('PAI-URGENT-005', 'Opening-time differences need manual review', 'urgent_out_of_hours',
+    'manual_review', 'high', {
       evidence: contradictoryHours.contradictory
-        ? `Different time ranges were detected for ${contradictoryHours.day} on separate inspected pages.`
+        ? `A possible same-weekday time mismatch was detected for ${openingHoursDay} on ${contradictoryHours.urls[0]} and ${contradictoryHours.urls[1]}. These pages may describe different sites, services or access routes, so this is not a confirmed contradiction.`
         : 'No direct same-weekday contradiction was detected automatically; service hours still require owner confirmation.',
       pageUrl: contradictoryHours.urls[0] || hours?.url || root.url,
-      explanation: 'Contradictory opening information can send patients to the wrong route or delay urgent care.',
-      action: 'Reconcile opening, telephone, online and out-of-hours times across every page and linked service.',
-      manual: !contradictoryHours.contradictory,
+      explanation: 'Automated text matching cannot reliably distinguish practice opening times from site, service, telephone, dispensary or online-route hours.',
+      action: contradictoryHours.contradictory
+        ? 'Review the two cited pages, label each set of hours with its site, service or access route, and correct them only if they genuinely conflict.'
+        : 'Confirm opening, telephone, online and out-of-hours times are current and clearly labelled across relevant pages.',
+      manual: true,
     }));
   const urgentExternals = (crawl.externalChecks || []).filter((check) => (
     check.kind === 'urgent' || /(?:nhs\s*)?111/i.test(`${check.label || ''} ${check.url || ''}`)

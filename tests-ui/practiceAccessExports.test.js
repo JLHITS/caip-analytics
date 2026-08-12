@@ -50,6 +50,11 @@ const report = (overrides = {}) => ({
     state: 'verified',
     practice: { name: 'Example Medical Practice', odsCode: 'A12345' },
   },
+  executiveSummary: {
+    strengths: ['The practice identity is clear.'],
+    barriers: ['Significant issue. Observed: The destination returned HTTP 503. Why this matters: Patients may be unable to request help online.'],
+    limitations: [],
+  },
   priorityActions: [{
     issue: 'Repair the online consultation link',
     whyItMatters: 'Patients may be unable to request help online.',
@@ -241,6 +246,9 @@ describe('Practice Access Inspector exports', () => {
       expect(html).toContain('Practice Access Inspector');
       expect(html).toContain('Example Medical Practice');
       expect(html).toContain('The destination returned HTTP 503.');
+      expect(html).toContain('<h3>Priority issues to review</h3>');
+      expect(html).toContain('Significant issue. Observed: The destination returned HTTP 503.');
+      expect(html).not.toContain('Most important barriers');
       expect(html).toContain(PRACTICE_ACCESS_DISCLAIMER);
 
       vi.runAllTimers();
@@ -263,6 +271,8 @@ describe('Practice Access Inspector exports', () => {
     const emittedText = JSON.stringify(pdf.text.mock.calls.map((call) => call[0]));
     expect(emittedText).toContain('Example Medical Practice');
     expect(emittedText).toContain('The destination returned HTTP 503.');
+    expect(emittedText).toContain('Priority issues to review');
+    expect(emittedText).toContain('Significant issue. Observed: The destination returned HTTP 503.');
     expect(emittedText).toContain('not an official compliance assessment');
   });
 });

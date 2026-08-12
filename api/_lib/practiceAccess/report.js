@@ -95,10 +95,15 @@ export function buildExecutiveSummary(findings, limitations = []) {
   const strengths = ordered.filter((item) => item.status === 'good').slice(0, 5)
     .map((item) => `${item.checkName}: ${item.evidence}`);
   const barriers = ordered.filter((item) => ['significant_issue', 'needs_attention'].includes(item.status)).slice(0, 5)
-    .map((item) => `${item.checkName}: ${item.explanation}`);
+    .map((item) => {
+      const severity = item.status === 'significant_issue' ? 'Significant issue' : 'Needs attention';
+      const evidence = clean(item.evidence || 'The automated check returned a negative result.');
+      const whyItMatters = clean(item.explanation);
+      return `${severity}. Observed: ${evidence}${whyItMatters ? ` Why this matters: ${whyItMatters}` : ''}`;
+    });
   return {
     strengths: strengths.length ? strengths : ['No positive automated finding was strong enough to highlight.'],
-    barriers: barriers.length ? barriers : ['No significant automated access barrier was detected in the inspected public pages.'],
+    barriers: barriers.length ? barriers : ['No significant automated access issue was detected in the inspected public pages.'],
     limitations,
   };
 }

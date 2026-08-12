@@ -297,7 +297,7 @@ const reportPrintHtml = (report) => {
   <section>
     <h2>Executive summary</h2>
     <h3>What the website does well</h3>${htmlList(summary.strengths)}
-    <h3>Most important barriers</h3>${htmlList(summary.barriers)}
+    <h3>Priority issues to review</h3>${htmlList(summary.barriers)}
     <h3>Limitations</h3>${htmlList(limitations)}
   </section>
 
@@ -455,7 +455,7 @@ export async function downloadPracticeAccessPdf(report) {
   writeHeading('Executive summary', 2);
   writeHeading('What the website does well', 3);
   writeList(summary.strengths);
-  writeHeading('Most important barriers', 3);
+  writeHeading('Priority issues to review', 3);
   writeList(summary.barriers);
   writeHeading('Limitations', 3);
   writeList(asArray(report?.limitations).length ? report.limitations : summary.limitations);

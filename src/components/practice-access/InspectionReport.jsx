@@ -676,7 +676,7 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
             ) : <p className="mt-3 text-sm text-emerald-800">No strengths summary was returned.</p>}
           </Card>
           <Card className="border-red-200 bg-red-50/50 p-5">
-            <h3 className="flex items-center gap-2 font-bold text-red-900"><AlertTriangle size={17} aria-hidden="true" /> Most important barriers</h3>
+            <h3 className="flex items-center gap-2 font-bold text-red-900"><AlertTriangle size={17} aria-hidden="true" /> Priority issues to review</h3>
             {asArray(summary.barriers).length ? (
               <ul className="mt-3 space-y-2 text-sm leading-relaxed text-red-950">
                 {asArray(summary.barriers).map((item, index) => <li key={`${displayValue(item)}-${index}`} className="flex gap-2"><span aria-hidden="true">•</span><span>{displayValue(item)}</span></li>)}

@@ -115,7 +115,7 @@ test('equivalent 12-hour and 24-hour schedules are not treated as contradictions
   });
 });
 
-test('contradictory opening times on separate pages are a significant issue', () => {
+test('different opening times on separate pages are flagged as a possible conflict for manual review', () => {
   const homepage = page(
     '<html lang="en"><head><title>Home</title><meta name="description" content="Home"></head><body><h1>Home</h1><p>Opening times Monday 08:00 to 18:30.</p></body></html>',
   );
@@ -130,8 +130,14 @@ test('contradictory opening times on separate pages are a significant issue', ()
     urls: ['https://examplepractice.nhs.uk/', 'https://examplepractice.nhs.uk/contact'],
   });
   const result = byId(audit({ pages: [homepage, contact] }), 'PAI-URGENT-005');
-  assert.equal(result.status, 'significant_issue');
-  assert.match(result.evidence, /different time ranges/i);
+  assert.equal(result.status, 'manual_review');
+  assert.equal(result.manualVerificationRequired, true);
+  assert.match(result.checkName, /manual review/i);
+  assert.match(result.evidence, /possible same-weekday time mismatch/i);
+  assert.match(result.evidence, /different sites, services or access routes/i);
+  assert.match(result.evidence, /not a confirmed contradiction/i);
+  assert.match(result.evidence, /monday/i);
+  assert.match(result.recommendedAction, /correct them only if they genuinely conflict/i);
 });
 
 test('broken online consultation and working registration destinations are distinguished', () => {

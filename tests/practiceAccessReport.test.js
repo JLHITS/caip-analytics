@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { DISCLAIMER, RULE_SET_VERSION } from '../api/_lib/practiceAccess/constants.js';
 import {
+  buildExecutiveSummary,
   buildInspectionReport,
   buildPriorityActions,
   buildValidationFailedReport,
@@ -89,6 +90,31 @@ test('validation failure stops with no score/findings and includes the product d
   assert.match(report.executiveSummary.limitations.join(' '), /crawl stopped after the homepage/i);
 });
 
+test('executive summary describes priority issues with observed evidence rather than positive check wording', () => {
+  const summary = buildExecutiveSummary([
+    finding({
+      id: 'PAI-A11Y-003',
+      checkName: 'Pages have one clear main heading',
+      status: 'significant_issue',
+      evidence: '4 page(s) did not have exactly one H1 heading.',
+      explanation: 'A predictable heading structure supports scanning and assistive navigation.',
+    }),
+    finding({
+      id: 'PAI-URGENT-005',
+      checkName: 'Opening-time differences need manual review',
+      status: 'manual_review',
+      evidence: 'Different hours may describe separate sites or services.',
+      manualVerificationRequired: true,
+    }),
+  ]);
+
+  assert.deepEqual(summary.barriers, [
+    'Significant issue. Observed: 4 page(s) did not have exactly one H1 heading. Why this matters: A predictable heading structure supports scanning and assistive navigation.',
+  ]);
+  assert.equal(summary.barriers[0].startsWith('Pages have one clear main heading'), false);
+  assert.equal(summary.barriers.some((item) => /opening-time differences/i.test(item)), false);
+});
+
 test('partial reports retain structured evidence and deterministic priority ordering', () => {
   const findings = [
     finding({
@@ -141,6 +167,7 @@ test('partial reports retain structured evidence and deterministic priority orde
   ]);
   assert.equal(report.positiveFindings.includes('NHS 111 is signposted'), true);
   assert.equal(report.executiveSummary.barriers.length >= 2, true);
+  assert.match(report.executiveSummary.barriers[0], /^Significant issue\. Observed: No clear telephone contact route/i);
   assert.equal(report.overallScore, null);
   assert.equal(report.scoreBand, 'Not scored');
   assert.equal(report.scoring.coverage.headlineScoreAvailable, false);
