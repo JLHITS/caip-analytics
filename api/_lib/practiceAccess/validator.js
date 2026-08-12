@@ -81,11 +81,11 @@ export function scorePracticeEvidence({ page, websiteUrl, organisation }) {
   }
   if (exactCode) {
     score += 7;
-    evidence.push(`The homepage publishes ODS code ${organisation.odsCode}.`);
+    evidence.push(`The inspected public page publishes ODS code ${organisation.odsCode}.`);
   }
   if (exactPostcode) {
     score += 4;
-    evidence.push(`The homepage and ODS record share postcode ${organisation.address.postcode}.`);
+    evidence.push(`The inspected public page and ODS record share postcode ${organisation.address.postcode}.`);
   }
   if (phoneMatch) {
     score += 4;
@@ -141,7 +141,10 @@ function unable(reason, { evidence = [], practice = null } = {}) {
   };
 }
 
-function evaluateCandidate(page, websiteUrl, organisation, { suppliedCode = false } = {}) {
+function evaluateCandidate(page, websiteUrl, organisation, {
+  suppliedCode = false,
+  uniqueExactPostcodeCandidate = false,
+} = {}) {
   if (!organisation) return unable('No organisation matching that ODS code was found.');
   if (!organisation.isEngland) {
     return unable('The ODS record is not an NHS organisation located in England.', { practice: organisation });
@@ -168,6 +171,17 @@ function evaluateCandidate(page, websiteUrl, organisation, { suppliedCode = fals
     };
   }
   const independentStrongMatch = match.exactPostcode || match.phoneMatch || match.strongNameMatch;
+  let trustedNhsPostcodeMatch = false;
+  try {
+    const host = canonicalWebsiteHost(normalizeSubmittedUrl(websiteUrl).hostname);
+    trustedNhsPostcodeMatch = host.endsWith('.nhs.uk')
+      && uniqueExactPostcodeCandidate
+      && match.exactPostcode
+      && match.sharedNameTokens >= 1
+      && serviceSignalCount >= 2;
+  } catch {
+    trustedNhsPostcodeMatch = false;
+  }
   if (
     (match.score >= 7 || (suppliedCode && match.score >= 5))
     && independentStrongMatch
@@ -180,6 +194,19 @@ function evaluateCandidate(page, websiteUrl, organisation, { suppliedCode = fals
       evidence: match.evidence,
       practice: publicPractice(organisation),
       confidenceScore: match.score,
+    };
+  }
+  if (trustedNhsPostcodeMatch) {
+    return {
+      state: 'likely',
+      label: 'Likely GP practice',
+      reason: 'A restricted NHS website, its practice branding and a unique active ODS postcode match identify this practice.',
+      evidence: [
+        ...match.evidence,
+        'The inspected .nhs.uk website shares distinctive practice branding with the only active ODS candidate at the published postcode.',
+      ],
+      practice: publicPractice(organisation),
+      confidenceScore: Math.max(5, match.score),
     };
   }
   return unable(
@@ -244,7 +271,13 @@ export async function validatePractice({ page, websiteUrl, odsCode, odsClient, s
       let organisation = await odsClient.getOrganisation(summary.odsCode, { signal });
       if (!organisation) continue;
       organisation = await verifyBranchParent(organisation, odsClient, signal);
-      const validation = evaluateCandidate(page, websiteUrl, organisation);
+      const summaryPostcode = postcodeKey(summary.postcode);
+      const uniqueExactPostcodeCandidate = Boolean(
+        summaryPostcode
+        && (page?.postcodes || []).some((postcode) => postcodeKey(postcode) === summaryPostcode)
+        && candidates.filter((candidate) => postcodeKey(candidate.postcode) === summaryPostcode).length === 1
+      );
+      const validation = evaluateCandidate(page, websiteUrl, organisation, { uniqueExactPostcodeCandidate });
       evaluated.push(validation);
       if (validation.state === 'verified') return validation;
     }

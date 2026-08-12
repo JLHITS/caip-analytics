@@ -289,3 +289,63 @@ test('homepage HTTP errors stop before validation and expose a stable public err
   );
   assert.equal(validate.calls.length, 0);
 });
+
+test('a homepage challenge can use passive same-origin discovery before validation and crawling', async () => {
+  const challenged = {
+    ...rootResponse,
+    status: 403,
+    headers: { 'content-type': 'text/html', 'x-amzn-waf-action': 'challenge' },
+    body: '<html><script>AwsWafIntegration.getToken()</script></html>',
+  };
+  const discoveryHtml = `<!doctype html><html lang="en"><head><title>Example Medical Practice</title></head>
+    <body><h1>Example Medical Practice</h1><p>NG1 1AA 0115 123 4567</p>
+    <p>Appointments, registration, prescriptions and online consultation information.</p>
+    <p>This public practice discovery page contains contact information, patient services, opening details and navigation for patients who need another route to care.</p>
+    </body></html>`;
+  const discovery = {
+    ...rootResponse,
+    requestedUrl: 'https://examplepractice.nhs.uk/robots.txt',
+    finalUrl: 'https://examplepractice.nhs.uk/robots.txt',
+    status: 404,
+    bytes: discoveryHtml.length,
+    body: discoveryHtml,
+  };
+  const sitemap = {
+    ...rootResponse,
+    requestedUrl: 'https://examplepractice.nhs.uk/sitemap.xml',
+    finalUrl: 'https://examplepractice.nhs.uk/sitemap.xml',
+    headers: { 'content-type': 'application/xml' },
+    body: '<urlset/>',
+  };
+  const request = spy((url) => {
+    const value = String(url);
+    if (value.endsWith('/robots.txt')) return discovery;
+    if (value.endsWith('/sitemap.xml')) return sitemap;
+    return challenged;
+  });
+  const validate = spy(({ page, websiteUrl }) => {
+    assert.equal(page.title, 'Example Medical Practice');
+    assert.equal(websiteUrl, rootResponse.finalUrl);
+    return verified;
+  });
+  const crawl = spy((input) => {
+    assert.equal(input.rootResponse.finalUrl, discovery.finalUrl);
+    assert.equal(input.websiteRootUrl, rootResponse.finalUrl);
+    assert.match(input.recoveryLimitation, /automated access challenge/i);
+    return { pages: [], attempted: [], failures: [], externalChecks: [] };
+  });
+  const service = new PracticeAccessInspectionService({
+    httpClient: { request, budget: { remaining: 20 }, limits: {} },
+    odsClient: {},
+    validate,
+    crawl,
+    audit: syncSpy(() => []),
+    buildReport: syncSpy(() => ({ status: 'partial' })),
+  });
+
+  const report = await service.inspect({ websiteUrl: rootResponse.finalUrl });
+  assert.equal(report.status, 'partial');
+  assert.equal(validate.calls.length, 1);
+  assert.equal(crawl.calls.length, 1);
+  assert.equal(request.calls.some(([url]) => String(url).endsWith('/sitemap.xml')), true);
+});

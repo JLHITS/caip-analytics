@@ -331,6 +331,23 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Detailed inspector interactions and free-text feedback are written by
+    // the schema-validating server endpoint. Approved administrators may read
+    // them; browser clients can never create, alter or delete these records.
+    match /practiceAccessEvents/{doc} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /practiceAccessFeedback/{doc} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /practiceAccessRateLimits/{doc} {
+      allow read, write: if false;
+    }
+
     // Server-side Admin SDK calls bypass these rules. Personal subscriber data
     // and notification audit records must never be exposed to browser clients.
     match /emailSubscriptions/{doc} {

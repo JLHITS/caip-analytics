@@ -12,6 +12,7 @@ import {
   getLifetimeStats,
 } from '../../utils/caipAnalysisStorage';
 import { NHS_BLUE, NHS_PURPLE } from '../../constants/colors';
+import PracticeAccessAnalytics from './PracticeAccessAnalytics.jsx';
 
 /* ------------------------------------------------------------------ *
  * Date helpers
@@ -614,6 +615,8 @@ const AdminDashboard = () => {
           </table>
         </div>
       </div>
+
+      <PracticeAccessAnalytics />
 
       {/* Windowed KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">

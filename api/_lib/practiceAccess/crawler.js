@@ -3,6 +3,7 @@ import { runAccessibilityAudit } from './accessibility.js';
 import { checkExternalReachability } from './safeHttp.js';
 import { extractPage, linkPriority, prioritizedSameSiteLinks } from './pageParser.js';
 import { isSameWebsite, normalizeUrlKey } from './urlSafety.js';
+import { isAutomatedChallengeResponse } from './challengeRecovery.js';
 
 const clean = (value, max = 300) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -68,7 +69,9 @@ async function inspectResponse(response, {
     ? await runAccessibilityAudit(response.body, response.finalUrl, { axeSource, signal })
     : {
       state: 'unable',
-      reason: 'The static accessibility page limit was reached.',
+      reason: response.discoveryFallback?.accessibilityUnavailable
+        ? 'Only same-origin published content was available; the rendered page requires manual accessibility review.'
+        : 'The static accessibility page limit was reached.',
       violations: [],
       incomplete: [],
       manualChecks: ['This page requires manual accessibility review.'],
@@ -128,6 +131,9 @@ async function mapConcurrent(items, concurrency, worker) {
 
 export async function crawlPracticeWebsite({
   rootResponse,
+  prefetchedResponses = [],
+  websiteRootUrl,
+  recoveryLimitation,
   httpClient,
   signal,
   progress,
@@ -136,16 +142,28 @@ export async function crawlPracticeWebsite({
 } = {}) {
   const config = { ...DEFAULT_LIMITS, ...limits };
   if (signal?.aborted) throw signal.reason || new DOMException('The operation was aborted.', 'AbortError');
-  const rootUrl = rootResponse.finalUrl;
+  const rootUrl = websiteRootUrl || rootResponse.finalUrl;
   const pages = [];
   const failures = [];
   const attempted = [];
-  let stoppedReason = null;
+  let stoppedReason = recoveryLimitation || null;
   const seen = new Set([normalizeUrlKey(rootUrl)]);
-  const root = await inspectResponse(rootResponse, { accessibility: true, axeSource, signal });
-  root.crawlDepth = 0;
-  pages.push(root);
-  attempted.push(rootUrl);
+  const initialResponses = [rootResponse, ...prefetchedResponses]
+    .filter((response, index, all) => all.findIndex((candidate) => (
+      normalizeUrlKey(candidate.finalUrl) === normalizeUrlKey(response.finalUrl)
+    )) === index)
+    .slice(0, config.maxPages);
+  for (const response of initialResponses) {
+    seen.add(normalizeUrlKey(response.finalUrl));
+    const page = await inspectResponse(response, {
+      accessibility: response.discoveryFallback?.accessibilityUnavailable !== true,
+      axeSource,
+      signal,
+    });
+    page.crawlDepth = response === rootResponse ? 0 : 1;
+    pages.push(page);
+    attempted.push(response.finalUrl);
+  }
   if (signal?.aborted) {
     if (signal.reason?.code !== 'inspection_deadline') throw signal.reason || new DOMException('The operation was aborted.', 'AbortError');
     stoppedReason = 'The inspection time limit was reached after the homepage, so this is a partial report.';
@@ -154,13 +172,21 @@ export async function crawlPracticeWebsite({
   await progress?.({
     id: 'crawl',
     label: 'Inspect public pages',
-    message: 'Homepage inspected; prioritising patient access pages.',
-    completed: 1,
+    message: initialResponses.length > 1
+      ? `${initialResponses.length} public pages recovered; prioritising patient access pages.`
+      : 'Homepage inspected; prioritising patient access pages.',
+    completed: attempted.length,
     total: config.maxPages,
   });
 
   const queue = [];
-  enqueueLinks(queue, root, rootUrl, 1, seen);
+  for (const page of pages) enqueueLinks(queue, page, rootUrl, 1, seen);
+  // If a same-origin content API was needed because the rendered website
+  // challenged the crawler, its bounded page set is the reliable evidence.
+  // Re-requesting every linked route would only repeat the challenge.
+  if (initialResponses.some((response) => response.discoveryFallback?.kind === 'wordpress_rest')) {
+    queue.length = 0;
+  }
   while (queue.length && attempted.length < config.maxPages && !signal?.aborted) {
     const available = Math.min(
       config.maxConcurrency,
@@ -184,6 +210,16 @@ export async function crawlPracticeWebsite({
           });
           if (response.status < 200 || response.status >= 400) {
             return { item, failure: { url: item.url, status: response.status, message: `The page returned HTTP ${response.status}.` } };
+          }
+          if (isAutomatedChallengeResponse(response)) {
+            return {
+              item,
+              failure: {
+                url: item.url,
+                code: 'automated_challenge',
+                message: 'The page returned an automated access challenge, so its content requires manual review.',
+              },
+            };
           }
           if (!isSameWebsite(response.finalUrl, rootUrl)) {
             return { item, failure: { url: item.url, status: response.status, message: 'The page redirected away from the practice website.' } };

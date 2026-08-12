@@ -19,6 +19,10 @@ import {
   validatePracticeWebsiteInput,
 } from '../../utils/practiceAccessClient';
 import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../../utils/localToolAnalytics';
+import {
+  PRACTICE_ACCESS_EVENT_TYPES,
+  trackPracticeAccessEvent,
+} from '../../utils/practiceAccessAnalytics';
 
 const STARTING_STAGE = Object.freeze({
   id: 'starting',
@@ -247,10 +251,24 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
   const requestGenerationRef = useRef(0);
   const urlInputRef = useRef(null);
   const resultRef = useRef(null);
+  const toolOpenedTrackedRef = useRef(false);
+  const activeInspectionRef = useRef(null);
+
+  useEffect(() => {
+    if (toolOpenedTrackedRef.current) return;
+    toolOpenedTrackedRef.current = true;
+    void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.TOOL_OPENED, {
+      source: String(initialUrl || '').trim() ? 'submitted_from_home' : 'direct',
+    });
+  }, [initialUrl]);
 
   const executeInspection = useCallback(async (rawUrl, rawOdsCode = '') => {
     const urlValidation = validatePracticeWebsiteInput(rawUrl);
     if (!urlValidation.valid) {
+      void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.VALIDATION_FAILED, {
+        source: 'client_url',
+        errorCode: 'invalid_website_url',
+      });
       setUrlError(urlValidation.error);
       window.setTimeout(() => urlInputRef.current?.focus(), 0);
       return;
@@ -258,6 +276,10 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
 
     const odsValidation = validateOdsCode(rawOdsCode);
     if (!odsValidation.valid) {
+      void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.VALIDATION_FAILED, {
+        source: 'client_ods',
+        errorCode: 'invalid_ods_code',
+      });
       setOdsError(odsValidation.error);
       return;
     }
@@ -267,6 +289,19 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     controllerRef.current = controller;
     const generation = requestGenerationRef.current + 1;
     requestGenerationRef.current = generation;
+    const startedAt = Date.now();
+    activeInspectionRef.current = { generation, startedAt };
+
+    let submittedDomain = '';
+    try {
+      submittedDomain = new URL(urlValidation.normalizedForDisplay).hostname;
+    } catch {
+      submittedDomain = '';
+    }
+    void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.INSPECTION_STARTED, {
+      domain: submittedDomain,
+      source: odsValidation.odsCode ? 'ods_code' : 'website',
+    });
 
     setUrlError('');
     setOdsError('');
@@ -292,6 +327,17 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       if (nextReport?.normalizedUrl) setUrl(nextReport.normalizedUrl);
 
       const completionStatus = String(nextReport?.status || '').trim().toLowerCase();
+      const durationSeconds = Math.max(0, Math.round((Date.now() - startedAt) / 1_000));
+      void trackPracticeAccessEvent(
+        isValidationFailure(nextReport)
+          ? PRACTICE_ACCESS_EVENT_TYPES.VALIDATION_FAILED
+          : PRACTICE_ACCESS_EVENT_TYPES.INSPECTION_COMPLETED,
+        {
+          report: nextReport,
+          durationSeconds,
+          ...(isValidationFailure(nextReport) ? { errorCode: 'practice_not_verified' } : {}),
+        },
+      );
       if (completionStatus === 'complete' || completionStatus === 'partial') {
         trackLocalToolEvent({
           tool: LOCAL_TOOL_IDS.PRACTICE_ACCESS,
@@ -304,6 +350,11 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       }
     } catch (error) {
       if (requestGenerationRef.current !== generation || controller.signal.aborted || error?.name === 'AbortError') return;
+      void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.INSPECTION_FAILED, {
+        domain: submittedDomain,
+        errorCode: String(error?.code || 'inspection_failed').toLowerCase().replace(/[^a-z0-9_-]+/g, '_'),
+        durationSeconds: Math.max(0, Math.round((Date.now() - startedAt) / 1_000)),
+      });
       setRequestError({
         message: error?.message || 'The inspection could not be completed. Please try again.',
         code: error?.code || '',
@@ -312,11 +363,20 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       if (requestGenerationRef.current === generation) {
         setIsRunning(false);
         controllerRef.current = null;
+        activeInspectionRef.current = null;
       }
     }
   }, []);
 
   useEffect(() => () => {
+    const active = activeInspectionRef.current;
+    if (active) {
+      void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.INSPECTION_CANCELLED, {
+        source: 'navigation',
+        durationSeconds: Math.max(0, Math.round((Date.now() - active.startedAt) / 1_000)),
+      });
+    }
+    activeInspectionRef.current = null;
     requestGenerationRef.current += 1;
     controllerRef.current?.abort('Practice Access Inspector unmounted');
   }, []);
@@ -345,6 +405,14 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
   }, [report]);
 
   const cancelInspection = () => {
+    const active = activeInspectionRef.current;
+    if (active) {
+      void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.INSPECTION_CANCELLED, {
+        source: 'user',
+        durationSeconds: Math.max(0, Math.round((Date.now() - active.startedAt) / 1_000)),
+      });
+    }
+    activeInspectionRef.current = null;
     requestGenerationRef.current += 1;
     controllerRef.current?.abort('Inspection cancelled by user');
     controllerRef.current = null;
@@ -375,6 +443,10 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
   };
 
   const handleReportExport = useCallback((exportFormat) => {
+    void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.EXPORT_USED, {
+      report,
+      exportFormat,
+    });
     trackLocalToolEvent({
       tool: LOCAL_TOOL_IDS.PRACTICE_ACCESS,
       action: 'report_exported',
@@ -386,7 +458,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
         export_format: exportFormat,
       },
     });
-  }, [report?.cached]);
+  }, [report]);
 
   if (isRunning) {
     return <InspectionProgress stages={progressStages} onCancel={cancelInspection} onExit={onExit ? handleExit : undefined} />;
@@ -420,7 +492,10 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       <div ref={resultRef} tabIndex="-1" role="region" aria-label="Inspection results" className="focus:outline-none">
         <InspectionReport
           report={report}
-          onNewInspection={() => resetToForm({ clearUrl: true })}
+          onNewInspection={() => {
+            void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.NEW_INSPECTION_STARTED, { report });
+            resetToForm({ clearUrl: true });
+          }}
           onExport={handleReportExport}
         />
       </div>

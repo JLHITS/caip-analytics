@@ -1,7 +1,26 @@
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const { trackPracticeAccessEvent } = vi.hoisted(() => ({
+  trackPracticeAccessEvent: vi.fn(() => Promise.resolve(true)),
+}));
+
+vi.mock('../src/utils/practiceAccessAnalytics.js', () => ({
+  createPracticeAccessFeedbackId: () => 'feedback_report_test',
+  PRACTICE_ACCESS_FEEDBACK_STATE_KEY: 'caip-practice-access-feedback-v1',
+  PRACTICE_ACCESS_EVENT_TYPES: {
+    REPORT_VIEWED: 'report_viewed',
+    REPORT_ENGAGED: 'report_engaged',
+    SCROLL_DEPTH: 'scroll_depth',
+    SECTION_VIEWED: 'section_viewed',
+    FEEDBACK_PROMPT_SHOWN: 'feedback_prompt_shown',
+    FEEDBACK_DISMISSED: 'feedback_dismissed',
+  },
+  submitPracticeAccessFeedback: vi.fn(() => Promise.resolve({ ok: true })),
+  trackPracticeAccessEvent,
+}));
 
 import InspectionReport from '../src/components/practice-access/InspectionReport.jsx';
 
@@ -120,6 +139,11 @@ const buildReport = (overrides = {}) => ({
   ...overrides,
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+  delete globalThis.IntersectionObserver;
+});
+
 describe('InspectionReport', () => {
   it('renders an evidence-backed successful report and supports keyboard restart', async () => {
     const user = userEvent.setup();
@@ -179,5 +203,70 @@ describe('InspectionReport', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByText('Showing 4 of 4')).toBeTruthy();
+  });
+
+  it('records report views, meaningful engagement, scroll milestones and section views once', () => {
+    vi.useFakeTimers();
+    let observerCallback;
+    const observed = [];
+    globalThis.IntersectionObserver = class IntersectionObserver {
+      constructor(callback) { observerCallback = callback; }
+      observe(element) { observed.push(element); }
+      unobserve() {}
+      disconnect() {}
+    };
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      configurable: true,
+      value: 2_000,
+    });
+    Object.defineProperty(window, 'innerHeight', {
+      configurable: true,
+      value: 1_000,
+    });
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      writable: true,
+      value: 0,
+    });
+    const result = buildReport();
+
+    render(<InspectionReport report={result} />);
+
+    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('report_viewed', { report: result });
+    expect(observed.map((element) => element.dataset.reportSection)).toEqual(
+      expect.arrayContaining(['summary', 'categories', 'actions', 'findings', 'positives', 'limitations', 'pages']),
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(8_000);
+      window.scrollY = 250;
+      fireEvent.scroll(window);
+    });
+    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('report_engaged', {
+      report: result,
+      durationSeconds: 8,
+    });
+    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('scroll_depth', { report: result, scrollDepth: 25 });
+
+    act(() => {
+      window.scrollY = 1_000;
+      fireEvent.scroll(window);
+      fireEvent.scroll(window);
+    });
+    for (const scrollDepth of [25, 50, 75, 100]) {
+      expect(trackPracticeAccessEvent).toHaveBeenCalledWith('scroll_depth', { report: result, scrollDepth });
+      expect(trackPracticeAccessEvent.mock.calls.filter(([type, details]) => (
+        type === 'scroll_depth' && details.scrollDepth === scrollDepth
+      ))).toHaveLength(1);
+    }
+
+    const summary = observed.find((element) => element.dataset.reportSection === 'summary');
+    act(() => {
+      observerCallback([{ target: summary, isIntersecting: true, intersectionRatio: 0.5 }]);
+      observerCallback([{ target: summary, isIntersecting: true, intersectionRatio: 1 }]);
+    });
+    expect(trackPracticeAccessEvent.mock.calls.filter(([type, details]) => (
+      type === 'section_viewed' && details.section === 'summary'
+    ))).toHaveLength(1);
   });
 });

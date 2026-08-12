@@ -7,6 +7,7 @@
       "supportsCancellation": true,
       "includeFiles": "api/_lib/practiceAccess/*.js"
     },
+    "api/practice-access-events.js": { "maxDuration": 30 },
     "api/send-broadcast.js": { "maxDuration": 300 },
     "api/send-monthly-update.js": { "maxDuration": 300 },
     "api/send-notifications.js": { "maxDuration": 300 }

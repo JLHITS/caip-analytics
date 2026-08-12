@@ -164,6 +164,46 @@ There is no general end-user account surface in CAIP today, so personal recent
 inspection history is intentionally deferred. Completed reports remain in the
 current browser state and can be exported.
 
+### Anonymous usage analytics and feedback
+
+The browser assigns a random Practice Access visitor ID in local storage and a
+random session ID in session storage. These IDs let the administrator dashboard
+show distinct browsers, repeat sessions, inspection completion, report viewing,
+engagement, scroll milestones, section views and exports without identifying a
+person. Events may include the public practice name, ODS code, website hostname,
+inspection ID and aggregate report counts. They never include an account,
+email address, raw IP address, full user-agent, URL query string, page contents
+or free text.
+
+After a user has spent time with and scrolled through a report, an optional
+anonymous feedback prompt records `Useful` or `Not useful`. A response in local
+storage prevents the prompt being shown again in that browser. Optional written
+feedback is stored separately for administrators and must not contain patient
+or personal information. It is emailed to `jason.gomez@nhs.net` through the
+existing Brevo integration only when non-empty text accompanies the rating.
+Rating-only responses do not generate email.
+
+The public analytics endpoint is same-origin, JSON-only, size bounded,
+allow-list validated and rate limited. Writes use Firebase Admin; browser writes
+to the underlying collections are denied. For abuse control, the function uses
+a process-randomised hash of the request address in a short-lived in-memory
+counter. Written feedback also uses a secret-HMAC, short-lived durable rate
+bucket so parallel function instances cannot multiply email notifications. The
+raw address is never stored, and rate-limit identifiers are kept separately
+from analytics and feedback records.
+Interaction events are retained for
+400 days and feedback for 730 days. Configure Firestore TTL on `expiresAt` for:
+
+- `practiceAccessEvents`
+- `practiceAccessFeedback`
+
+The Analytics tab in the existing authenticated admin panel provides the
+interaction funnel, anonymous browser/session counts, completion and engagement
+rates, practice/domain breakdowns, report scores, exports and feedback. Preview
+deployments without Firebase Admin use temporary per-function memory so the
+public flow can be exercised; those preview records can disappear on a cold
+start. Production fails closed rather than accepting non-durable analytics.
+
 ## Environment and deployment
 
 ### Local full-stack development
@@ -189,6 +229,11 @@ Production requires:
 - `PRACTICE_ACCESS_RATE_LIMIT_SALT` - a new high-entropy secret used to HMAC
   rate-limit subjects. Generate and store it as a Vercel secret; do not expose
   it through a `VITE_` variable.
+
+Written feedback notification also uses the existing `BREVO_API_KEY` and
+`BREVO_FROM_EMAIL` configuration. If delivery fails, the feedback remains
+stored and a later retry can safely reclaim the email; a successful delivery
+is not sent again for the same feedback ID.
 
 ODS is open access and requires no API key. Its base URL is fixed in server code
 so a request cannot redirect the ODS client to an attacker-controlled service.

@@ -118,7 +118,9 @@ export class SafeHttpClient {
   }
 
   async request(rawUrl, options = {}) {
-    const startUrl = rawUrl instanceof URL ? new URL(rawUrl.toString()) : normalizeSubmittedUrl(rawUrl);
+    const startUrl = rawUrl instanceof URL
+      ? normalizeSubmittedUrl(rawUrl.toString(), { allowDocumentPath: options.allowDocumentPath === true })
+      : normalizeSubmittedUrl(rawUrl, { allowDocumentPath: options.allowDocumentPath === true });
     const allowedRedirectOrigins = options.allowedRedirectOrigins
       ? new Set(options.allowedRedirectOrigins.map((value) => new URL(String(value)).origin))
       : null;
@@ -130,6 +132,7 @@ export class SafeHttpClient {
       maxRedirects: options.maxRedirects ?? this.limits.maxRedirects,
       accept: options.accept || (options.htmlRequired ? 'text/html,application/xhtml+xml;q=0.9' : '*/*'),
       signal: options.signal,
+      allowDocumentPath: options.allowDocumentPath === true,
       allowedRedirectOrigins,
       redirectChain: [],
       visited: new Set(),
@@ -164,7 +167,9 @@ export class SafeHttpClient {
 
         let redirected;
         try {
-          redirected = normalizeSubmittedUrl(new URL(location, url).toString());
+          redirected = normalizeSubmittedUrl(new URL(location, url).toString(), {
+            allowDocumentPath: context.allowDocumentPath,
+          });
         } catch (error) {
           if (error instanceof UrlSafetyError) throw error;
           throw new FetchLimitError('The website returned an invalid redirect destination.', 'invalid_redirect');

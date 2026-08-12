@@ -73,7 +73,11 @@ export function normalizeIp(address) {
   }
 }
 
-export function normalizeSubmittedUrl(raw, { stripTracking = true, allowSensitivePath = false } = {}) {
+export function normalizeSubmittedUrl(raw, {
+  stripTracking = true,
+  allowSensitivePath = false,
+  allowDocumentPath = false,
+} = {}) {
   const submitted = String(raw || '').trim();
   if (!submitted || submitted.length > 2048) {
     throw new UrlSafetyError('Enter a valid GP practice website address.', 'invalid_url');
@@ -101,7 +105,8 @@ export function normalizeSubmittedUrl(raw, { stripTracking = true, allowSensitiv
   url.hostname = normalizeHostname(url.hostname);
   url.hash = '';
 
-  if (!allowSensitivePath && BLOCKED_CRAWL_EXTENSIONS.test(url.pathname)) {
+  const allowedDiscoveryDocument = allowDocumentPath && /\.xml$/i.test(url.pathname);
+  if (!allowSensitivePath && !allowedDiscoveryDocument && BLOCKED_CRAWL_EXTENSIONS.test(url.pathname)) {
     throw new UrlSafetyError('Document, media and download addresses cannot be inspected as website pages.', 'unsupported_page_path');
   }
   if (!allowSensitivePath && (AUTH_PATH_PATTERN.test(url.pathname) || [...url.searchParams].some(([key, value]) => (

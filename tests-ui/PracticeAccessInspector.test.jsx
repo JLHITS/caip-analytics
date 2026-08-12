@@ -3,8 +3,9 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { trackLocalToolEvent } = vi.hoisted(() => ({
+const { trackLocalToolEvent, trackPracticeAccessEvent } = vi.hoisted(() => ({
   trackLocalToolEvent: vi.fn(),
+  trackPracticeAccessEvent: vi.fn(() => Promise.resolve(true)),
 }));
 
 vi.mock('../src/utils/practiceAccessClient.js', async (importOriginal) => {
@@ -15,6 +16,29 @@ vi.mock('../src/utils/practiceAccessClient.js', async (importOriginal) => {
 vi.mock('../src/utils/localToolAnalytics.js', () => ({
   LOCAL_TOOL_IDS: { PRACTICE_ACCESS: 'practice_access' },
   trackLocalToolEvent,
+}));
+
+vi.mock('../src/utils/practiceAccessAnalytics.js', () => ({
+  PRACTICE_ACCESS_EVENT_TYPES: {
+    TOOL_OPENED: 'tool_opened',
+    INSPECTION_STARTED: 'inspection_started',
+    INSPECTION_COMPLETED: 'inspection_completed',
+    INSPECTION_FAILED: 'inspection_failed',
+    INSPECTION_CANCELLED: 'inspection_cancelled',
+    VALIDATION_FAILED: 'validation_failed',
+    REPORT_VIEWED: 'report_viewed',
+    REPORT_ENGAGED: 'report_engaged',
+    SCROLL_DEPTH: 'scroll_depth',
+    SECTION_VIEWED: 'section_viewed',
+    EXPORT_USED: 'export_used',
+    NEW_INSPECTION_STARTED: 'new_inspection_started',
+    FEEDBACK_PROMPT_SHOWN: 'feedback_prompt_shown',
+    FEEDBACK_DISMISSED: 'feedback_dismissed',
+  },
+  PRACTICE_ACCESS_FEEDBACK_STATE_KEY: 'caip-practice-access-feedback-v1',
+  createPracticeAccessFeedbackId: () => 'feedback_test_id',
+  submitPracticeAccessFeedback: vi.fn(() => Promise.resolve({ ok: true })),
+  trackPracticeAccessEvent,
 }));
 
 import PracticeAccessInspector from '../src/components/practice-access/PracticeAccessInspector.jsx';
@@ -74,6 +98,7 @@ const report = (overrides = {}) => ({
 beforeEach(() => {
   inspectPracticeWebsite.mockReset();
   trackLocalToolEvent.mockReset();
+  trackPracticeAccessEvent.mockClear();
 });
 
 describe('PracticeAccessInspector', () => {
@@ -105,6 +130,10 @@ describe('PracticeAccessInspector', () => {
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')).toContain(alert.id);
     expect(inspectPracticeWebsite).not.toHaveBeenCalled();
+    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('validation_failed', {
+      source: 'client_url',
+      errorCode: 'invalid_website_url',
+    });
     await waitFor(() => expect(document.activeElement).toBe(input));
   });
 
@@ -137,6 +166,7 @@ describe('PracticeAccessInspector', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cancel inspection' }));
     expect(requestSignal.aborted).toBe(true);
+    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('inspection_cancelled', expect.objectContaining({ source: 'user' }));
     expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Inspection cancelled. You can edit the address and try again.');
     expect(screen.getByRole('textbox', { name: 'Enter your GP practice website' })).toBeTruthy();
   });
@@ -223,6 +253,9 @@ describe('PracticeAccessInspector', () => {
       params: { type: 'partial' },
     });
     expect(JSON.stringify(trackLocalToolEvent.mock.calls)).not.toMatch(/examplepractice|a12345|ng1 1aa/i);
+    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('inspection_completed', expect.objectContaining({
+      report: expect.objectContaining({ status: 'partial' }),
+    }));
   });
 
   it('shows a fatal error and a keyboard retry can recover to a successful report', async () => {
@@ -242,6 +275,9 @@ describe('PracticeAccessInspector', () => {
     const errorRegion = await screen.findByRole('alert');
     expect(within(errorRegion).getByRole('heading', { name: 'The inspection could not be completed' })).toBeTruthy();
     expect(errorRegion.textContent).toContain('request_timeout');
+    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('inspection_failed', expect.objectContaining({
+      errorCode: 'request_timeout',
+    }));
 
     const retry = within(errorRegion).getByRole('button', { name: 'Retry inspection' });
     retry.focus();

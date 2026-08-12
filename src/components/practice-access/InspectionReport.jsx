@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -20,6 +20,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import Card from '../ui/Card';
+import PracticeAccessFeedbackPrompt from './PracticeAccessFeedbackPrompt';
+import {
+  PRACTICE_ACCESS_EVENT_TYPES,
+  trackPracticeAccessEvent,
+} from '../../utils/practiceAccessAnalytics';
 import {
   PRACTICE_ACCESS_DISCLAIMER,
   copyPracticeAccessActions,
@@ -69,6 +74,9 @@ const STATUS_META = {
 };
 
 const FILTER_STATUSES = ['significant_issue', 'needs_attention', 'manual_review', 'good', 'unable_to_test', 'not_applicable'];
+const REPORT_ENGAGEMENT_DELAY_MS = 8_000;
+const REPORT_ENGAGEMENT_SCROLL_PX = 160;
+const REPORT_SCROLL_DEPTHS = [25, 50, 75, 100];
 
 const asArray = (value) => (Array.isArray(value) ? value : []);
 
@@ -369,7 +377,7 @@ function PagesChecked({ pages }) {
   const items = asArray(pages?.items);
   if (!items.length) return null;
   return (
-    <details className="rounded-xl border border-slate-200 bg-white">
+    <details data-report-section="pages" className="rounded-xl border border-slate-200 bg-white">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2">
         <span>Pages checked ({items.length})</span>
         <ChevronDown size={16} className="text-slate-400" aria-hidden="true" />
@@ -390,9 +398,97 @@ function PagesChecked({ pages }) {
   );
 }
 
+function useReportAnalytics(report, reportRef) {
+  const viewedAtRef = useRef(0);
+  const viewedReportIdRef = useRef('');
+  const engagedRef = useRef(false);
+  const dwellReadyRef = useRef(false);
+  const scrollReadyRef = useRef(false);
+  const scrollDepthsRef = useRef(new Set());
+  const sectionsRef = useRef(new Set());
+
+  useEffect(() => {
+    const reportId = String(report?.inspectionId || report?.reportId || report?.normalizedUrl || 'report');
+    if (viewedReportIdRef.current === reportId) return;
+    viewedReportIdRef.current = reportId;
+    viewedAtRef.current = Date.now();
+    void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.REPORT_VIEWED, { report });
+  }, [report]);
+
+  useEffect(() => {
+    const tryRecordEngagement = () => {
+      if (engagedRef.current || !dwellReadyRef.current || !scrollReadyRef.current) return;
+      engagedRef.current = true;
+      void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.REPORT_ENGAGED, {
+        report,
+        durationSeconds: Math.max(0, Math.round((Date.now() - viewedAtRef.current) / 1_000)),
+      });
+    };
+
+    const dwellTimer = window.setTimeout(() => {
+      dwellReadyRef.current = true;
+      tryRecordEngagement();
+    }, REPORT_ENGAGEMENT_DELAY_MS);
+
+    const handleScroll = () => {
+      const scrollTop = Math.max(
+        Number(window.scrollY || window.pageYOffset || 0),
+        Number(document.documentElement?.scrollTop || 0),
+      );
+      if (scrollTop >= REPORT_ENGAGEMENT_SCROLL_PX) {
+        scrollReadyRef.current = true;
+        tryRecordEngagement();
+      }
+
+      const scrollable = Math.max(
+        0,
+        Number(document.documentElement?.scrollHeight || 0),
+        Number(document.body?.scrollHeight || 0),
+      );
+      const scrollRange = Math.max(0, scrollable - Number(window.innerHeight || 0));
+      if (scrollRange <= 0) return;
+      const depth = Math.min(100, Math.max(0, Math.round((scrollTop / scrollRange) * 100)));
+      REPORT_SCROLL_DEPTHS.forEach((threshold) => {
+        if (depth < threshold || scrollDepthsRef.current.has(threshold)) return;
+        scrollDepthsRef.current.add(threshold);
+        void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.SCROLL_DEPTH, {
+          report,
+          scrollDepth: threshold,
+        });
+      });
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    handleScroll();
+    return () => {
+      window.clearTimeout(dwellTimer);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [report]);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined' || !reportRef.current) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const section = entry.target.getAttribute('data-report-section');
+        if (!section || sectionsRef.current.has(section)) return;
+        sectionsRef.current.add(section);
+        void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.SECTION_VIEWED, { report, section });
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.01 });
+
+    reportRef.current.querySelectorAll('[data-report-section]').forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, [report, reportRef]);
+}
+
 export default function InspectionReport({ report, onNewInspection, onExport }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const reportRef = useRef(null);
+  useReportAnalytics(report, reportRef);
 
   const validation = report?.validation || {};
   const practice = validation.practice || {};
@@ -453,7 +549,7 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
     : displayValue(practice.address);
 
   return (
-    <article className="space-y-6" aria-label="Practice Access Inspector report">
+    <article ref={reportRef} className="space-y-6" aria-label="Practice Access Inspector report">
       {report?.status === 'partial' && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4" role="status">
           <div className="flex items-start gap-3">
@@ -565,7 +661,7 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
         </button>
       </div>
 
-      <section aria-labelledby="executive-summary-heading">
+      <section data-report-section="summary" aria-labelledby="executive-summary-heading">
         <div className="mb-3 flex items-center gap-2">
           <Sparkles size={20} className="text-indigo-600" aria-hidden="true" />
           <h2 id="executive-summary-heading" className="text-xl font-bold text-slate-900">Executive summary</h2>
@@ -602,7 +698,7 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
         )}
       </section>
 
-      <section aria-labelledby="category-scores-heading">
+      <section data-report-section="categories" aria-labelledby="category-scores-heading">
         <h2 id="category-scores-heading" className="mb-3 text-xl font-bold text-slate-900">Category scores</h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {asArray(report?.categoryScores).map((category) => <CategoryScore key={category.id || category.label} category={category} />)}
@@ -612,7 +708,7 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
         </p>
       </section>
 
-      <section aria-labelledby="priority-actions-heading">
+      <section data-report-section="actions" aria-labelledby="priority-actions-heading">
         <h2 id="priority-actions-heading" className="mb-3 text-xl font-bold text-slate-900">Priority actions</h2>
         {actions.length ? (
           <div className="space-y-3">{actions.map((action, index) => <PriorityAction key={`${action.issue || 'action'}-${index}`} action={action} index={index} />)}</div>
@@ -621,7 +717,7 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
         )}
       </section>
 
-      <section aria-labelledby="findings-heading">
+      <section data-report-section="findings" aria-labelledby="findings-heading">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 id="findings-heading" className="text-xl font-bold text-slate-900">Detailed findings and evidence</h2>
@@ -690,7 +786,7 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
         </div>
       </section>
 
-      <section aria-labelledby="positive-findings-heading">
+      <section data-report-section="positives" aria-labelledby="positive-findings-heading">
         <Card className="border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50 p-5">
           <h2 id="positive-findings-heading" className="flex items-center gap-2 text-xl font-bold text-emerald-950">
             <Sparkles size={20} aria-hidden="true" /> Positive findings
@@ -709,7 +805,7 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
       </section>
 
       {limitations.length > 0 && (
-        <section aria-labelledby="limitations-heading">
+        <section data-report-section="limitations" aria-labelledby="limitations-heading">
           <Card className="bg-slate-50 p-5">
             <h2 id="limitations-heading" className="text-lg font-bold text-slate-800">Scan limitations and manual checks</h2>
             <ul className="mt-3 space-y-2 text-sm leading-relaxed text-slate-600">
@@ -720,6 +816,11 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
       )}
 
       <PagesChecked pages={pages} />
+
+      <PracticeAccessFeedbackPrompt
+        key={report?.inspectionId || report?.normalizedUrl || 'practice-access-report'}
+        report={report}
+      />
 
       <footer className="rounded-xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-500">
         <p>Tool version: {report?.toolVersion || 'not recorded'} · Rule-set version: {report?.ruleSetVersion || 'not recorded'}</p>

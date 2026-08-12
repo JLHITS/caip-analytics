@@ -8,6 +8,7 @@ import { crawlPracticeWebsite } from './crawler.js';
 import { runPracticeAccessAudit } from './audit.js';
 import { buildInspectionReport, buildValidationFailedReport } from './report.js';
 import { normalizeSubmittedUrl } from './urlSafety.js';
+import { isAutomatedChallengeResponse, recoverAutomatedChallenge } from './challengeRecovery.js';
 
 export class PracticeAccessInspectionService {
   constructor({
@@ -49,7 +50,8 @@ export class PracticeAccessInspectionService {
       maxBytes: this.limits.maxHtmlBytes,
       signal,
     });
-    if (rootResponse.status < 200 || rootResponse.status >= 400) {
+    const homepageChallenge = isAutomatedChallengeResponse(rootResponse);
+    if ((rootResponse.status < 200 || rootResponse.status >= 400) && !homepageChallenge) {
       throw new InspectorError(`The website returned HTTP ${rootResponse.status}.`, {
         code: 'homepage_unavailable',
         status: 422,
@@ -57,14 +59,39 @@ export class PracticeAccessInspectionService {
         publicMessage: 'The practice homepage could not be opened successfully. Check the address and try again.',
       });
     }
-    await progress?.({ id: 'homepage', label: 'Open website', message: 'Homepage opened safely.', completed: 1, total: 1 });
+    await progress?.({
+      id: 'homepage',
+      label: 'Open website',
+      message: homepageChallenge
+        ? 'The homepage requested browser verification; checking passive public discovery sources.'
+        : 'Homepage opened safely.',
+      completed: homepageChallenge ? undefined : 1,
+      total: 1,
+    });
     const resolved = await onResolvedWebsite?.(rootResponse.finalUrl);
     if (resolved?.report) return resolved.report;
 
-    const homepage = extractPage(rootResponse.body, rootResponse.finalUrl, {
-      status: rootResponse.status,
-      headers: rootResponse.headers,
-      tls: rootResponse.tls,
+    const recovery = await recoverAutomatedChallenge({
+      rootResponse,
+      httpClient: this.httpClient,
+      signal,
+      limits: this.limits,
+    });
+    if (homepageChallenge) {
+      await progress?.({
+        id: 'homepage',
+        label: 'Open website',
+        message: recovery ? 'Public practice content was discovered safely.' : 'The automated homepage challenge could not be resolved passively.',
+        completed: 1,
+        total: 1,
+      });
+    }
+    const validationResponse = recovery?.validationResponse || rootResponse;
+
+    const homepage = extractPage(validationResponse.body, validationResponse.finalUrl, {
+      status: validationResponse.status,
+      headers: validationResponse.headers,
+      tls: validationResponse.tls,
     });
     const validation = await this.validate({
       page: homepage,
@@ -91,7 +118,10 @@ export class PracticeAccessInspectionService {
     if (signal?.aborted) throw signal.reason || new DOMException('The operation was aborted.', 'AbortError');
 
     const crawl = await this.crawl({
-      rootResponse,
+      rootResponse: recovery?.crawlResponses?.[0] || rootResponse,
+      prefetchedResponses: recovery?.crawlResponses?.slice(1) || [],
+      websiteRootUrl: rootResponse.finalUrl,
+      recoveryLimitation: recovery?.limitation || null,
       httpClient: this.httpClient,
       signal,
       progress,

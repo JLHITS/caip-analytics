@@ -2,7 +2,7 @@ export const TOOL_VERSION = '1.0.0';
 // Bump whenever deterministic findings or headline-score eligibility changes.
 // The version is part of the public report cache key, so corrected rules never
 // reuse reports produced under earlier behaviour.
-export const RULE_SET_VERSION = '1.1.0';
+export const RULE_SET_VERSION = '1.2.0';
 
 export const DEFAULT_LIMITS = Object.freeze({
   internalDeadlineMs: 150_000,

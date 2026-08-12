@@ -242,3 +242,51 @@ test('external reachability distinguishes confirmed failures from inconclusive r
   assert.equal(classifyExternalError({ code: 'request_timeout' }), 'indeterminate');
   assert.equal(classifyExternalError({ code: 'request_budget_exhausted' }), 'indeterminate');
 });
+
+test('same-origin content recovery seeds a useful partial crawl without repeating challenged routes', async () => {
+  const rootUrl = 'https://orchard-practice.nhs.uk/';
+  const contact = response(`${rootUrl}contact/`, '<html><body><h1>Orchard Practice</h1><p>Contact AB1 2CD</p></body></html>', {
+    discoveryFallback: { kind: 'wordpress_rest', accessibilityUnavailable: true },
+  });
+  const appointments = response(`${rootUrl}appointments/`, '<html><body><h1>Appointments</h1><a href="/more">More</a></body></html>', {
+    discoveryFallback: { kind: 'wordpress_rest', accessibilityUnavailable: true },
+  });
+  const client = fakeClient({});
+  const limitation = 'The homepage challenged the crawler; same-origin content was recovered.';
+
+  const result = await crawlPracticeWebsite({
+    rootResponse: contact,
+    prefetchedResponses: [appointments],
+    websiteRootUrl: rootUrl,
+    recoveryLimitation: limitation,
+    httpClient: client,
+    axeSource,
+    limits: { maxPages: 10, maxExternalChecks: 0 },
+  });
+
+  assert.deepEqual(result.attempted, [`${rootUrl}contact/`, `${rootUrl}appointments/`]);
+  assert.equal(result.pages.length, 2);
+  assert.equal(result.pages.every((page) => page.accessibility.state === 'unable'), true);
+  assert.equal(result.stoppedReason, limitation);
+  assert.equal(client.calls.length, 0);
+});
+
+test('an automated challenge on an internal page is inconclusive rather than a broken-page result', async () => {
+  const rootUrl = 'https://examplepractice.nhs.uk/';
+  const root = response(rootUrl, '<html><body><a href="/contact">Contact</a></body></html>');
+  const client = fakeClient({
+    [`${rootUrl}contact`]: response(`${rootUrl}contact`, '<p>Verify that you are human</p>', {
+      status: 202,
+      headers: { 'content-type': 'text/html', 'x-amzn-waf-action': 'challenge' },
+    }),
+  });
+  const result = await crawlPracticeWebsite({
+    rootResponse: root,
+    httpClient: client,
+    axeSource,
+    limits: { maxPages: 3, maxExternalChecks: 0, maxAccessibilityPages: 0 },
+  });
+  assert.equal(result.failures.length, 1);
+  assert.equal(result.failures[0].code, 'automated_challenge');
+  assert.equal('status' in result.failures[0], false);
+});

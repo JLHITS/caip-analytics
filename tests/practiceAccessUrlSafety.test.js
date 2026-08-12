@@ -61,6 +61,21 @@ test('submitted URLs reject malformed, internal, authenticated and download addr
   );
 });
 
+test('bounded discovery can opt into XML sitemaps without allowing sensitive paths', () => {
+  assert.equal(
+    normalizeSubmittedUrl('https://examplepractice.nhs.uk/sitemap.xml', { allowDocumentPath: true }).pathname,
+    '/sitemap.xml',
+  );
+  assert.throws(
+    () => normalizeSubmittedUrl('https://examplepractice.nhs.uk/report.pdf', { allowDocumentPath: true }),
+    (error) => error?.code === 'unsupported_page_path',
+  );
+  assert.throws(
+    () => normalizeSubmittedUrl('https://examplepractice.nhs.uk/admin/sitemap.xml', { allowDocumentPath: true }),
+    (error) => error?.code === 'sensitive_url',
+  );
+});
+
 test('IP classification blocks private, loopback, link-local, reserved and mapped ranges', () => {
   const blocked = [
     '0.0.0.0',

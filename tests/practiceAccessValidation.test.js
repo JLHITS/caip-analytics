@@ -261,3 +261,75 @@ test('a valid but mismatched user-provided ODS code remains unable to verify', a
   assert.equal(result.state, 'unable');
   assert.match(result.reason, /not enough public evidence/i);
 });
+
+test('a uniquely matching postcode and practice brand can verify a restricted NHS site when ODS contact data is stale', async () => {
+  const organisation = rawOrganisation({
+    odsCode: 'C82040',
+    name: 'Orchard Surgery',
+    website: '',
+    telephone: '01509 674419',
+    postcode: 'DE74 2EL',
+  });
+  const page = homepage({
+    title: 'Contact',
+    headings: [
+      { level: 1, text: 'Orchard Surgery' },
+      { level: 2, text: 'Kegworth' },
+    ],
+    postcodes: ['DE74 2EL'],
+    phones: ['01509 672419'],
+    signals: { appointments: true, registration: true },
+  });
+  const candidates = [{ odsCode: 'C82040', name: 'Orchard Surgery', postcode: 'DE74 2EL' }];
+  const odsClient = {
+    async search({ postcode }) { assert.equal(postcode, 'DE74 2EL'); return candidates; },
+    async getOrganisation() { return organisation; },
+  };
+
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://www.orchardsurgery.nhs.uk/',
+    odsClient,
+  });
+  assert.equal(result.state, 'likely');
+  assert.equal(result.practice.odsCode, 'C82040');
+  assert.match(result.reason, /restricted NHS website/i);
+
+  const commercial = await validatePractice({
+    page,
+    websiteUrl: 'https://orchard-surgery.co.uk/',
+    odsClient,
+  });
+  assert.equal(commercial.state, 'unable');
+});
+
+test('restricted NHS fallback remains unable when a postcode does not identify one ODS candidate', async () => {
+  const organisation = rawOrganisation({
+    odsCode: 'C82040',
+    name: 'Orchard Surgery',
+    website: '',
+    telephone: '01509 674419',
+    postcode: 'DE74 2EL',
+  });
+  const page = homepage({
+    title: 'Orchard Surgery',
+    headings: [{ level: 1, text: 'Orchard Surgery' }],
+    postcodes: ['DE74 2EL'],
+    phones: [],
+    signals: { appointments: true, registration: true },
+  });
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://www.orchardsurgery.nhs.uk/',
+    odsClient: {
+      async search() {
+        return [
+          { odsCode: 'C82040', name: 'Orchard Surgery', postcode: 'DE74 2EL' },
+          { odsCode: 'C82041', name: 'Orchard Branch', postcode: 'DE74 2EL' },
+        ];
+      },
+      async getOrganisation() { return organisation; },
+    },
+  });
+  assert.equal(result.state, 'unable');
+});
