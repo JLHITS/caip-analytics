@@ -303,6 +303,39 @@ test('a uniquely matching postcode and practice brand can verify a restricted NH
   assert.equal(commercial.state, 'unable');
 });
 
+test('sidebar and widget headings do not dilute a strong h1 name match', async () => {
+  // Reproduces a real practice site (WordPress-templated, no ODS website of
+  // record, address only on a subpage) where h2-h4 sidebar/CTA headings used
+  // to drag an obvious h1 name match below the similarity threshold.
+  const organisation = rawOrganisation({ name: 'Oak Lane Medical Centre', website: '' });
+  const page = homepage({
+    title: 'Home - Oak Lane Medical Centre',
+    headings: [
+      { level: 2, text: 'Get support from your GP' },
+      { level: 1, text: 'Welcome to Oak Lane Medical Centre' },
+      { level: 2, text: 'Primary Sidebar' },
+      { level: 3, text: 'Service provided by' },
+    ],
+    postcodes: [],
+  });
+
+  const evidence = scorePracticeEvidence({
+    page,
+    websiteUrl: 'https://new-example-site.nhs.uk/',
+    organisation,
+  });
+  assert.equal(evidence.nameSimilarity > 0.45, true);
+  assert.equal(evidence.score, 5);
+
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://new-example-site.nhs.uk/',
+    odsCode: 'A12345',
+    odsClient: { async getOrganisation() { return organisation; } },
+  });
+  assert.equal(result.state, 'likely');
+});
+
 test('restricted NHS fallback remains unable when a postcode does not identify one ODS candidate', async () => {
   const organisation = rawOrganisation({
     odsCode: 'C82040',

@@ -55,6 +55,18 @@ export function authoritativeWebsiteMatch(websiteUrl, odsWebsite) {
   }
 }
 
+// A page's <h1> is a deliberate identity statement. Lower-level headings are
+// frequently sidebar widgets, calls-to-action or navigation ("Primary
+// Sidebar", "Get support from your GP") that dilute the Dice similarity below
+// even though the h1 alone would match strongly. Only fall back to the wider
+// heading set when the page has no h1 to anchor on.
+function pageIdentityName(page) {
+  const headings = page?.headings || [];
+  const identityHeadings = headings.filter((heading) => heading.level === 1);
+  const relevant = (identityHeadings.length ? identityHeadings : headings).slice(0, 4);
+  return `${page?.title || ''} ${relevant.map((heading) => heading.text).join(' ')}`;
+}
+
 export function scorePracticeEvidence({ page, websiteUrl, organisation }) {
   const pagePostcodes = new Set((page?.postcodes || []).map(postcodeKey));
   const pagePhones = (page?.phones || []).map(digits).filter((value) => value.length >= 6);
@@ -65,7 +77,7 @@ export function scorePracticeEvidence({ page, websiteUrl, organisation }) {
   const phoneMatch = (organisation?.telephoneKeys || []).some((odsPhone) => pagePhones.some((pagePhone) => (
     pagePhone.endsWith(odsPhone) || odsPhone.endsWith(pagePhone)
   )));
-  const pageName = `${page?.title || ''} ${(page?.headings || []).slice(0, 4).map((heading) => heading.text).join(' ')}`;
+  const pageName = pageIdentityName(page);
   const similarity = nameSimilarity(pageName, organisation?.name);
   const pageNameTokens = nameTokens(pageName);
   const organisationNameTokens = nameTokens(organisation?.name);
