@@ -7,6 +7,7 @@ import {
   authoritativeWebsiteMatch,
   nameSimilarity,
   scorePracticeEvidence,
+  selfDeclaredValidation,
   validatePractice,
 } from '../api/_lib/practiceAccess/validator.js';
 
@@ -135,7 +136,11 @@ test('matching name, postcode and telephone supports a likely practice result', 
   assert.equal(nameSimilarity('The Example Medical Practice', organisation.name), 1);
 });
 
-test('a copied one-token name and shared postcode cannot verify a different practice', async () => {
+test('a name-adjacent practice sharing a postcode reaches likely but never verified', async () => {
+  // Softened matching accepts this deliberately: an ODS legal name and the
+  // public trading name of the same building disagree far more often than two
+  // unrelated practices share a postcode. The result stays `likely` so the
+  // report shows the matched practice for the reader to sanity-check.
   const organisation = rawOrganisation({
     name: 'Oak Practice',
     website: '',
@@ -153,11 +158,10 @@ test('a copied one-token name and shared postcode cannot verify a different prac
     websiteUrl: 'https://shared-health-centre.example.org/',
     organisation,
   });
-  assert.equal(evidence.nameSimilarity, 0.5);
   assert.equal(evidence.sharedNameTokens, 1);
-  assert.equal(evidence.nameEvidenceEligible, false);
   assert.equal(evidence.strongNameMatch, false);
-  assert.equal(evidence.score, 4);
+  assert.equal(evidence.partialNameMatch, true);
+  assert.equal(evidence.exactPostcode, true);
   assert.equal(nameSimilarity('Oak', 'Oak Riverside'), 2 / 3);
 
   const result = await validatePractice({
@@ -166,7 +170,155 @@ test('a copied one-token name and shared postcode cannot verify a different prac
     odsCode: 'A12345',
     odsClient: { async getOrganisation() { return organisation; } },
   });
+  assert.equal(result.state, 'likely');
+  assert.equal(result.practice.odsCode, 'A12345');
+});
+
+test('a trusted domain alone never verifies a practice without an identity link', async () => {
+  // The nhs.uk trust bonus and candidate uniqueness are corroboration only.
+  // Nothing on this page agrees with the record, so it must stay unable.
+  const organisation = rawOrganisation({
+    name: 'Completely Different Surgery',
+    website: '',
+    telephone: '0161 999 9999',
+    postcode: 'M1 1AA',
+  });
+  const page = homepage({
+    title: 'Patient services',
+    headings: [{ level: 1, text: 'Patient services' }],
+    postcodes: [],
+    phones: [],
+  });
+  const evidence = scorePracticeEvidence({
+    page,
+    websiteUrl: 'https://a-practice-website.nhs.uk/',
+    organisation,
+    uniqueCandidate: true,
+  });
+  assert.equal(evidence.directIdentityLink, false);
+  assert.equal(evidence.restrictedNhsHost, true);
+
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://a-practice-website.nhs.uk/',
+    odsCode: 'A12345',
+    odsClient: { async getOrganisation() { return organisation; } },
+  });
   assert.equal(result.state, 'unable');
+  assert.equal(result.canSelfVerify, true);
+});
+
+test('a single distinctive name token and a matching domain support a likely match', async () => {
+  // Most practice names reduce to one distinctive word once generic words are
+  // removed, and their homepage often carries no postcode or telephone number.
+  const organisation = rawOrganisation({ name: 'Hollybush Surgery', website: '', telephone: '' });
+  const page = homepage({
+    title: 'Welcome to Hollybush Surgery',
+    headings: [{ level: 1, text: 'Hollybush Surgery' }],
+    postcodes: [],
+    phones: [],
+  });
+  const evidence = scorePracticeEvidence({
+    page,
+    websiteUrl: 'https://www.hollybushsurgery.nhs.uk/',
+    organisation,
+  });
+  assert.equal(evidence.distinctiveTokenNameMatch, true);
+  assert.equal(evidence.domainNameMatch, true);
+
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://www.hollybushsurgery.nhs.uk/',
+    odsClient: {
+      async search({ name }) {
+        assert.equal(name, 'Hollybush Surgery');
+        return [{ odsCode: 'A12345', name: 'Hollybush Surgery', postcode: 'NG1 1AA' }];
+      },
+      async getOrganisation() { return organisation; },
+    },
+  });
+  assert.equal(result.state, 'likely');
+});
+
+test('an ambiguous practice name is not accepted on name evidence alone', async () => {
+  const organisation = rawOrganisation({
+    odsCode: 'B11111',
+    name: 'Church Street Surgery',
+    website: '',
+    telephone: '',
+    postcode: 'LS1 1AA',
+  });
+  const page = homepage({
+    title: 'Church Street Surgery',
+    headings: [{ level: 1, text: 'Church Street Surgery' }],
+    postcodes: [],
+    phones: [],
+  });
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://churchstreet-patients.example.org/',
+    odsClient: {
+      async search() {
+        return [
+          { odsCode: 'B11111', name: 'Church Street Surgery', postcode: 'LS1 1AA' },
+          { odsCode: 'B22222', name: 'Church Street Surgery', postcode: 'PL4 9BB' },
+        ];
+      },
+      async getOrganisation() { return organisation; },
+    },
+  });
+  assert.equal(result.state, 'unable');
+});
+
+test('a homepage postcode that finds no match falls through to the name route', async () => {
+  const organisation = rawOrganisation({ name: 'Riverbank Medical Centre', website: '', telephone: '' });
+  const page = homepage({
+    title: 'Riverbank Medical Centre',
+    headings: [{ level: 1, text: 'Riverbank Medical Centre' }],
+    // A branch or nearby postcode that ODS does not hold for this practice.
+    postcodes: ['LS1 4AB'],
+    phones: [],
+  });
+  const queries = [];
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://www.riverbankmedical.nhs.uk/',
+    odsClient: {
+      async search(query) {
+        queries.push(query.postcode || query.name);
+        if (query.postcode) return [];
+        return [{ odsCode: 'A12345', name: 'Riverbank Medical Centre', postcode: 'NG1 1AA' }];
+      },
+      async getOrganisation() { return organisation; },
+    },
+  });
+  assert.deepEqual(queries, ['LS1 4AB', 'Riverbank Medical Centre']);
+  assert.equal(result.state, 'likely');
+});
+
+test('a stale ODS code published on a page falls through to ordinary discovery', async () => {
+  // Practices publish PCN, CCG and predecessor codes. A page-published code
+  // that does not match must not end the inspection.
+  const staleOrganisation = rawOrganisation({
+    odsCode: 'U12345',
+    name: 'Some Primary Care Network',
+    website: '',
+    telephone: '0161 999 9999',
+    postcode: 'M1 1AA',
+    roles: [{ id: 'RO177', Status: 'Active', primaryRole: true }, { id: 'RO76', Status: 'Active', primaryRole: false }],
+  });
+  const organisation = rawOrganisation({ website: '' });
+  const page = homepage({ publishedOdsCodes: ['U12345'] });
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://new-example-site.nhs.uk/',
+    odsClient: {
+      async search() { return [{ odsCode: 'A12345', name: organisation.name, postcode: 'NG1 1AA' }]; },
+      async getOrganisation(code) { return code === 'U12345' ? staleOrganisation : organisation; },
+    },
+  });
+  assert.equal(result.state, 'likely');
+  assert.equal(result.practice.odsCode, 'A12345');
 });
 
 test('inactive and non-GP ODS organisations cannot pass validation', async () => {
@@ -250,7 +402,11 @@ test('a valid but mismatched user-provided ODS code remains unable to verify', a
     websiteUrl: 'https://examplepractice.nhs.uk/',
     organisation,
   });
-  assert.equal(match.score, 0);
+  // Only the restricted-domain trust bonus applies. No detail on the page
+  // links it to this record, so no verdict can be reached.
+  assert.equal(match.score, 2);
+  assert.equal(match.directIdentityLink, false);
+  assert.equal(match.signalCount, 0);
 
   const result = await validatePractice({
     page,
@@ -262,7 +418,7 @@ test('a valid but mismatched user-provided ODS code remains unable to verify', a
   assert.match(result.reason, /not enough public evidence/i);
 });
 
-test('a uniquely matching postcode and practice brand can verify a restricted NHS site when ODS contact data is stale', async () => {
+test('a matching postcode and practice brand identify a practice when ODS contact data is stale', async () => {
   const organisation = rawOrganisation({
     odsCode: 'C82040',
     name: 'Orchard Surgery',
@@ -293,14 +449,17 @@ test('a uniquely matching postcode and practice brand can verify a restricted NH
   });
   assert.equal(result.state, 'likely');
   assert.equal(result.practice.odsCode, 'C82040');
-  assert.match(result.reason, /restricted NHS website/i);
 
+  // The same evidence on a non-nhs.uk domain is also accepted now. Plenty of
+  // genuine practices publish on supplier .co.uk domains, and rejecting them
+  // was blocking real practices rather than stopping impostors.
   const commercial = await validatePractice({
     page,
     websiteUrl: 'https://orchard-surgery.co.uk/',
     odsClient,
   });
-  assert.equal(commercial.state, 'unable');
+  assert.equal(commercial.state, 'likely');
+  assert.equal(commercial.confidenceScore < result.confidenceScore, true);
 });
 
 test('sidebar and widget headings do not dilute a strong h1 name match', async () => {
@@ -325,7 +484,8 @@ test('sidebar and widget headings do not dilute a strong h1 name match', async (
     organisation,
   });
   assert.equal(evidence.nameSimilarity > 0.45, true);
-  assert.equal(evidence.score, 5);
+  assert.equal(evidence.strongNameMatch, true);
+  assert.equal(evidence.score, 10);
 
   const result = await validatePractice({
     page,
@@ -336,7 +496,9 @@ test('sidebar and widget headings do not dilute a strong h1 name match', async (
   assert.equal(result.state, 'likely');
 });
 
-test('restricted NHS fallback remains unable when a postcode does not identify one ODS candidate', async () => {
+test('a practice sharing its postcode with a branch record still identifies the practice', async () => {
+  // A main practice and its own branch at one address is the ordinary case,
+  // not an ambiguity that should stop the inspection.
   const organisation = rawOrganisation({
     odsCode: 'C82040',
     name: 'Orchard Surgery',
@@ -364,5 +526,30 @@ test('restricted NHS fallback remains unable when a postcode does not identify o
       async getOrganisation() { return organisation; },
     },
   });
-  assert.equal(result.state, 'unable');
+  assert.equal(result.state, 'likely');
+  assert.equal(result.practice.odsCode, 'C82040');
+});
+
+test('a self-declaration replaces a failed match without claiming ODS verification', async () => {
+  const failed = await validatePractice({
+    page: homepage({ postcodes: [], phones: [] }),
+    websiteUrl: 'https://not-in-ods.example.org/',
+    odsClient: { async search() { return []; }, async getOrganisation() { return null; } },
+  });
+  assert.equal(failed.state, 'unable');
+  assert.equal(failed.canSelfVerify, true);
+
+  const declared = selfDeclaredValidation({
+    declaration: { practiceName: 'Example Medical Practice', odsCode: 'a12345' },
+    validation: failed,
+    websiteUrl: 'https://not-in-ods.example.org/',
+  });
+  assert.equal(declared.state, 'self_declared');
+  assert.equal(declared.selfDeclared, true);
+  assert.equal(declared.automatedState, 'unable');
+  assert.equal(declared.practice.name, 'Example Medical Practice');
+  assert.equal(declared.practice.odsCode, 'A12345');
+  assert.equal(declared.practice.status, 'Self-declared');
+  assert.equal(declared.confidenceScore, 0);
+  assert.equal(declared.evidence.some((item) => /recorded for administrator review/i.test(item)), true);
 });

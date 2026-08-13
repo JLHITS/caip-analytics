@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity, CheckCircle2, Clock3, Download, Eye, MessageSquare,
-  RefreshCw, ThumbsDown, ThumbsUp, Users, XCircle,
+  RefreshCw, ShieldAlert, ThumbsDown, ThumbsUp, UserCheck, Users, XCircle,
 } from 'lucide-react';
 import { adminFetch } from '../../firebase/adminAuth.js';
 import { summarisePracticeAccessAnalytics } from '../../utils/practiceAccessAdminAnalytics.js';
@@ -20,6 +20,7 @@ const EVENT_LABELS = {
   inspection_failed: 'Inspection failed',
   inspection_cancelled: 'Inspection cancelled',
   validation_failed: 'Validation stopped',
+  self_verification_used: 'Self-verified by user',
   report_viewed: 'Report viewed',
   report_engaged: 'Report engaged',
   scroll_depth: 'Scroll milestone',
@@ -89,6 +90,7 @@ function BreakdownCard({ title, items }) {
 export default function PracticeAccessAnalytics() {
   const [events, setEvents] = useState([]);
   const [feedback, setFeedback] = useState([]);
+  const [selfVerifications, setSelfVerifications] = useState([]);
   const [truncated, setTruncated] = useState({ events: false, feedback: false });
   const [volatile, setVolatile] = useState(false);
   const [windowDays, setWindowDays] = useState('30');
@@ -104,6 +106,7 @@ export default function PracticeAccessAnalytics() {
       if (!response.ok) throw new Error(data.error || 'Practice Access analytics could not be loaded.');
       setEvents(Array.isArray(data.events) ? data.events : []);
       setFeedback(Array.isArray(data.feedback) ? data.feedback : []);
+      setSelfVerifications(Array.isArray(data.selfVerifications) ? data.selfVerifications : []);
       setTruncated(data.truncated || { events: false, feedback: false });
       setVolatile(data.volatile === true);
     } catch (loadError) {
@@ -126,6 +129,20 @@ export default function PracticeAccessAnalytics() {
 
   const visibleEvents = useMemo(() => events.filter(inWindow), [events, inWindow]);
   const visibleFeedback = useMemo(() => feedback.filter(inWindow), [feedback, inWindow]);
+  const visibleSelfVerifications = useMemo(
+    () => selfVerifications.filter(inWindow),
+    [selfVerifications, inWindow],
+  );
+  // Repeat use of one address is the signal worth surfacing: a practice
+  // self-verifying its own site once looks nothing like a scripted sweep.
+  const selfVerificationsByAddress = useMemo(() => {
+    const counts = new Map();
+    visibleSelfVerifications.forEach((record) => {
+      const key = record.ipAddress || 'unknown';
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    return counts;
+  }, [visibleSelfVerifications]);
 
   const analytics = useMemo(
     () => summarisePracticeAccessAnalytics(visibleEvents, visibleFeedback),
@@ -140,7 +157,8 @@ export default function PracticeAccessAnalytics() {
             <Activity size={18} className="text-blue-700" aria-hidden="true" /> Practice Access Inspector
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            Anonymous browser and session IDs show repeat use without collecting accounts, IP addresses, full URLs or browser fingerprints.
+            Anonymous browser and session IDs show repeat use without collecting accounts, full URLs or browser
+            fingerprints. IP addresses are recorded only for self-verified inspections, listed separately below.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -164,7 +182,7 @@ export default function PracticeAccessAnalytics() {
           Preview mode is using temporary in-memory analytics. It is suitable for testing this flow, but records may disappear when the preview function restarts.
         </p>
       )}
-      {(truncated.events || truncated.feedback) && (
+      {(truncated.events || truncated.feedback || truncated.selfVerifications) && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
           This view has reached its safe response limit and shows the newest retained records. Older records remain in Firestore until their retention date.
         </p>
@@ -267,6 +285,69 @@ export default function PracticeAccessAnalytics() {
                   <td className="px-3 py-2 text-slate-500">{item.hasText ? (item.emailStatus || 'pending') : 'not requested'}</td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3">
+        <div className="mb-2 flex flex-wrap items-center gap-3">
+          <h4 className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
+            <UserCheck size={15} aria-hidden="true" /> Self-verified inspections
+          </h4>
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">
+            {number(visibleSelfVerifications.length)} in this window
+          </span>
+        </div>
+        <p className="mb-3 text-xs leading-relaxed text-slate-600">
+          These inspections ran after a user confirmed the practice themselves because automated NHS organisation
+          matching failed. The request IP address is retained here for abuse review only, is not shown in any report or
+          analytics event, and is deleted after 180 days.
+        </p>
+        <div className="max-h-80 overflow-auto rounded-lg border border-amber-200 bg-white">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 bg-amber-100/70 text-slate-700">
+              <tr>
+                <th className="px-3 py-2 text-left">When</th>
+                <th className="px-3 py-2 text-left">Declared practice</th>
+                <th className="px-3 py-2 text-left">Website</th>
+                <th className="px-3 py-2 text-left">Why matching failed</th>
+                <th className="px-3 py-2 text-left">IP address</th>
+                <th className="px-3 py-2 text-left">Outcome</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleSelfVerifications.length === 0 && (
+                <tr><td colSpan={6} className="px-3 py-5 text-center text-slate-500">No self-verified inspections in this window.</td></tr>
+              )}
+              {visibleSelfVerifications.slice(0, 200).map((record) => {
+                const repeats = selfVerificationsByAddress.get(record.ipAddress || 'unknown') || 0;
+                return (
+                  <tr key={record.selfVerificationId || record.id} className="border-t border-amber-100 align-top">
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-500">{formatDateTime(record.createdAt)}</td>
+                    <td className="px-3 py-2">
+                      <p className="font-semibold text-slate-800">{record.declaredPracticeName || 'Not recorded'}</p>
+                      {record.declaredOdsCode && <p className="text-[11px] text-slate-500">ODS {record.declaredOdsCode}</p>}
+                    </td>
+                    <td className="max-w-xs break-all px-3 py-2 text-slate-600">{record.domain || record.normalizedUrl || '—'}</td>
+                    <td className="max-w-xs px-3 py-2 text-slate-500">{record.automatedReason || record.automatedState || '—'}</td>
+                    <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-slate-700">
+                      {record.ipAddress || '—'}
+                      {repeats > 1 && (
+                        <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-red-100 px-1 py-0.5 font-sans text-[10px] font-bold text-red-800">
+                          <ShieldAlert size={10} aria-hidden="true" /> ×{repeats}
+                        </span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-600">
+                      {record.outcome || 'started'}
+                      {Number.isFinite(Number(record.overallScore)) && record.overallScore !== null && (
+                        <span className="ml-1 text-slate-400">({record.overallScore})</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

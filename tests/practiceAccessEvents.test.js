@@ -6,6 +6,10 @@ import {
   normalizeEventPayload,
   normalizeFeedbackPayload,
 } from '../api/practice-access-events.js';
+import {
+  MemoryInspectionStore,
+  clearMemoryInspectionStore,
+} from '../api/_lib/practiceAccess/store.js';
 
 function responseRecorder() {
   let statusCode = 200;
@@ -298,4 +302,43 @@ test('written feedback email attempts use a durable network rate limit', async (
   assert.equal(blocked.status, 429);
   assert.match(blocked.body.error, /too many written feedback/i);
   assert.ok(Number(blocked.headers['retry-after']) > 0);
+});
+
+test('self-verification records reach the admin view but never an unauthenticated caller', async () => {
+  clearMemoryInspectionStore();
+  const store = new MemoryInspectionStore();
+  await store.saveSelfVerification('sv-admin-1', {
+    domain: 'www.orchardsurgery.nhs.uk',
+    declaredPracticeName: 'Orchard Surgery',
+    declaredOdsCode: 'C82040',
+    automatedState: 'unable',
+    automatedReason: 'There was not enough public evidence.',
+    ipAddress: '198.51.100.25',
+    userAgent: 'Synthetic browser',
+    outcome: 'complete',
+    overallScore: 61,
+  });
+
+  const refused = await invoke(createPracticeAccessEventsHandler({
+    getDb: () => null,
+    isProduction: () => false,
+    requireAdminFn: async (req, res) => { res.status(401).json({ error: 'Unauthorised.' }); return null; },
+  }), { method: 'GET', headers: {} });
+  assert.equal(refused.status, 401);
+  assert.equal(refused.body.selfVerifications, undefined);
+
+  const list = await invoke(createPracticeAccessEventsHandler({
+    getDb: () => null,
+    isProduction: () => false,
+    requireAdminFn: async () => ({ uid: 'admin' }),
+  }), { method: 'GET', headers: {} });
+  assert.equal(list.status, 200);
+  assert.equal(list.body.selfVerifications.length, 1);
+  const [record] = list.body.selfVerifications;
+  assert.equal(record.declaredPracticeName, 'Orchard Surgery');
+  assert.equal(record.ipAddress, '198.51.100.25');
+  assert.equal(record.automatedReason, 'There was not enough public evidence.');
+  assert.equal(record.outcome, 'complete');
+  assert.equal(typeof record.createdAt, 'string');
+  clearMemoryInspectionStore();
 });

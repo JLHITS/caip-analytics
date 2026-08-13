@@ -8,6 +8,7 @@ import {
   cachedReportMatchesUrl,
   createPracticeAccessHandler,
   parseRequestBody,
+  parseSelfVerification,
   writeNdjson,
 } from '../api/practice-access-inspect.js';
 
@@ -71,6 +72,7 @@ function fakeStore({ cached = null, rateResults = [], lock = { acquired: true, o
     locks: [],
     releases: [],
     saves: [],
+    selfVerifications: [],
   };
   return {
     calls,
@@ -95,6 +97,9 @@ function fakeStore({ cached = null, rateResults = [], lock = { acquired: true, o
     },
     async saveInspection(id, report) {
       calls.saves.push({ id, report });
+    },
+    async saveSelfVerification(id, record, options) {
+      calls.selfVerifications.push({ id, record, options });
     },
   };
 }
@@ -524,4 +529,144 @@ test('NDJSON backpressure has a bounded timeout even without drain, close or abo
   assert.equal(res.listenerCount('drain'), 0);
   assert.equal(res.listenerCount('close'), 0);
   assert.equal(res.listenerCount('error'), 0);
+});
+
+test('self-verification input must be confirmed and name a practice', () => {
+  assert.equal(parseSelfVerification(undefined), null);
+  assert.equal(parseSelfVerification(''), null);
+  assert.throws(
+    () => parseSelfVerification({ practiceName: 'Example Medical Practice' }),
+    (error) => error.code === 'self_verification_not_confirmed' && error.status === 400,
+  );
+  assert.throws(
+    () => parseSelfVerification({ confirmed: true, practiceName: 'x' }),
+    (error) => error.code === 'invalid_self_verification_practice' && error.status === 400,
+  );
+  assert.throws(
+    () => parseSelfVerification({ confirmed: true, practiceName: 'Example Medical Practice', odsCode: '@@' }),
+    (error) => error.code === 'invalid_ods_code',
+  );
+  assert.throws(
+    () => parseSelfVerification(['confirmed']),
+    (error) => error.code === 'invalid_self_verification',
+  );
+  assert.deepEqual(
+    parseSelfVerification({
+      confirmed: true,
+      practiceName: '  Example   Medical Practice ',
+      odsCode: 'a12345',
+      role: 'Practice manager',
+    }),
+    {
+      confirmed: true,
+      practiceName: 'Example Medical Practice',
+      odsCode: 'A12345',
+      role: 'Practice manager',
+    },
+  );
+  assert.equal(parseSelfVerification({ confirmed: true, practiceName: 'y'.repeat(400) }).practiceName.length, 160);
+});
+
+test('a self-verified inspection is recorded with its address and never cached publicly', async () => {
+  const store = fakeStore();
+  const selfDeclaredReport = {
+    status: 'complete',
+    inspectionId: 'inspection-1',
+    overallScore: 61,
+    validation: { state: 'self_declared', selfDeclared: true, label: 'Self-verified by user' },
+  };
+  const handler = handlerFor({
+    store,
+    inspect: async ({ selfDeclaration, onSelfDeclared }) => {
+      assert.equal(selfDeclaration.practiceName, 'Example Medical Practice');
+      await onSelfDeclared({
+        declaration: selfDeclaration,
+        automatedValidation: { state: 'unable', reason: 'Not enough public evidence.' },
+        finalUrl: 'https://www.examplepractice.nhs.uk/',
+      });
+      return selfDeclaredReport;
+    },
+  });
+
+  const res = new FakeResponse();
+  await handler(request({
+    body: {
+      url: 'examplepractice.nhs.uk',
+      selfVerification: { confirmed: true, practiceName: 'Example Medical Practice' },
+    },
+  }), res);
+
+  const events = res.events();
+  assert.equal(events.at(-1).type, 'result');
+  assert.equal(events.at(-1).report.validation.selfDeclared, true);
+
+  const [created, completed] = store.calls.selfVerifications;
+  assert.equal(created.options.initial, true);
+  assert.equal(created.record.ipAddress, '198.51.100.25');
+  assert.equal(created.record.userAgent, 'test-agent');
+  assert.equal(created.record.declaredPracticeName, 'Example Medical Practice');
+  assert.equal(created.record.domain, 'examplepractice.nhs.uk');
+  assert.equal(created.record.automatedState, 'unable');
+  assert.equal(created.record.automatedReason, 'Not enough public evidence.');
+  assert.equal(created.record.outcome, 'started');
+  assert.equal(completed.record.outcome, 'complete');
+  assert.equal(completed.record.inspectionId, 'inspection-1');
+  assert.equal(completed.record.overallScore, 61);
+
+  // One person's declaration must not become every later visitor's report.
+  assert.deepEqual(store.calls.cacheWrites, []);
+  assert.equal(store.calls.saves.length, 1);
+});
+
+test('self-verification has its own address allowance beyond the inspection limits', async () => {
+  const store = fakeStore({
+    rateResults: [
+      { allowed: true, retryAfterMs: 0 },
+      { allowed: true, retryAfterMs: 0 },
+      { allowed: false, retryAfterMs: 60_000 },
+    ],
+  });
+  const handler = handlerFor({
+    store,
+    inspect: async ({ selfDeclaration, onSelfDeclared }) => {
+      await onSelfDeclared({
+        declaration: selfDeclaration,
+        automatedValidation: { state: 'unable', reason: 'Not enough public evidence.' },
+        finalUrl: 'https://www.examplepractice.nhs.uk/',
+      });
+      throw new Error('the declaration should have been refused');
+    },
+  });
+
+  const res = new FakeResponse();
+  await handler(request({
+    body: {
+      url: 'examplepractice.nhs.uk',
+      selfVerification: { confirmed: true, practiceName: 'Example Medical Practice' },
+    },
+  }), res);
+
+  const error = res.events().at(-1);
+  assert.equal(error.type, 'error');
+  assert.equal(error.code, 'self_verification_rate_limited');
+  assert.equal(error.status, 429);
+  assert.deepEqual(store.calls.selfVerifications, []);
+});
+
+test('an unconfirmed self-verification is refused before any inspection starts', async () => {
+  const store = fakeStore();
+  let inspected = false;
+  const handler = handlerFor({ store, inspect: async () => { inspected = true; return {}; } });
+  const res = new FakeResponse();
+
+  await handler(request({
+    body: {
+      url: 'examplepractice.nhs.uk',
+      selfVerification: { confirmed: false, practiceName: 'Example Medical Practice' },
+    },
+  }), res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(JSON.parse(res.text()).code, 'self_verification_not_confirmed');
+  assert.equal(inspected, false);
 });

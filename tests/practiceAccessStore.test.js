@@ -7,12 +7,15 @@ import {
   MemoryInspectionStore,
   clearMemoryInspectionStore,
   consumeInspectionLimits,
+  consumeSelfVerificationLimit,
   createInspectionStore,
   hmacKey,
   isProductionDeployment,
+  listMemorySelfVerifications,
   publicCacheKey,
   readClientIp,
 } from '../api/_lib/practiceAccess/store.js';
+import { SELF_VERIFICATION } from '../api/_lib/practiceAccess/constants.js';
 
 const originalFirebaseServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT;
 const originalNodeEnv = process.env.NODE_ENV;
@@ -180,4 +183,57 @@ test('client IP parsing uses the trusted first forwarded value and bounds it', (
     headers: { 'x-forwarded-for': '203.0.113.4, 10.0.0.2' },
   }), '203.0.113.4');
   assert.equal(readClientIp({ headers: {}, socket: { remoteAddress: '::1' } }), '::1');
+});
+
+test('self-verification records are merged, ordered newest first and expire', async () => {
+  let now = 1_000;
+  const store = new MemoryInspectionStore({ now: () => now });
+
+  await store.saveSelfVerification('sv-1', {
+    domain: 'examplepractice.nhs.uk',
+    declaredPracticeName: 'Example Medical Practice',
+    ipAddress: '198.51.100.25',
+    outcome: 'started',
+  });
+  const createdAt = listMemorySelfVerifications(10, now)[0].createdAt;
+
+  now += 5_000;
+  await store.saveSelfVerification('sv-1', { outcome: 'complete', overallScore: 61 });
+  now += 1_000;
+  await store.saveSelfVerification('sv-2', {
+    domain: 'otherpractice.nhs.uk',
+    ipAddress: '198.51.100.26',
+    outcome: 'complete',
+  });
+
+  const records = listMemorySelfVerifications(10, now);
+  assert.deepEqual(records.map((record) => record.selfVerificationId), ['sv-2', 'sv-1']);
+  const merged = records.find((record) => record.selfVerificationId === 'sv-1');
+  // The completing write must not lose the declaration or move its timestamp.
+  assert.equal(merged.declaredPracticeName, 'Example Medical Practice');
+  assert.equal(merged.ipAddress, '198.51.100.25');
+  assert.equal(merged.outcome, 'complete');
+  assert.equal(merged.overallScore, 61);
+  assert.deepEqual(merged.createdAt, createdAt);
+
+  now += SELF_VERIFICATION.retentionMs;
+  assert.deepEqual(listMemorySelfVerifications(10, now), []);
+});
+
+test('self-verification has an address allowance separate from inspection limits', async () => {
+  let now = 0;
+  const store = new MemoryInspectionStore({ now: () => now });
+  const salt = 'test-salt';
+  const consume = () => consumeSelfVerificationLimit(store, { ip: '198.51.100.25', salt });
+
+  for (let attempt = 0; attempt < SELF_VERIFICATION.perIpLimit; attempt += 1) {
+    assert.equal((await consume()).allowed, true);
+  }
+  const blocked = await consume();
+  assert.equal(blocked.allowed, false);
+
+  // A different address is unaffected, and the window eventually resets.
+  assert.equal((await consumeSelfVerificationLimit(store, { ip: '203.0.113.9', salt })).allowed, true);
+  now += SELF_VERIFICATION.perIpWindowMs;
+  assert.equal((await consume()).allowed, true);
 });

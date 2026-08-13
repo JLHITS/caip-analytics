@@ -234,7 +234,44 @@ async function readNdjsonResponse(response, onProgress) {
   return state.report;
 }
 
-export async function inspectPracticeWebsite({ url, odsCode = '', signal, onProgress } = {}) {
+export const SELF_VERIFICATION_LIMITS = Object.freeze({
+  maxPracticeNameLength: 160,
+  minPracticeNameLength: 3,
+  maxRoleLength: 80,
+});
+
+export function validateSelfVerification(declaration) {
+  if (!declaration) return { valid: true, selfVerification: null };
+  // Reported in the order the fields appear in the form.
+  const practiceName = String(declaration.practiceName || '').replace(/\s+/g, ' ').trim();
+  if (practiceName.length < SELF_VERIFICATION_LIMITS.minPracticeNameLength) {
+    return { valid: false, error: 'Enter the name of the practice you are confirming.' };
+  }
+  if (declaration.confirmed !== true) {
+    return { valid: false, error: 'Confirm that this is your practice website before continuing.' };
+  }
+  const odsValidation = validateOdsCode(declaration.odsCode || '');
+  if (!odsValidation.valid) return { valid: false, error: odsValidation.error };
+  return {
+    valid: true,
+    selfVerification: {
+      confirmed: true,
+      practiceName: practiceName.slice(0, SELF_VERIFICATION_LIMITS.maxPracticeNameLength),
+      ...(odsValidation.odsCode ? { odsCode: odsValidation.odsCode } : {}),
+      ...(declaration.role
+        ? { role: String(declaration.role).trim().slice(0, SELF_VERIFICATION_LIMITS.maxRoleLength) }
+        : {}),
+    },
+  };
+}
+
+export async function inspectPracticeWebsite({
+  url,
+  odsCode = '',
+  selfVerification = null,
+  signal,
+  onProgress,
+} = {}) {
   const urlValidation = validatePracticeWebsiteInput(url);
   if (!urlValidation.valid) {
     throw new PracticeAccessClientError(urlValidation.error, { code: 'invalid_url', status: 400 });
@@ -243,6 +280,13 @@ export async function inspectPracticeWebsite({ url, odsCode = '', signal, onProg
   const odsValidation = validateOdsCode(odsCode);
   if (!odsValidation.valid) {
     throw new PracticeAccessClientError(odsValidation.error, { code: 'invalid_ods_code', status: 400 });
+  }
+
+  const selfValidation = validateSelfVerification(selfVerification);
+  if (!selfValidation.valid) {
+    throw new PracticeAccessClientError(selfValidation.error, {
+      code: 'invalid_self_verification', status: 400,
+    });
   }
 
   const response = await fetch(INSPECTION_ENDPOINT, {
@@ -254,6 +298,7 @@ export async function inspectPracticeWebsite({ url, odsCode = '', signal, onProg
     body: JSON.stringify({
       url: urlValidation.submitted,
       ...(odsValidation.odsCode ? { odsCode: odsValidation.odsCode } : {}),
+      ...(selfValidation.selfVerification ? { selfVerification: selfValidation.selfVerification } : {}),
     }),
     signal,
   });

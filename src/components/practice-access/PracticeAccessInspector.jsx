@@ -4,11 +4,13 @@ import {
   ArrowLeft,
   CheckCircle2,
   Globe2,
+  Info,
   Loader2,
   LockKeyhole,
   RotateCcw,
   ScanSearch,
   ShieldCheck,
+  UserCheck,
 } from 'lucide-react';
 import Card from '../ui/Card';
 import InspectionProgress from './InspectionProgress';
@@ -17,6 +19,7 @@ import {
   inspectPracticeWebsite,
   validateOdsCode,
   validatePracticeWebsiteInput,
+  validateSelfVerification,
 } from '../../utils/practiceAccessClient';
 import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../../utils/localToolAnalytics';
 import {
@@ -124,7 +127,81 @@ function InspectorForm({
   );
 }
 
-function ValidationFailure({ report, odsCode, onOdsCodeChange, odsError, onRetry, onEditWebsite }) {
+function SelfVerification({
+  practiceName,
+  onPracticeNameChange,
+  confirmed,
+  onConfirmedChange,
+  error,
+  onSubmit,
+}) {
+  const errorId = error ? 'practice-access-self-verify-error' : undefined;
+  return (
+    <Card className="p-5 sm:p-6">
+      <h2 className="flex items-center gap-2 font-bold text-slate-900">
+        <UserCheck size={17} className="text-slate-500" aria-hidden="true" /> Confirm it yourself and run the inspection
+      </h2>
+      <p className="mt-1 text-sm leading-relaxed text-slate-500">
+        If you know this is your practice website, confirm it below and the inspection will run. The report will be
+        marked as self-verified rather than matched to NHS organisation data.
+      </p>
+      <form onSubmit={onSubmit} className="mt-4 space-y-4" noValidate>
+        <div>
+          <label htmlFor="practice-access-self-name" className="block text-sm font-semibold text-slate-700">
+            Practice name
+          </label>
+          <input
+            id="practice-access-self-name"
+            type="text"
+            value={practiceName}
+            onChange={(event) => onPracticeNameChange(event.target.value)}
+            aria-invalid={Boolean(error)}
+            aria-describedby={errorId}
+            placeholder="e.g. Example Medical Practice"
+            maxLength={160}
+            className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+          />
+        </div>
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            checked={confirmed}
+            onChange={(event) => onConfirmedChange(event.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 text-[#005EB8] focus:ring-2 focus:ring-blue-500/40"
+          />
+          <span>
+            I confirm this is the official public website of the NHS GP practice named above, and that I work at or
+            represent that practice.
+          </span>
+        </label>
+        {error && <p id={errorId} className="text-sm font-medium text-red-700" role="alert">{error}</p>}
+        <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <Info size={17} className="mt-0.5 shrink-0 text-slate-500" aria-hidden="true" />
+          <p className="text-xs leading-relaxed text-slate-600">
+            To prevent misuse of this tool, self-verified inspections are recorded for CAIP administrators with the
+            practice name you enter, the website address, the date and time, and the IP address of this request.
+          </p>
+        </div>
+        <button
+          type="submit"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-slate-800 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-700 focus-visible:ring-offset-2"
+        >
+          <UserCheck size={16} aria-hidden="true" /> Self-verify and run the inspection
+        </button>
+      </form>
+    </Card>
+  );
+}
+
+function ValidationFailure({
+  report,
+  odsCode,
+  onOdsCodeChange,
+  odsError,
+  onRetry,
+  onEditWebsite,
+  selfVerification,
+}) {
   const validation = report?.validation || {};
   const evidence = Array.isArray(validation.evidence) ? validation.evidence : [];
   return (
@@ -194,6 +271,8 @@ function ValidationFailure({ report, odsCode, onOdsCodeChange, odsError, onRetry
           </button>
         </div>
       </Card>
+
+      {validation.canSelfVerify !== false && <SelfVerification {...selfVerification} />}
     </div>
   );
 }
@@ -241,6 +320,9 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
   const [odsCode, setOdsCode] = useState('');
   const [urlError, setUrlError] = useState('');
   const [odsError, setOdsError] = useState('');
+  const [selfPracticeName, setSelfPracticeName] = useState('');
+  const [selfConfirmed, setSelfConfirmed] = useState(false);
+  const [selfError, setSelfError] = useState('');
   const [requestError, setRequestError] = useState(null);
   const [notice, setNotice] = useState('');
   const [report, setReport] = useState(null);
@@ -262,7 +344,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     });
   }, [initialUrl]);
 
-  const executeInspection = useCallback(async (rawUrl, rawOdsCode = '') => {
+  const executeInspection = useCallback(async (rawUrl, rawOdsCode = '', rawSelfVerification = null) => {
     const urlValidation = validatePracticeWebsiteInput(rawUrl);
     if (!urlValidation.valid) {
       void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.VALIDATION_FAILED, {
@@ -284,6 +366,12 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       return;
     }
 
+    const selfValidation = validateSelfVerification(rawSelfVerification);
+    if (!selfValidation.valid) {
+      setSelfError(selfValidation.error);
+      return;
+    }
+
     controllerRef.current?.abort('A newer inspection was started');
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -300,11 +388,21 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     }
     void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.INSPECTION_STARTED, {
       domain: submittedDomain,
-      source: odsValidation.odsCode ? 'ods_code' : 'website',
+      source: selfValidation.selfVerification
+        ? 'self_verification'
+        : (odsValidation.odsCode ? 'ods_code' : 'website'),
     });
+    if (selfValidation.selfVerification) {
+      void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.SELF_VERIFICATION_USED, {
+        domain: submittedDomain,
+        practiceName: selfValidation.selfVerification.practiceName,
+        odsCode: selfValidation.selfVerification.odsCode || '',
+      });
+    }
 
     setUrlError('');
     setOdsError('');
+    setSelfError('');
     setRequestError(null);
     setNotice('');
     setReport(null);
@@ -315,6 +413,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       const nextReport = await inspectPracticeWebsite({
         url: urlValidation.submitted,
         odsCode: odsValidation.odsCode,
+        selfVerification: selfValidation.selfVerification,
         signal: controller.signal,
         onProgress: (stage) => {
           if (requestGenerationRef.current !== generation || controller.signal.aborted) return;
@@ -432,6 +531,9 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     setOdsCode('');
     setOdsError('');
     setUrlError('');
+    setSelfPracticeName('');
+    setSelfConfirmed(false);
+    setSelfError('');
     setNotice('');
     if (clearUrl) setUrl('');
     window.setTimeout(() => urlInputRef.current?.focus(), 0);
@@ -482,6 +584,21 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
             void executeInspection(report.submittedUrl || url, validation.odsCode);
           }}
           onEditWebsite={() => resetToForm({ clearUrl: false })}
+          selfVerification={{
+            practiceName: selfPracticeName,
+            onPracticeNameChange: (value) => { setSelfPracticeName(value); setSelfError(''); },
+            confirmed: selfConfirmed,
+            onConfirmedChange: (value) => { setSelfConfirmed(value); setSelfError(''); },
+            error: selfError,
+            onSubmit: (event) => {
+              event.preventDefault();
+              void executeInspection(report.submittedUrl || url, odsCode, {
+                confirmed: selfConfirmed,
+                practiceName: selfPracticeName,
+                odsCode,
+              });
+            },
+          }}
         />
       </div>
     );

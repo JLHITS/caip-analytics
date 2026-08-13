@@ -24,8 +24,9 @@ reached:
 5. Prepare report
 
 An inspection is stopped before the crawl when the site cannot be matched to an
-active GP practice or branch. The user can correct the address or retry with an
-ODS code. A valid but unrelated ODS code does not unlock the crawl.
+active GP practice or branch. The user can correct the address, retry with an
+ODS code, or self-verify the practice themselves. A valid but unrelated ODS code
+does not unlock the crawl.
 
 The server keeps the engine under `api/_lib/practiceAccess/`, split into URL and
 network safety, ODS access, page parsing, crawl discovery, accessibility,
@@ -66,16 +67,87 @@ The matcher uses the open NHS ODS ORD API at the fixed NHS production host.
 ODS requests are serialised below the published five-requests-per-second
 guidance and cached.
 
-- `Verified GP practice` requires a strong authoritative match, normally the
-  submitted domain matching an active ODS website contact for a GP practice.
-- `Likely GP practice` requires strong website evidence plus a probable active
-  ODS match, such as practice name with postcode or telephone agreement.
-- `Unable to verify` stops the crawl and offers the ODS-code fallback.
+- `Verified GP practice` requires an authoritative match: the submitted domain
+  matching an active ODS website contact, or the page publishing the practice's
+  ODS code with at least one other published detail agreeing.
+- `Likely GP practice` requires one direct identity link to the active ODS
+  record plus at least one further independent signal, a total evidence score
+  above the configured threshold, and at least one GP service signal on the
+  page.
+- `Unable to verify` stops the crawl and offers the ODS-code fallback and
+  self-verification.
 
 Active GP practices require the expected ODS GP roles. Branch records are
 checked as branches and must relate back to an appropriate active practice.
 Name, postcode, telephone, published ODS code, domain and GP-service signals
 are retained only as small structured facts for matching.
+
+### Matching is deliberately permissive
+
+ODS often holds no website contact for a genuine practice, and current practice
+website templates commonly keep the postcode and telephone number off the
+homepage. Requiring one authoritative signal therefore rejected a large share of
+real practices, so identity is scored from several independent public signals in
+`constants.js` (`MATCH_WEIGHTS` and `MATCH_THRESHOLDS`):
+
+- an exact ODS website-contact domain match, or an ODS code published on the
+  page;
+- an exact postcode or telephone match, or a weaker postcode-district or
+  telephone-area agreement;
+- a strong, distinctive-token or partial practice-name match against the ODS
+  record, with page-chrome words such as "welcome to our website" excluded so
+  they cannot dilute an obvious heading match;
+- a domain named after the practice;
+- being the only active candidate that plausibly matches the published details;
+- a practice-specific `nhs.uk` host, which only NHS organisations can hold.
+
+Deliberate consequences of this looser matching:
+
+- A `.co.uk` or supplier domain with agreeing details is accepted. Many genuine
+  practices publish there.
+- A practice trading under a name that differs from its ODS legal name reaches
+  `Likely` when it shares a postcode, telephone number or distinctive word.
+  The matched practice is shown in the report so a reader can check it.
+- All discovery routes are tried in order of precision. A homepage publishing a
+  branch or nearby postcode falls through to name search instead of stopping,
+  and a stale or PCN ODS code published on the page no longer ends the
+  inspection.
+
+These limits are not softened, and are covered by tests:
+
+- Inactive, non-GP, non-England and unlinked branch ODS records never pass.
+- A trust signal alone never verifies anything. A verdict always needs a direct
+  identity link plus a second independent signal.
+- When several active practices share a name and nothing on the website locates
+  it, the inspection stops and asks for the ODS code rather than guessing.
+
+## Self-verification
+
+Automated matching is best effort, so a user whose practice could not be matched
+can confirm it themselves and run the inspection. They supply the practice name,
+optionally an ODS code, and an explicit confirmation that the site is the
+official public website of the NHS GP practice they work at or represent.
+
+The resulting report is labelled `Self-verified by user`. It retains the
+automated outcome and reason, states in its limitations that the identity was
+not confirmed against NHS organisation data, and its practice name and ODS code
+are the user's own values. Self-verified reports are archived but never written
+to the shared public report cache, so one person's declaration is never served
+to a later visitor inspecting the same domain.
+
+Each declaration is recorded in `practiceAccessSelfVerifications` for
+administrator abuse review with the submitted and resolved website, domain,
+declared practice name, declared ODS code and role, the automated failure state
+and reason, the inspection outcome and score, the request user-agent, and —
+unlike every other store in this tool — **the raw request IP address**. The form
+tells the user this before they confirm. Records are kept for 180 days
+(`SELF_VERIFICATION.retentionMs`), browser access is denied in
+`firestore.rules`, and the authenticated admin endpoint is the only read path.
+Self-verification also consumes a dedicated per-address allowance (five per
+hour) on top of the ordinary inspection limits.
+
+The Analytics tab lists these records newest first and flags addresses that
+appear more than once in the selected window.
 
 ## Accessibility and audit rules
 
@@ -159,6 +231,7 @@ so expired documents are removed automatically:
 - `practiceAccessLocks`
 - `practiceAccessOdsCache`
 - `practiceAccessInspections`
+- `practiceAccessSelfVerifications`
 
 There is no general end-user account surface in CAIP today, so personal recent
 inspection history is intentionally deferred. Completed reports remain in the
@@ -173,7 +246,8 @@ engagement, scroll milestones, section views and exports without identifying a
 person. Events may include the public practice name, ODS code, website hostname,
 inspection ID and aggregate report counts. They never include an account,
 email address, raw IP address, full user-agent, URL query string, page contents
-or free text.
+or free text. Raw IP addresses appear only in the separate self-verification
+audit store described above, never in analytics or feedback records.
 
 After a user has spent time with and scrolled through a report, an optional
 anonymous feedback prompt records `Useful` or `Not useful`. A response in local
@@ -267,7 +341,14 @@ partial results and response schemas.
   establish full WCAG conformance.
 - Online availability requires repeated scheduled observations; one report is
   a timestamped observation only.
-- ODS records do not always contain a practice website, so some genuine sites
-  can be `Likely` rather than `Verified`.
+- ODS records do not always contain a practice website, so most genuine sites
+  are `Likely` rather than `Verified`.
+- Permissive matching accepts a same-postcode or name-adjacent ODS record, so a
+  `Likely` practice name or ODS code can belong to a neighbouring practice. The
+  matched record is always shown so a reader can check it.
+- A self-verified report carries the user's own practice identity. It is not
+  evidence that the website belongs to that practice.
+- Because self-verification records hold an IP address, keep the site's privacy
+  notice aligned with the retention period in `SELF_VERIFICATION`.
 - Firestore TTL deletion is asynchronous; expired records are ignored by the
   service immediately even when physical deletion happens later.

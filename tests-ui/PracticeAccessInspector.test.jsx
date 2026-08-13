@@ -26,6 +26,7 @@ vi.mock('../src/utils/practiceAccessAnalytics.js', () => ({
     INSPECTION_FAILED: 'inspection_failed',
     INSPECTION_CANCELLED: 'inspection_cancelled',
     VALIDATION_FAILED: 'validation_failed',
+    SELF_VERIFICATION_USED: 'self_verification_used',
     REPORT_VIEWED: 'report_viewed',
     REPORT_ENGAGED: 'report_engaged',
     SCROLL_DEPTH: 'scroll_depth',
@@ -212,6 +213,88 @@ describe('PracticeAccessInspector', () => {
       url: 'examplepractice.nhs.uk',
       odsCode: 'A12345',
     });
+  });
+
+  it('lets a user self-verify a failed match and shows the report as self-verified', async () => {
+    const user = userEvent.setup();
+    inspectPracticeWebsite
+      .mockResolvedValueOnce(report({
+        status: 'validation_failed',
+        validation: {
+          state: 'unable',
+          label: 'Unable to verify',
+          reason: 'No exact active practice domain match was found.',
+          evidence: [],
+          practice: null,
+          canSelfVerify: true,
+        },
+      }))
+      .mockResolvedValueOnce(report({
+        validation: {
+          state: 'self_declared',
+          label: 'Self-verified by user',
+          selfDeclared: true,
+          reason: 'The person requesting this inspection confirmed the practice.',
+          practice: { name: 'Riverbank Medical Centre', odsCode: '' },
+        },
+      }));
+
+    render(<PracticeAccessInspector />);
+    await user.type(
+      screen.getByRole('textbox', { name: 'Enter your GP practice website' }),
+      'examplepractice.nhs.uk',
+    );
+    await user.click(screen.getByRole('button', { name: 'Run access inspection' }));
+
+    expect(await screen.findByRole('heading', {
+      name: /could not confidently match this website/i,
+    })).toBeTruthy();
+
+    // The declaration is refused until it is both named and confirmed.
+    const selfVerifyButton = screen.getByRole('button', { name: /self-verify and run the inspection/i });
+    await user.click(selfVerifyButton);
+    expect(screen.getByRole('alert').textContent).toMatch(/name of the practice/i);
+    expect(inspectPracticeWebsite).toHaveBeenCalledTimes(1);
+
+    await user.type(screen.getByRole('textbox', { name: 'Practice name' }), 'Riverbank Medical Centre');
+    await user.click(selfVerifyButton);
+    expect(screen.getByRole('alert').textContent).toMatch(/confirm/i);
+    expect(inspectPracticeWebsite).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(selfVerifyButton);
+
+    expect(await screen.findByRole('article', { name: 'Practice Access Inspector report' })).toBeTruthy();
+    expect(inspectPracticeWebsite).toHaveBeenCalledTimes(2);
+    expect(inspectPracticeWebsite.mock.calls[1][0]).toMatchObject({
+      url: 'examplepractice.nhs.uk',
+      selfVerification: { confirmed: true, practiceName: 'Riverbank Medical Centre' },
+    });
+    expect(trackPracticeAccessEvent).toHaveBeenCalledWith(
+      'self_verification_used',
+      expect.objectContaining({ practiceName: 'Riverbank Medical Centre' }),
+    );
+    expect(screen.getByText(/Self-verified practice/i)).toBeTruthy();
+  });
+
+  it('warns that a self-verification is logged with the request address', async () => {
+    const user = userEvent.setup();
+    inspectPracticeWebsite.mockResolvedValueOnce(report({
+      status: 'validation_failed',
+      validation: { state: 'unable', label: 'Unable to verify', reason: 'No match.', evidence: [], practice: null },
+    }));
+
+    render(<PracticeAccessInspector />);
+    await user.type(
+      screen.getByRole('textbox', { name: 'Enter your GP practice website' }),
+      'examplepractice.nhs.uk',
+    );
+    await user.click(screen.getByRole('button', { name: 'Run access inspection' }));
+
+    expect(await screen.findByRole('heading', {
+      name: /could not confidently match this website/i,
+    })).toBeTruthy();
+    expect(screen.getByText(/IP address of this request/i)).toBeTruthy();
   });
 
   it('shows a partial report without treating unavailable checks as a fatal scan', async () => {

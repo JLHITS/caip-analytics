@@ -174,6 +174,9 @@ export function buildInspectionReport({
     'External links were checked for basic reachability only and were not crawled.',
     'Static automated checks cannot establish clinical accuracy, colour contrast, responsive layout, keyboard behaviour or authenticated journeys.',
   ];
+  if (validation?.selfDeclared === true) {
+    limitations.push('The practice identity was confirmed by the person requesting this report, not by NHS organisation data. Treat the practice name, ODS code and any comparison with national data as unconfirmed.');
+  }
   if (!scoring.coverage?.headlineScoreAvailable) {
     const observedPercent = Math.round(Number(scoring.coverage?.observedCheckRatio || 0) * 100);
     const categoryPercent = Math.round(Number(scoring.coverage?.scoredCategoryWeightRatio || 0) * 100);

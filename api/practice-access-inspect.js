@@ -1,11 +1,12 @@
 /* global Buffer, process */
 import { randomUUID } from 'node:crypto';
-import { RULE_SET_VERSION } from './_lib/practiceAccess/constants.js';
+import { RULE_SET_VERSION, SELF_VERIFICATION } from './_lib/practiceAccess/constants.js';
 import { InspectorError, StoreUnavailableError, isAbortError } from './_lib/practiceAccess/errors.js';
 import { normalizeOdsCode } from './_lib/practiceAccess/ods.js';
 import { createPracticeAccessInspectionService } from './_lib/practiceAccess/service.js';
 import {
   consumeInspectionLimits,
+  consumeSelfVerificationLimit,
   createInspectionStore,
   isProductionDeployment,
   publicCacheKey,
@@ -52,6 +53,45 @@ export function parseRequestBody(req) {
     throw new InspectorError('The request body was too large.', { code: 'request_too_large', status: 413 });
   }
   return body;
+}
+
+const clean = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/**
+ * A self-verification is an explicit, attributable declaration, so it is
+ * accepted only when the confirmation is present and a practice name is given.
+ * Returns null when the request contains no declaration at all.
+ */
+export function parseSelfVerification(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new InspectorError('The self-verification details were not valid.', {
+      code: 'invalid_self_verification', status: 400,
+    });
+  }
+  const practiceName = clean(raw.practiceName, SELF_VERIFICATION.maxPracticeNameLength);
+  if (practiceName.length < SELF_VERIFICATION.minPracticeNameLength) {
+    throw new InspectorError('Enter the name of the practice you are confirming.', {
+      code: 'invalid_self_verification_practice', status: 400,
+    });
+  }
+  if (raw.confirmed !== true) {
+    throw new InspectorError('Confirm that this is your practice website before continuing.', {
+      code: 'self_verification_not_confirmed', status: 400,
+    });
+  }
+  const odsCode = raw.odsCode ? normalizeOdsCode(raw.odsCode) : '';
+  if (raw.odsCode && !odsCode) {
+    throw new InspectorError('Enter a valid ODS code using 3 to 10 letters or numbers.', {
+      code: 'invalid_ods_code', status: 400,
+    });
+  }
+  return {
+    confirmed: true,
+    practiceName,
+    odsCode: odsCode || '',
+    role: clean(raw.role, SELF_VERIFICATION.maxRoleLength),
+  };
 }
 
 function beginNdjson(res) {
@@ -183,6 +223,7 @@ export function createPracticeAccessHandler({
     const heldLocks = [];
     let streamed = false;
     let hostLogKey = null;
+    let selfVerificationId = null;
     const production = isProductionDeployment();
 
     if (req.method !== 'POST') {
@@ -211,10 +252,12 @@ export function createPracticeAccessHandler({
     let body;
     let submitted;
     let odsCode;
+    let selfVerification;
     try {
       body = parseRequestBody(req);
       submitted = normalizeSubmittedUrl(body.url);
       odsCode = body.odsCode ? normalizeOdsCode(body.odsCode) : '';
+      selfVerification = parseSelfVerification(body.selfVerification);
       if (body.odsCode && !odsCode) {
         throw new InspectorError('Enter a valid ODS code using 3 to 10 letters or numbers.', {
           code: 'invalid_ods_code', status: 400,
@@ -301,7 +344,45 @@ export function createPracticeAccessHandler({
       const report = await service.inspect({
         websiteUrl: submitted.toString(),
         odsCode,
+        selfDeclaration: selfVerification,
         signal: controller.signal,
+        onSelfDeclared: async ({ declaration, automatedValidation, finalUrl }) => {
+          const selfVerificationRate = await awaitWithSignal(consumeSelfVerificationLimit(store, {
+            ip: readClientIp(req),
+            salt: limiterSalt,
+          }), controller.signal);
+          if (!selfVerificationRate.allowed) {
+            throw new InspectorError('The self-verification allowance for this address has been used.', {
+              code: 'self_verification_rate_limited',
+              status: 429,
+              retryable: true,
+              publicMessage: 'You have self-verified the maximum number of practices for now. Please try again later.',
+            });
+          }
+          selfVerificationId = randomUUID().replaceAll('-', '').slice(0, 24);
+          // The address is retained in this administrator-only record so
+          // repeated or implausible declarations can be traced. It is
+          // deliberately absent from the report and from analytics.
+          await awaitWithSignal(store.saveSelfVerification(selfVerificationId, {
+            submittedUrl: submitted.toString(),
+            normalizedUrl: finalUrl,
+            domain: canonicalWebsiteHost(new URL(finalUrl).hostname),
+            declaredPracticeName: declaration.practiceName,
+            declaredOdsCode: declaration.odsCode,
+            declaredRole: declaration.role,
+            automatedState: automatedValidation?.state || 'unable',
+            automatedReason: clean(automatedValidation?.reason, 500),
+            ipAddress: readClientIp(req),
+            userAgent: clean(req.headers?.['user-agent'], 300),
+            ruleSetVersion: RULE_SET_VERSION,
+            outcome: 'started',
+          }, { initial: true }), controller.signal);
+          safeLog(logger, 'warn', 'practice_access_self_verified', {
+            hostKey: hostLogKey,
+            selfVerificationId,
+            automatedState: automatedValidation?.state || 'unable',
+          });
+        },
         onResolvedWebsite: async (finalUrl) => {
           const finalHost = canonicalWebsiteHost(new URL(finalUrl).hostname);
           if (finalHost === activeHost) return null;
@@ -390,9 +471,15 @@ export function createPracticeAccessHandler({
       await writeNdjson(res, { type: 'progress', stage: { id: 'report', label: 'Prepare report', message: 'Preparing the final report.', completed: 1, total: 1 } });
       await writeNdjson(res, { type: 'result', report });
       res.end();
+      const selfDeclared = report.validation?.selfDeclared === true;
       if (report.status === 'complete' && report.cached !== true) {
         try {
-          await awaitWithSignal(store.setCachedReport(cacheKey, report, REPORT_CACHE_TTL_MS), controller.signal);
+          // A self-declared identity is one person's assertion. Caching it
+          // would serve their unverified practice details to every later
+          // visitor who inspects the same domain.
+          if (!selfDeclared) {
+            await awaitWithSignal(store.setCachedReport(cacheKey, report, REPORT_CACHE_TTL_MS), controller.signal);
+          }
           await awaitWithSignal(store.saveInspection(report.inspectionId || report.reportId, report), controller.signal);
         } catch {
           // Rate limiting and locking have already succeeded durably. A later
@@ -400,11 +487,25 @@ export function createPracticeAccessHandler({
           safeLog(logger, 'error', 'practice_access_persistence_failed', { hostKey: hostLogKey });
         }
       }
+      if (selfVerificationId) {
+        try {
+          await awaitWithSignal(store.saveSelfVerification(selfVerificationId, {
+            outcome: report.status || 'complete',
+            inspectionId: report.inspectionId || report.reportId || '',
+            overallScore: report.overallScore ?? null,
+          }), controller.signal);
+        } catch {
+          safeLog(logger, 'error', 'practice_access_self_verification_update_failed', {
+            hostKey: hostLogKey, selfVerificationId,
+          });
+        }
+      }
       safeLog(logger, 'info', 'practice_access_complete', {
         hostKey: hostLogKey,
         inspectionId: report.inspectionId || report.reportId,
         status: report.status,
         cache: report.cached === true,
+        selfVerified: selfDeclared,
         validationState: report.validation?.state,
         validationConfidence: report.validation?.confidenceScore || null,
         pagesAttempted: report.pages?.attempted || 0,
@@ -422,6 +523,17 @@ export function createPracticeAccessHandler({
         code: output.code,
         durationMs: now() - startedAt,
       });
+      if (selfVerificationId) {
+        // Keep the declaration visible to administrators even when the
+        // inspection it authorised did not finish.
+        try {
+          await store.saveSelfVerification(selfVerificationId, { outcome: `failed:${output.code}` });
+        } catch {
+          safeLog(logger, 'error', 'practice_access_self_verification_update_failed', {
+            hostKey: hostLogKey, selfVerificationId,
+          });
+        }
+      }
       if (!res.destroyed && !res.writableEnded) {
         if (!streamed && !res.headersSent) sendJson(res, output.status, output);
         else {

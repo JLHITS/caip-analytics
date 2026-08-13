@@ -14,6 +14,7 @@ export const PRACTICE_ACCESS_EVENT_TYPES = Object.freeze({
   INSPECTION_FAILED: 'inspection_failed',
   INSPECTION_CANCELLED: 'inspection_cancelled',
   VALIDATION_FAILED: 'validation_failed',
+  SELF_VERIFICATION_USED: 'self_verification_used',
   REPORT_VIEWED: 'report_viewed',
   REPORT_ENGAGED: 'report_engaged',
   SCROLL_DEPTH: 'scroll_depth',

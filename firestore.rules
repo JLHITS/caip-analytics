@@ -331,6 +331,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Self-verification records hold the request IP address for abuse review.
+    // They are written only by the inspection function and must never be
+    // readable or writable from a browser, including by an administrator
+    // session: the authenticated API endpoint is the only read path.
+    match /practiceAccessSelfVerifications/{doc} {
+      allow read, write: if false;
+    }
+
     // Detailed inspector interactions and free-text feedback are written by
     // the schema-validating server endpoint. Approved administrators may read
     // them; browser clients can never create, alter or delete these records.

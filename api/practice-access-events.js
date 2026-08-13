@@ -2,11 +2,15 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAdminDb } from './_lib/firebaseAdmin.js';
+import { SELF_VERIFICATION } from './_lib/practiceAccess/constants.js';
+import { listMemorySelfVerifications } from './_lib/practiceAccess/store.js';
 import { requireAdmin } from './_lib/requireAdmin.js';
 import { sendEmail } from './_lib/sendEmail.js';
 
 const EVENTS_COLLECTION = 'practiceAccessEvents';
 const FEEDBACK_COLLECTION = 'practiceAccessFeedback';
+const SELF_VERIFICATION_COLLECTION = SELF_VERIFICATION.collection;
+const SELF_VERIFICATION_LIST_LIMIT = 500;
 // Keep the authenticated JSON response comfortably below serverless response
 // limits even when every feedback entry contains the maximum permitted text.
 const EVENT_LIST_LIMIT = 2_500;
@@ -34,6 +38,7 @@ export const PRACTICE_ACCESS_EVENT_TYPES = new Set([
   'inspection_failed',
   'inspection_cancelled',
   'validation_failed',
+  'self_verification_used',
   'report_viewed',
   'report_engaged',
   'scroll_depth',
@@ -359,23 +364,34 @@ async function listAdminData(db) {
     return {
       events: newest(memoryState.events.values(), EVENT_LIST_LIMIT),
       feedback: newest(memoryState.feedback.values(), FEEDBACK_LIST_LIMIT),
+      selfVerifications: newest(listMemorySelfVerifications(SELF_VERIFICATION_LIST_LIMIT), SELF_VERIFICATION_LIST_LIMIT),
       truncated: {
         events: memoryState.events.size > EVENT_LIST_LIMIT,
         feedback: memoryState.feedback.size > FEEDBACK_LIST_LIMIT,
+        selfVerifications: false,
       },
       volatile: true,
     };
   }
-  const [eventSnapshot, feedbackSnapshot] = await Promise.all([
+  const [eventSnapshot, feedbackSnapshot, selfVerificationSnapshot] = await Promise.all([
     db.collection(EVENTS_COLLECTION).orderBy('createdAt', 'desc').limit(EVENT_LIST_LIMIT + 1).get(),
     db.collection(FEEDBACK_COLLECTION).orderBy('createdAt', 'desc').limit(FEEDBACK_LIST_LIMIT + 1).get(),
+    db.collection(SELF_VERIFICATION_COLLECTION).orderBy('createdAt', 'desc')
+      .limit(SELF_VERIFICATION_LIST_LIMIT + 1).get(),
   ]);
   return {
     events: serialiseSnapshot({ docs: eventSnapshot.docs.slice(0, EVENT_LIST_LIMIT) }),
     feedback: serialiseSnapshot({ docs: feedbackSnapshot.docs.slice(0, FEEDBACK_LIST_LIMIT) }),
+    // Self-verification records are the abuse-review trail for inspections that
+    // bypassed automated matching. They intentionally include the request IP
+    // address and are only ever returned to an authenticated administrator.
+    selfVerifications: serialiseSnapshot({
+      docs: selfVerificationSnapshot.docs.slice(0, SELF_VERIFICATION_LIST_LIMIT),
+    }),
     truncated: {
       events: eventSnapshot.docs.length > EVENT_LIST_LIMIT,
       feedback: feedbackSnapshot.docs.length > FEEDBACK_LIST_LIMIT,
+      selfVerifications: selfVerificationSnapshot.docs.length > SELF_VERIFICATION_LIST_LIMIT,
     },
   };
 }

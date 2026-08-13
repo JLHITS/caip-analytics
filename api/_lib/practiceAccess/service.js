@@ -3,7 +3,7 @@ import { InspectorError } from './errors.js';
 import { SafeHttpClient, RequestBudget } from './safeHttp.js';
 import { OdsClient } from './ods.js';
 import { extractPage } from './pageParser.js';
-import { validatePractice } from './validator.js';
+import { selfDeclaredValidation, validatePractice } from './validator.js';
 import { crawlPracticeWebsite } from './crawler.js';
 import { runPracticeAccessAudit } from './audit.js';
 import { buildInspectionReport, buildValidationFailedReport } from './report.js';
@@ -41,7 +41,16 @@ export class PracticeAccessInspectionService {
     this.axeSource = axeSource;
   }
 
-  async inspect({ websiteUrl, odsCode = '', signal, progress, onResolvedWebsite, beforeCrawl } = {}) {
+  async inspect({
+    websiteUrl,
+    odsCode = '',
+    selfDeclaration = null,
+    signal,
+    progress,
+    onResolvedWebsite,
+    beforeCrawl,
+    onSelfDeclared,
+  } = {}) {
     const submitted = normalizeSubmittedUrl(websiteUrl);
     await progress?.({ id: 'homepage', label: 'Open website', message: 'Opening the public homepage safely.' });
     const rootResponse = await this.httpClient.request(submitted, {
@@ -93,7 +102,7 @@ export class PracticeAccessInspectionService {
       headers: validationResponse.headers,
       tls: validationResponse.tls,
     });
-    const validation = await this.validate({
+    const automatedValidation = await this.validate({
       page: homepage,
       websiteUrl: rootResponse.finalUrl,
       odsCode,
@@ -102,12 +111,37 @@ export class PracticeAccessInspectionService {
       progress,
     });
     const inspectedAt = this.now();
+    let validation = automatedValidation;
     if (validation.state === 'unable') {
-      return this.buildValidationFailure({
-        submittedUrl: submitted.toString(),
-        normalizedUrl: rootResponse.finalUrl,
+      if (!selfDeclaration) {
+        return this.buildValidationFailure({
+          submittedUrl: submitted.toString(),
+          normalizedUrl: rootResponse.finalUrl,
+          validation,
+          inspectedAt,
+        });
+      }
+      // The user takes responsibility for the identity of this website. The
+      // automated outcome is retained on the report and the declaration is
+      // handed to the caller so it can be rate limited and recorded.
+      validation = selfDeclaredValidation({
+        declaration: selfDeclaration,
+        validation: automatedValidation,
+        websiteUrl: rootResponse.finalUrl,
+      });
+      await onSelfDeclared?.({
+        declaration: selfDeclaration,
+        automatedValidation,
         validation,
-        inspectedAt,
+        finalUrl: rootResponse.finalUrl,
+        signal,
+      });
+      await progress?.({
+        id: 'validation',
+        label: 'Verify practice',
+        message: 'Continuing with your own confirmation of this practice.',
+        completed: 1,
+        total: 1,
       });
     }
 

@@ -2,6 +2,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAdminDb } from '../firebaseAdmin.js';
+import { SELF_VERIFICATION } from './constants.js';
 import { StoreUnavailableError } from './errors.js';
 
 const COLLECTIONS = Object.freeze({
@@ -10,6 +11,7 @@ const COLLECTIONS = Object.freeze({
   lock: 'practiceAccessLocks',
   ods: 'practiceAccessOdsCache',
   inspections: 'practiceAccessInspections',
+  selfVerifications: SELF_VERIFICATION.collection,
 });
 
 const memoryState = {
@@ -18,6 +20,7 @@ const memoryState = {
   lock: new Map(),
   ods: new Map(),
   inspections: new Map(),
+  selfVerifications: new Map(),
 };
 
 const sha256 = (value) => createHash('sha256').update(String(value)).digest('hex');
@@ -111,6 +114,19 @@ export class MemoryInspectionStore {
   async saveInspection(id, report, ttlMs = 30 * 24 * 60 * 60_000) {
     pruneMemory(memoryState.inspections, this.now());
     memoryState.inspections.set(id, { report, expiresAt: this.now() + ttlMs });
+  }
+
+  async saveSelfVerification(id, record, { ttlMs = SELF_VERIFICATION.retentionMs } = {}) {
+    pruneMemory(memoryState.selfVerifications, this.now());
+    const existing = memoryState.selfVerifications.get(id);
+    memoryState.selfVerifications.set(id, {
+      ...existing,
+      ...record,
+      selfVerificationId: id,
+      createdAt: existing?.createdAt || new Date(this.now()),
+      updatedAt: new Date(this.now()),
+      expiresAt: existing?.expiresAt || new Date(this.now() + ttlMs),
+    });
   }
 }
 
@@ -208,6 +224,21 @@ export class FirestoreInspectionStore {
       expiresAt: Timestamp.fromMillis(this.now() + ttlMs),
     });
   }
+
+  // Merged rather than replaced: the declaration is written before the crawl so
+  // that abandoned and failed attempts are still visible to an administrator,
+  // then completed with the inspection outcome.
+  async saveSelfVerification(id, record, { initial = false, ttlMs = SELF_VERIFICATION.retentionMs } = {}) {
+    await this.db.collection(COLLECTIONS.selfVerifications).doc(id).set({
+      ...record,
+      selfVerificationId: id,
+      updatedAt: FieldValue.serverTimestamp(),
+      ...(initial ? {
+        createdAt: FieldValue.serverTimestamp(),
+        expiresAt: Timestamp.fromMillis(this.now() + ttlMs),
+      } : {}),
+    }, { merge: true });
+  }
 }
 
 export function isProductionDeployment() {
@@ -248,6 +279,29 @@ export async function consumeInspectionLimits(store, {
     if (!result.allowed) return { ...result, scope: subject.scope };
   }
   return { allowed: true, remaining: null, retryAfterMs: 0 };
+}
+
+/**
+ * Self-verification bypasses the automated identity check, so it carries its
+ * own tighter per-address allowance on top of the ordinary inspection limits.
+ */
+export async function consumeSelfVerificationLimit(store, {
+  ip,
+  salt = process.env.PRACTICE_ACCESS_RATE_LIMIT_SALT,
+  limit = SELF_VERIFICATION.perIpLimit,
+  windowMs = SELF_VERIFICATION.perIpWindowMs,
+} = {}) {
+  const key = hmacKey('self-verification', ip || 'unknown', salt);
+  return store.consumeRateLimit({ key, limit, windowMs });
+}
+
+// Local and preview deployments keep self-verifications in warm process
+// memory, so the administrator view can read them back from the same process.
+export function listMemorySelfVerifications(limit = 200, now = Date.now()) {
+  return [...memoryState.selfVerifications.values()]
+    .filter((entry) => timestampMillis(entry.expiresAt) > now)
+    .sort((left, right) => timestampMillis(right.createdAt) - timestampMillis(left.createdAt))
+    .slice(0, limit);
 }
 
 export function readClientIp(req) {

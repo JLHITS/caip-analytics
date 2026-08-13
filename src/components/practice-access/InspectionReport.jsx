@@ -536,9 +536,13 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
     ? asArray(summary.priorityActions).slice(0, 3)
     : actions.slice(0, 3).map((action) => action.issue);
   const websiteUrl = safeHttpUrl(report?.normalizedUrl || report?.submittedUrl);
-  const validationTone = normalizeToken(validation.state) === 'verified'
+  const validationState = normalizeToken(validation.state);
+  const selfDeclared = validation.selfDeclared === true || validationState === 'self_declared';
+  const validationTone = validationState === 'verified'
     ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-    : 'bg-amber-50 text-amber-800 border-amber-200';
+    : selfDeclared
+      ? 'bg-slate-100 text-slate-700 border-slate-300'
+      : 'bg-amber-50 text-amber-800 border-amber-200';
   const practicePostcode = practice.postcode || practice.address?.postcode || '';
   const practiceAddress = practice.address && typeof practice.address === 'object'
     ? [
@@ -564,13 +568,27 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
         </div>
       )}
 
+      {selfDeclared && (
+        <div className="rounded-xl border border-slate-300 bg-slate-50 p-4" role="status">
+          <div className="flex items-start gap-3">
+            <Info size={20} className="mt-0.5 shrink-0 text-slate-500" aria-hidden="true" />
+            <div>
+              <p className="font-bold text-slate-800">Self-verified practice</p>
+              <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                {validation.reason || 'The practice identity was confirmed by the person requesting this report rather than matched to NHS organisation data.'}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       <Card className="overflow-hidden border-2 border-blue-200 bg-gradient-to-br from-blue-50 via-white to-indigo-50 p-5 sm:p-6">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${validationTone}`}>
                 <ShieldCheck size={12} aria-hidden="true" />
-                {validation.label || (normalizeToken(validation.state) === 'verified' ? 'Verified GP practice' : 'Likely GP practice')}
+                {validation.label || (validationState === 'verified' ? 'Verified GP practice' : 'Likely GP practice')}
               </span>
               {report?.cached && (
                 <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600">Recent cached inspection</span>

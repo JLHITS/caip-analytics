@@ -349,3 +349,77 @@ test('a homepage challenge can use passive same-origin discovery before validati
   assert.equal(crawl.calls.length, 1);
   assert.equal(request.calls.some(([url]) => String(url).endsWith('/sitemap.xml')), true);
 });
+
+test('a self-declaration lets a failed match continue and records the override', async () => {
+  const unable = {
+    state: 'unable',
+    label: 'Unable to verify',
+    reason: 'There was not enough public evidence.',
+    evidence: ['The practice name partially matches the ODS record.'],
+    practice: null,
+    canSelfVerify: true,
+  };
+  const request = spy(() => rootResponse);
+  const crawl = spy(() => ({ pages: [], failures: [], attempted: [], limits: {} }));
+  const audit = syncSpy(() => []);
+  const buildReport = syncSpy((input) => ({ status: 'complete', validation: input.validation }));
+  const buildValidationFailure = syncSpy(() => ({ status: 'validation_failed' }));
+  const onSelfDeclared = spy();
+  const beforeCrawl = spy();
+  const stages = [];
+
+  const service = new PracticeAccessInspectionService({
+    httpClient: { request, budget: { remaining: 20 }, limits: {} },
+    odsClient: {},
+    validate: spy(() => unable),
+    crawl,
+    audit,
+    buildReport,
+    buildValidationFailure,
+  });
+
+  const report = await service.inspect({
+    websiteUrl: 'https://examplepractice.nhs.uk/',
+    selfDeclaration: { confirmed: true, practiceName: 'Example Medical Practice', odsCode: 'A12345' },
+    onSelfDeclared,
+    beforeCrawl,
+    progress: async (stage) => stages.push(stage),
+  });
+
+  assert.equal(buildValidationFailure.calls.length, 0);
+  assert.equal(crawl.calls.length, 1);
+  assert.equal(beforeCrawl.calls.length, 1);
+  assert.equal(report.status, 'complete');
+  assert.equal(report.validation.state, 'self_declared');
+  assert.equal(report.validation.selfDeclared, true);
+  assert.equal(report.validation.automatedState, 'unable');
+  assert.equal(report.validation.practice.name, 'Example Medical Practice');
+  assert.equal(report.validation.practice.odsCode, 'A12345');
+
+  const [declaredCall] = onSelfDeclared.calls;
+  assert.equal(declaredCall[0].declaration.practiceName, 'Example Medical Practice');
+  assert.equal(declaredCall[0].automatedValidation.state, 'unable');
+  assert.equal(declaredCall[0].finalUrl, 'https://examplepractice.nhs.uk/');
+  assert.equal(stages.some((stage) => /your own confirmation/i.test(stage.message || '')), true);
+});
+
+test('a refused self-verification stops the inspection before the crawl', async () => {
+  const request = spy(() => rootResponse);
+  const crawl = spy(() => ({ pages: [], failures: [], attempted: [], limits: {} }));
+  const service = new PracticeAccessInspectionService({
+    httpClient: { request, budget: { remaining: 20 }, limits: {} },
+    odsClient: {},
+    validate: spy(() => ({ state: 'unable', reason: 'no', evidence: [], practice: null })),
+    crawl,
+  });
+
+  await assert.rejects(
+    service.inspect({
+      websiteUrl: 'https://examplepractice.nhs.uk/',
+      selfDeclaration: { confirmed: true, practiceName: 'Example Medical Practice' },
+      onSelfDeclared: async () => { throw Object.assign(new Error('refused'), { code: 'self_verification_rate_limited' }); },
+    }),
+    (error) => error.code === 'self_verification_rate_limited',
+  );
+  assert.equal(crawl.calls.length, 0);
+});
