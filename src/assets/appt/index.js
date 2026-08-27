@@ -49,6 +49,7 @@ export const MONTHS_ORDERED = [
   'April 2026',
   'May 2026',
   'June 2026',
+  'July 2026',
 ];
 
 /**
@@ -60,7 +61,7 @@ export const MONTHS_NEWEST_FIRST = [...MONTHS_ORDERED].reverse();
  * Priority months for initial loading (just the most recent for fast startup)
  */
 export const PRIORITY_MONTHS = [
-  'June 2026',
+  'July 2026',
   // Additional months loaded on demand when user selects a practice
 ];
 
@@ -86,7 +87,7 @@ export function getLatestMonths(count = 3) {
 
 /**
  * Get months where all data sources overlap (appointments, telephony, OC)
- * Telephony: Oct 2025-June 2026
+ * Telephony: Oct 2025-July 2026
  * OC: Apr 2024 onwards
  */
 export const FULL_DATA_MONTHS = [
@@ -99,6 +100,7 @@ export const FULL_DATA_MONTHS = [
   'April 2026',
   'May 2026',
   'June 2026',
+  'July 2026',
 ];
 
 /**

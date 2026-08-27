@@ -27,11 +27,18 @@ specific parser note below says otherwise.
 | Online consultations | `src/assets/oc/` | Practice-level submissions XLSX |
 | GP workforce | `src/assets/workforce/` | Practice-level detailed CSV |
 | Workforce definitions | `src/assets/workforce/` | Overall definitions XLSX |
-| Practice population | `src/assets/population/` | Practice-level population CSV |
+| Practice population | `src/assets/population/` | `PracPop<month><YY>.csv` practice-level population CSV |
 
 Telephony preprocessing requires a population file for every telephony month. A
 missing match fails the build instead of publishing rates with an unknown list
 size. The workforce definitions XLSX is also mandatory.
+
+Population filenames may use an abbreviated or full English month, for example
+`PracPopJul26.csv` or `PracPopJuly26.csv`. Files from January 2026 onwards must
+include the two-digit year. The legacy `PracPopOct.csv`, `PracPopNov.csv` and
+`PracPopDec.csv` names are mapped to 2025. Do not rename an NHS file merely to
+make preprocessing pass; update the filename parser and its regression test if
+the publisher introduces a genuinely new naming convention.
 
 Useful NHS publication pages:
 
@@ -56,6 +63,8 @@ The following calendar metadata is still maintained in code:
 3. When a newer practice-population release becomes the application-wide
    default, update the import used by `src/utils/pracPopUtils.js`. The telephony
    artifact producer discovers all population CSVs itself.
+4. Update the latest-month regression expectations in
+   `tests/nationalDataCalendar.test.js`.
 
 Telephony, online-consultation and workforce selectors derive their available
 months from their v2 indexes. They do not need source imports or hard-coded month
@@ -105,6 +114,22 @@ This validates schemas, API contract versions, root-manifest completeness,
 content hashes, record counts, source/slice parity, size budgets, chronological
 indexes, required appointment blocks, and the committed input fingerprint.
 
+Review the completed preprocessing summary before continuing. Every newly added
+dataset must report a non-zero practice count and its index `latest` value must
+be the new month. Compare these items with the preceding month and investigate
+unexpected discontinuities even when structural verification passes:
+
+- practice coverage and summed list size for every dataset;
+- total appointments and the urgency totals;
+- telephony national inbound, answered and missed calls;
+- online-consultation national submissions and participating practices; and
+- workforce total WTE, headcount and GP WTE.
+
+Small changes are expected as practices open, close or change reporting status.
+Large changes need to be reconciled to the source publication or parser before
+release. The appointment verifier checks category, booking-wait, mode, staff and
+status blocks, while this month-over-month review is the plausibility gate.
+
 ## 4. Inspect and stage deliberately
 
 First inspect the complete change set:
@@ -127,7 +152,9 @@ git add -- src/assets/appt/<new-file>.xlsx
 git add -- src/assets/telephony/<new-file>.xlsx src/assets/population/<matching-file>.csv
 git add -- public/data/v2 public/data/appointments-index.json public/data/workforce-definitions.json
 git add -- src/assets/appt/index.js src/utils/caipAnalysisPrompt.js
+git add -- docs/MONTHLY_DATA_UPDATE.md
 git status --short
+git diff --cached --check
 ```
 
 Add the online-consultation or workforce source paths in the same explicit way
@@ -139,9 +166,13 @@ addition, modification and deletion is staged, and nothing under `.staging` is.
 Run:
 
 ```bash
+npx eslint src/assets/appt/index.js src/utils/caipAnalysisPrompt.js src/utils/pracPopUtils.js
 npm test
 npm run build
 ```
+
+Add any producer, parser, component or test files changed for that month's
+release to the ESLint command.
 
 The production build hashes all national inputs. If the committed fingerprint
 matches and `npm run verify:data` passes, it skips the expensive preprocessing

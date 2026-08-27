@@ -433,7 +433,7 @@ const NationalDemandCapacity = ({
   const appointmentSnapshotOrderRef = useRef([]);
   const [appointmentSnapshotError, setAppointmentSnapshotError] = useState(null);
   const [appointmentSnapshotRetry, setAppointmentSnapshotRetry] = useState(0);
-  const [selectedMonth, setSelectedMonth] = useState(() => MONTHS_NEWEST_FIRST[0] || 'June 2026');
+  const [selectedMonth, setSelectedMonth] = useState(() => MONTHS_NEWEST_FIRST[0] || 'July 2026');
   const compareMode = true; // Always compare with previous months
   const defaultEndMonth = MONTHS_NEWEST_FIRST[0];
   const defaultStartMonth = MONTHS_NEWEST_FIRST[Math.min(11, MONTHS_NEWEST_FIRST.length - 1)];
@@ -829,6 +829,10 @@ const NationalDemandCapacity = ({
   const selectedTelephonyGap = telephonyDataGaps.find(gap => gap.label === selectedMonth) || null;
   const selectedOcGap = ocDataGaps.find(gap => gap.label === selectedMonth) || null;
   const workforceLoadGap = workforceDataMetadata?.gaps?.[0] || null;
+  const telephonyAvailableMonths = MONTHS_ORDERED.filter(month => telephonyData?.[month]);
+  const telephonyAvailabilityRange = telephonyAvailableMonths.length > 0
+    ? `${telephonyAvailableMonths[0]}–${telephonyAvailableMonths.at(-1)}`
+    : 'the published months';
 
   const currentPracticeRecord = useMemo(() => {
     if (!selectedPractice || isPcnSelected) return null;
@@ -4703,7 +4707,7 @@ const NationalDemandCapacity = ({
                   <h4 className="font-medium text-amber-800">Limited Data Availability</h4>
                   <ul className="text-sm text-amber-700 mt-1 space-y-1">
                     {!practiceMetrics.hasTelephonyData && (
-                      <li>• Telephony data only available for October 2025-June 2026</li>
+                      <li>• Telephony data only available for {telephonyAvailabilityRange}</li>
                     )}
                     {!practiceMetrics.hasOCData && (
                       <li>• Online consultation data not available for this practice</li>

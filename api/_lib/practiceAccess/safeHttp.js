@@ -281,7 +281,6 @@ export class SafeHttpClient {
         activeResponse?.destroy(error);
         request?.destroy(error);
       }, Math.max(1, Math.min(context.timeoutMs, Math.max(1, this.budget.deadlineAt - this.now()))));
-      timeout.unref?.();
       const cleanup = () => {
         clearTimeout(timeout);
         context.signal?.removeEventListener('abort', onAbort);
