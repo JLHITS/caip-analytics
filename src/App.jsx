@@ -67,6 +67,7 @@ import HomeTiles from './components/ui/HomeTiles';
 import PracticeAccessInspector from './components/practice-access/PracticeAccessInspector';
 import GPRunnerGame, { GPManIcon } from './components/ui/GPRunnerGame';
 import HomeNewsSubscribe from './components/ui/HomeNewsSubscribe';
+import NationalMaintenanceSplash from './components/ui/NationalMaintenanceSplash';
 import NationalDemandCapacity from './components/NationalDemandCapacity';
 import TriageSlotAnalysis from './components/TriageSlotAnalysis';
 import FollowUpAnalysis from './components/FollowUpAnalysis';
@@ -108,6 +109,7 @@ import rushcliffeLogo from './assets/rushcliffe.png';
 import nottsWestLogo from './assets/nottswest.png';
 import { db, trackDataSourceSelected, trackTabView, trackPracticeLookup, trackDisclaimerAccepted, trackCoffeeClick } from './firebase/config';
 import { LOCAL_TOOL_IDS, trackLocalToolEvent } from './utils/localToolAnalytics';
+import { isNationalMaintenance } from './utils/splashScreen';
 
 // Sample data imports
 import sampleAppt from './assets/sampledata/AppointmentReport.csv?url';
@@ -143,6 +145,9 @@ const APP_VERSION = __APP_VERSION__;
 const AI_GENERATION_FALLBACK_ERROR =
   'Something went wrong generating the analysis. Please check your connection and try again.';
 const LATEST_NATIONAL_EXTRACT = MONTHS_NEWEST_FIRST[0] || 'Unknown';
+// SPLASH_SCREEN=enabled in Vercel takes the national tool offline behind a
+// maintenance page. Build-time constant, so it never changes mid-session.
+const NATIONAL_MAINTENANCE = isNationalMaintenance();
 const LOCAL_TOOL_BY_TAB = Object.freeze({
   demand: LOCAL_TOOL_IDS.DEMAND_CAPACITY,
   triage: LOCAL_TOOL_IDS.TRIAGE,
@@ -241,15 +246,32 @@ export default function App() {
     return localStorage.getItem('caip-disclaimer-accepted') === 'true';
   });
 
-  // National data loading state - only mount components when user first visits national data
+  // National data loading state - only mount components when user first visits
+  // national data. Skipped entirely while the maintenance splash is up so the
+  // national datasets are never fetched.
   const [nationalDataVisited, setNationalDataVisited] = useState(false);
   // Set nationalDataVisited to true when user first selects national data
   useEffect(() => {
+    if (NATIONAL_MAINTENANCE) return;
     if (dataSource === 'national' && !nationalDataVisited) {
       setNationalDataVisited(true);
     }
   }, [dataSource, nationalDataVisited]);
+
   const [activeTab, setActiveTab] = useState('dashboard');
+
+  // Shared by the home tiles and the maintenance splash so every route into a
+  // tool navigates and tracks the same way.
+  const handleSelectTool = useCallback(({ dataSource: ds, mainTab: mt, initialUrl = '' }) => {
+    if (ds === 'practice-access') {
+      setInitialPracticeAccessUrl(initialUrl);
+      window.history.pushState(null, '', '/practice-access');
+    }
+    setDataSource(ds);
+    setMainTab(mt);
+    trackDataSourceSelected(ds);
+    trackTabView(ds, mt);
+  }, []);
 
   // Shared state between National Telephony and Online Consultations
   const [sharedPractice, setSharedPractice] = useState(null);
@@ -2506,6 +2528,7 @@ export default function App() {
           <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <HomeTiles
               disclaimerAccepted={disclaimerAccepted}
+              nationalMaintenance={NATIONAL_MAINTENANCE}
               onAcceptDisclaimer={() => {
                 setDisclaimerAccepted(true);
                 localStorage.setItem('caip-disclaimer-accepted', 'true');
@@ -2513,16 +2536,7 @@ export default function App() {
               }}
               onLearnMore={() => setShowAbout(true)}
               onOpenTestimonial={() => setShowTestimonial(true)}
-              onSelectTool={({ dataSource: ds, mainTab: mt, initialUrl = '' }) => {
-                if (ds === 'practice-access') {
-                  setInitialPracticeAccessUrl(initialUrl);
-                  window.history.pushState(null, '', '/practice-access');
-                }
-                setDataSource(ds);
-                setMainTab(mt);
-                trackDataSourceSelected(ds);
-                trackTabView(ds, mt);
-              }}
+              onSelectTool={handleSelectTool}
             />
 
             <HomeNewsSubscribe />
@@ -2544,7 +2558,7 @@ export default function App() {
             </button>
 
             <div className="flex items-center gap-2 text-xs text-slate-500">
-              {dataSource === 'national' && mainTab === 'demand-capacity' && (
+              {!NATIONAL_MAINTENANCE && dataSource === 'national' && mainTab === 'demand-capacity' && (
                 <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 font-medium">
                   <Calendar size={12} />
                   Latest extract: {LATEST_NATIONAL_EXTRACT}
@@ -3399,8 +3413,19 @@ export default function App() {
           </div>
         )}
 
+        {/* NATIONAL DATA - offline behind the maintenance splash when SPLASH_SCREEN=enabled */}
+        {NATIONAL_MAINTENANCE && dataSource === 'national' && (
+          <NationalMaintenanceSplash
+            onGoHome={() => {
+              setDataSource(null);
+              window.history.pushState(null, '', '/');
+            }}
+            onSelectTool={handleSelectTool}
+          />
+        )}
+
         {/* NATIONAL DATA - Unified Demand & Capacity component handles all national data */}
-        {nationalDataVisited && dataSource === 'national' && (
+        {!NATIONAL_MAINTENANCE && nationalDataVisited && dataSource === 'national' && (
           <NationalDemandCapacity
             sharedPractice={sharedPractice}
             setSharedPractice={setSharedPractice}

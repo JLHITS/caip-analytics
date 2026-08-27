@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowRight, BarChart3, Activity, Users, Upload,
   AlertTriangle, Sparkles, Info, FileSpreadsheet, Heart,
-  ScanSearch, ShieldCheck, Globe2,
+  ScanSearch, ShieldCheck, Globe2, Wrench,
 } from 'lucide-react';
 import logo from '../../assets/logo.png';
 import { validatePracticeWebsiteInput } from '../../utils/practiceAccessClient';
@@ -15,6 +15,9 @@ import { validatePracticeWebsiteInput } from '../../utils/practiceAccessClient';
  * Props:
  *   onSelectTool({ dataSource, mainTab }) — invoked when a tile is clicked
  *   disclaimerAccepted                    — bool
+ *   nationalMaintenance                   — bool; national data is offline, so
+ *                                           the hero tile says so and leads to
+ *                                           the maintenance splash instead
  *   onAcceptDisclaimer                    — () => void
  *   onLearnMore                           — () => void (opens AboutModal)
  *   onOpenTestimonial                     — () => void (opens TestimonialModal)
@@ -22,6 +25,7 @@ import { validatePracticeWebsiteInput } from '../../utils/practiceAccessClient';
 const HomeTiles = ({
   onSelectTool,
   disclaimerAccepted,
+  nationalMaintenance = false,
   onAcceptDisclaimer,
   onLearnMore,
   onOpenTestimonial,
@@ -71,6 +75,7 @@ const HomeTiles = ({
       <FeaturedTile
         onClick={() => handleSelect('national', 'demand-capacity')}
         disabled={!disclaimerAccepted}
+        maintenance={nationalMaintenance}
       />
 
       <PracticeAccessHomePanel
@@ -270,14 +275,17 @@ const PILL_TONES = {
   ai: 'bg-gradient-to-r from-purple-400 to-amber-300 text-slate-900 font-semibold',
 };
 
-const FeaturedTile = ({ onClick, disabled }) => (
+const FeaturedTile = ({ onClick, disabled, maintenance = false }) => (
   <button
     onClick={onClick}
     disabled={disabled}
     className={`group relative w-full overflow-hidden rounded-3xl text-left transition-all
-      bg-gradient-to-br from-[#005EB8] via-[#0a4ec8] to-[#3730a3]
-      shadow-[0_10px_40px_-10px_rgba(0,94,184,0.5)]
-      ${disabled ? 'opacity-60 cursor-not-allowed' : 'hover:shadow-[0_20px_60px_-12px_rgba(0,94,184,0.6)] hover:-translate-y-0.5 active:translate-y-0'}`}
+      ${maintenance
+        ? 'bg-gradient-to-br from-slate-600 via-slate-700 to-slate-800 shadow-[0_10px_40px_-12px_rgba(15,23,42,0.4)]'
+        : 'bg-gradient-to-br from-[#005EB8] via-[#0a4ec8] to-[#3730a3] shadow-[0_10px_40px_-10px_rgba(0,94,184,0.5)]'}
+      ${disabled
+        ? 'opacity-60 cursor-not-allowed'
+        : `hover:-translate-y-0.5 active:translate-y-0 ${maintenance ? 'hover:shadow-[0_20px_60px_-14px_rgba(15,23,42,0.5)]' : 'hover:shadow-[0_20px_60px_-12px_rgba(0,94,184,0.6)]'}`}`}
   >
     {/* Decorative blobs */}
     <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 bg-white/10 rounded-full blur-3xl" />
@@ -298,10 +306,17 @@ const FeaturedTile = ({ onClick, disabled }) => (
         {/* Left: content */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-3">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 ring-1 ring-white/25 backdrop-blur-sm text-[10px] font-bold tracking-wider uppercase text-white">
-              <Sparkles size={11} />
-              Featured
-            </span>
+            {maintenance ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400/25 ring-1 ring-amber-300/50 backdrop-blur-sm text-[10px] font-bold tracking-wider uppercase text-amber-50">
+                <Wrench size={11} />
+                Under maintenance
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 ring-1 ring-white/25 backdrop-blur-sm text-[10px] font-bold tracking-wider uppercase text-white">
+                <Sparkles size={11} />
+                Featured
+              </span>
+            )}
             <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-400/20 ring-1 ring-emerald-300/40 text-emerald-50 text-[10px] font-bold tracking-wide uppercase">
               National data
             </span>
@@ -309,39 +324,46 @@ const FeaturedTile = ({ onClick, disabled }) => (
 
           <div className="flex items-start gap-4 sm:gap-5">
             <div className="hidden sm:flex w-14 h-14 lg:w-16 lg:h-16 rounded-2xl bg-white/15 ring-1 ring-white/25 backdrop-blur-sm items-center justify-center text-white flex-shrink-0">
-              <BarChart3 size={28} className="lg:w-8 lg:h-8" />
+              {maintenance
+                ? <Wrench size={26} className="lg:w-7 lg:h-7" />
+                : <BarChart3 size={28} className="lg:w-8 lg:h-8" />}
             </div>
             <div className="min-w-0 flex-1">
               <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-white leading-tight tracking-tight">
                 Demand &amp; Capacity
               </h2>
-              <p className="mt-2 text-sm sm:text-base text-blue-50/90 leading-relaxed">
-                Explore NHS England national datasets, benchmark any practice against peers,
-                and generate AI-written analyses in seconds.
+              <p className={`mt-2 text-sm sm:text-base leading-relaxed ${maintenance ? 'text-slate-200/90' : 'text-blue-50/90'}`}>
+                {maintenance
+                  ? 'Offline while we refresh the benchmarks with the latest NHS England data release. Open for details and to be emailed when it’s back.'
+                  : 'Explore NHS England national datasets, benchmark any practice against peers, and generate AI-written analyses in seconds.'}
               </p>
 
-              <div className="mt-4 flex flex-wrap gap-1.5 sm:gap-2">
-                {FEATURE_PILLS.map(pill => (
-                  <span
-                    key={pill.label}
-                    className={`inline-flex items-center text-[11px] sm:text-xs px-2.5 py-1 rounded-full backdrop-blur-sm ${PILL_TONES[pill.tone]}`}
-                  >
-                    {pill.label}
-                  </span>
-                ))}
-              </div>
+              {!maintenance && (
+                <div className="mt-4 flex flex-wrap gap-1.5 sm:gap-2">
+                  {FEATURE_PILLS.map(pill => (
+                    <span
+                      key={pill.label}
+                      className={`inline-flex items-center text-[11px] sm:text-xs px-2.5 py-1 rounded-full backdrop-blur-sm ${PILL_TONES[pill.tone]}`}
+                    >
+                      {pill.label}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
 
         {/* Right: CTA */}
         <div className="flex lg:flex-col items-center justify-end lg:justify-center gap-3 flex-shrink-0">
-          <span className="lg:hidden text-sm font-semibold text-white/90">Open</span>
-          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white text-[#005EB8] flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:rotate-3 transition-transform">
+          <span className="lg:hidden text-sm font-semibold text-white/90">
+            {maintenance ? 'Details' : 'Open'}
+          </span>
+          <div className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:rotate-3 transition-transform ${maintenance ? 'text-slate-700' : 'text-[#005EB8]'}`}>
             <ArrowRight size={22} />
           </div>
           <span className="hidden lg:block text-xs font-semibold text-white/80 tracking-wide uppercase">
-            Open tool
+            {maintenance ? 'See details' : 'Open tool'}
           </span>
         </div>
       </div>

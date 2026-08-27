@@ -15,7 +15,12 @@ try {
   gitCommit = 'dev';
 }
 
-// 3. Generate a build timestamp
+// 3. Read the maintenance splash flag. Vercel exposes plain (unprefixed) env
+// vars to the build, so SPLASH_SCREEN is read here and baked in as a global
+// rather than relying on Vite's VITE_ prefix. VITE_SPLASH_SCREEN also works.
+const splashScreen = process.env.SPLASH_SCREEN || process.env.VITE_SPLASH_SCREEN || 'disabled';
+
+// 4. Generate a build timestamp
 const buildDate = new Date().toLocaleDateString('en-GB', {
   day: 'numeric',
   month: 'short',
@@ -39,5 +44,6 @@ export default defineConfig({
     '__APP_VERSION__': JSON.stringify(version),
     '__GIT_COMMIT__': JSON.stringify(gitCommit),
     '__BUILD_DATE__': JSON.stringify(buildDate),
+    '__SPLASH_SCREEN__': JSON.stringify(splashScreen),
   },
 })

@@ -15,7 +15,14 @@ export default defineConfig([
     ],
     languageOptions: {
       ecmaVersion: 2020,
-      globals: globals.browser,
+      globals: {
+        ...globals.browser,
+        // Build-time constants injected by vite.config.js `define`
+        __APP_VERSION__: 'readonly',
+        __GIT_COMMIT__: 'readonly',
+        __BUILD_DATE__: 'readonly',
+        __SPLASH_SCREEN__: 'readonly',
+      },
       parserOptions: {
         ecmaVersion: 'latest',
         ecmaFeatures: { jsx: true },

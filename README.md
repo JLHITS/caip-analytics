@@ -57,6 +57,24 @@ Useful commands:
   budget and the input fingerprint.
 - `npm test` — run the Node test suite.
 
+## Maintenance splash screen
+
+The national Demand & Capacity tool can be taken offline behind a maintenance
+page — useful while a monthly release is being rebuilt and verified. Set the
+`SPLASH_SCREEN` environment variable in Vercel and redeploy:
+
+| Value | Effect |
+| --- | --- |
+| `enabled` | Every national route (`/national`, `/telephony`, `/oc`, `/<ODS>`, `?practice=`) and the home hero tile show the maintenance splash, which offers email alerts for the relaunch and links to the tools that still work. |
+| `disabled`, anything else, or unset | The national tool runs normally. |
+
+The value is read by `vite.config.js` and baked in at build time, so the flag
+only changes on redeploy — which is how Vercel propagates environment changes
+anyway. Local tools (Triage, Follow Up Rates, GSF, local upload) and the
+Practice Access Inspector are never affected. See
+[`src/utils/splashScreen.js`](src/utils/splashScreen.js) and
+[`src/components/ui/NationalMaintenanceSplash.jsx`](src/components/ui/NationalMaintenanceSplash.jsx).
+
 Administrator authentication setup and access-management commands are
 documented in [`docs/ADMIN_AUTH_SETUP.md`](docs/ADMIN_AUTH_SETUP.md).
 

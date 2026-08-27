@@ -4,6 +4,17 @@ This is the release process for the NHS national datasets used by CAIP.app. Raw
 spreadsheets and CSVs are build inputs only. Browsers consume the versioned,
 content-hashed JSON under `public/data/v2/`.
 
+## 0. Optional: put the national tool behind the maintenance splash
+
+If the refresh will leave production part-updated for any length of time, set
+`SPLASH_SCREEN=enabled` in Vercel and redeploy before you start. Every national
+route then shows a maintenance page that offers email alerts for the relaunch
+and points people at the local tools and the Practice Access Inspector, which
+are unaffected.
+
+Set it back to `disabled` and redeploy once the new artifacts are published and
+verified. The flag is baked in at build time, so both changes need a redeploy.
+
 ## 1. Add the NHS source files
 
 Download the practice-level publication files and keep the NHS filename unless a
