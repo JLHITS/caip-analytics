@@ -40,6 +40,7 @@ vi.mock('../src/utils/practiceAccessAnalytics.js', () => ({
   createPracticeAccessFeedbackId: () => 'feedback_test_id',
   submitPracticeAccessFeedback: vi.fn(() => Promise.resolve({ ok: true })),
   trackPracticeAccessEvent,
+  trackSimpleSurgeryClick: vi.fn(),
 }));
 
 import PracticeAccessInspector from '../src/components/practice-access/PracticeAccessInspector.jsx';

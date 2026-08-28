@@ -3,8 +3,9 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const { trackPracticeAccessEvent } = vi.hoisted(() => ({
+const { trackPracticeAccessEvent, trackSimpleSurgeryClick } = vi.hoisted(() => ({
   trackPracticeAccessEvent: vi.fn(() => Promise.resolve(true)),
+  trackSimpleSurgeryClick: vi.fn(),
 }));
 
 vi.mock('../src/utils/practiceAccessAnalytics.js', () => ({
@@ -20,6 +21,7 @@ vi.mock('../src/utils/practiceAccessAnalytics.js', () => ({
   },
   submitPracticeAccessFeedback: vi.fn(() => Promise.resolve({ ok: true })),
   trackPracticeAccessEvent,
+  trackSimpleSurgeryClick,
 }));
 
 import InspectionReport from '../src/components/practice-access/InspectionReport.jsx';
@@ -142,6 +144,7 @@ const buildReport = (overrides = {}) => ({
 afterEach(() => {
   vi.useRealTimers();
   delete globalThis.IntersectionObserver;
+  vi.clearAllMocks();
 });
 
 describe('InspectionReport', () => {
@@ -206,6 +209,39 @@ describe('InspectionReport', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByText('Showing 4 of 4')).toBeTruthy();
+  });
+
+  it('offers Simple Surgery after the report without letting it reach the findings or exports', async () => {
+    const user = userEvent.setup();
+    render(<InspectionReport report={buildReport()} />);
+
+    const promo = screen.getByRole('region', { name: /Simple Surgery/i });
+    expect(promo.dataset.reportSection).toBe('simple-surgery');
+    expect(promo.className).toContain('print:hidden');
+    expect(promo.textContent).toContain('One password and simple forms');
+    expect(promo.textContent).toMatch(/another product from the maker of CAIP Analytics/i);
+
+    const free = within(promo).getByRole('link', { name: /Make your own, free/i });
+    expect(free.getAttribute('href')).toBe('https://www.simplesurgery.co/free');
+    expect(within(promo).getByRole('link', { name: /Hosted for £199 a year/i }).getAttribute('href'))
+      .toBe('https://www.simplesurgery.co/buy');
+    expect(within(promo).getByRole('link', { name: /See a sample website/i }).getAttribute('href'))
+      .toBe('https://demo.simplesurgery.co');
+    within(promo).getAllByRole('link').forEach((link) => {
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    });
+
+    // The block sits outside the analysis: it must not add a finding or an action.
+    expect(screen.getByText('Showing 4 of 4')).toBeTruthy();
+    const actions = document.querySelector('[data-report-section="actions"]');
+    expect(actions.textContent).not.toMatch(/Simple Surgery/i);
+
+    await user.click(free);
+    expect(trackSimpleSurgeryClick).toHaveBeenCalledWith({
+      destination: 'free',
+      scoreBand: 'Generally good',
+    });
   });
 
   it('records report views, meaningful engagement, scroll milestones and section views once', () => {

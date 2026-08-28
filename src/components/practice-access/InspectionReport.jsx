@@ -24,6 +24,7 @@ import PracticeAccessFeedbackPrompt from './PracticeAccessFeedbackPrompt';
 import {
   PRACTICE_ACCESS_EVENT_TYPES,
   trackPracticeAccessEvent,
+  trackSimpleSurgeryClick,
 } from '../../utils/practiceAccessAnalytics';
 import {
   PRACTICE_ACCESS_DISCLAIMER,
@@ -395,6 +396,146 @@ function PagesChecked({ pages }) {
         })}
       </ul>
     </details>
+  );
+}
+
+const SIMPLE_SURGERY_FREE_URL = 'https://www.simplesurgery.co/free';
+const SIMPLE_SURGERY_BUY_URL = 'https://www.simplesurgery.co/buy';
+const SIMPLE_SURGERY_DEMO_URL = 'https://demo.simplesurgery.co';
+
+// Shown after the report has ended, never inside the findings or priority
+// actions. Simple Surgery is built to the same NHS England guidance the rule
+// set checks against, so it is offered here as one way to fix the report
+// rather than as a recommendation carried by any individual finding. The
+// exports build their own HTML from the report data, so this block stays out
+// of the PDF, print and CSV/JSON outputs a practice may circulate as evidence.
+function SimpleSurgeryPromo({ report }) {
+  const handleClick = (destination) => {
+    trackSimpleSurgeryClick({ destination, scoreBand: report?.scoreBand });
+  };
+
+  return (
+    <section
+      data-report-section="simple-surgery"
+      aria-labelledby="simple-surgery-heading"
+      className="print:hidden"
+    >
+      <Card className="border-teal-200 bg-teal-50/60 p-5 sm:p-6">
+        <div className="flex items-start gap-3">
+          <div className="hidden shrink-0 rounded-xl bg-teal-100 p-2 text-teal-700 sm:block">
+            <Globe2 size={20} aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
+              Starting again instead
+            </p>
+            <h2 id="simple-surgery-heading" className="mt-1 text-xl font-bold text-slate-900">
+              Simple Surgery — a practice website that already meets all of this
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-700">
+              Fixing an old website one finding at a time is slow. Simple Surgery is a free,
+              open-source website template for NHS GP practices, built to the same NHS England
+              guidance this report checks against — so it arrives passing these checks rather
+              than needing to be brought up to them.
+            </p>
+
+            <ul className="mt-4 grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
+              <li className="flex gap-2">
+                <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-teal-600" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold text-slate-900">Edited in plain English.</strong>{' '}
+                  One password and simple forms — no training day, no rich text editor to fight.
+                  A receptionist can close the surgery for a training afternoon in under a minute.
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-teal-600" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold text-slate-900">Stays current on its own.</strong>{' '}
+                  National NHS news refreshes hourly, and notices and closures disappear on the
+                  date you set.
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-teal-600" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold text-slate-900">Every expected page drafted.</strong>{' '}
+                  Appointments, prescriptions, registration, complaints, privacy, accessibility
+                  and the patient charter, written at a reading age of 9 to 11.
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-teal-600" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold text-slate-900">Accessible by design.</strong>{' '}
+                  Built and tested to WCAG 2.2 AA, above the 2.1 AA legal minimum, with no
+                  pop-ups, overlays or PDFs.
+                </span>
+              </li>
+            </ul>
+
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-teal-200 bg-white p-4">
+                <p className="text-sm font-bold text-slate-900">Build it yourself — free</p>
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                  The template is open source under the MIT licence. Deploy it yourself, own the
+                  source code, and host it wherever you like. Roughly an hour end to end with the
+                  step-by-step guide.
+                </p>
+              </div>
+              <div className="rounded-xl border border-teal-200 bg-white p-4">
+                <p className="text-sm font-bold text-slate-900">Or have it hosted — £199 a year</p>
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                  Domain, hosting, SSL and email support included. No setup fee, cancel any time —
+                  against the £495 or more many practices pay for a website nobody enjoys editing.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <a
+                href={SIMPLE_SURGERY_FREE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => handleClick('free')}
+                className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
+              >
+                Make your own, free
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+              <a
+                href={SIMPLE_SURGERY_BUY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => handleClick('buy')}
+                className="inline-flex items-center gap-2 rounded-lg border border-teal-300 bg-white px-4 py-2 text-sm font-semibold text-teal-800 transition-colors hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
+              >
+                Hosted for £199 a year
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+              <a
+                href={SIMPLE_SURGERY_DEMO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => handleClick('demo')}
+                className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-teal-800 underline-offset-2 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
+              >
+                See a sample website
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            </div>
+
+            <p className="mt-4 border-t border-teal-200 pt-3 text-xs leading-relaxed text-slate-500">
+              Simple Surgery is another product from the maker of CAIP Analytics. It is an
+              independent product and is not affiliated with, endorsed by or supplied by NHS
+              England or the NHS. It does not influence this report: the checks above are scored
+              the same way whoever built the website, and using it does not make a practice
+              compliant — the practice remains responsible for its own website and its accuracy.
+            </p>
+          </div>
+        </div>
+      </Card>
+    </section>
   );
 }
 
@@ -839,6 +980,8 @@ export default function InspectionReport({ report, onNewInspection, onExport }) 
         key={report?.inspectionId || report?.normalizedUrl || 'practice-access-report'}
         report={report}
       />
+
+      <SimpleSurgeryPromo report={report} />
 
       <footer className="rounded-xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-500">
         <p>Tool version: {report?.toolVersion || 'not recorded'} · Rule-set version: {report?.ruleSetVersion || 'not recorded'}</p>

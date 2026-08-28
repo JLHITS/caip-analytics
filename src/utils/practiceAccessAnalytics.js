@@ -150,6 +150,19 @@ export function trackPracticeAccessEvent(eventType, details = {}) {
 }
 
 /**
+ * Record a click on the Simple Surgery block shown after a report. This is a
+ * Google Analytics event only: the block sits outside the inspection, so it is
+ * deliberately kept out of the practice-access event store and its reporting.
+ */
+export function trackSimpleSurgeryClick({ destination = '', scoreBand = '' } = {}) {
+  trackEvent('simple_surgery_click', {
+    destination: String(destination).slice(0, 32),
+    source: 'practice_access_report',
+    ...(scoreBand ? { score_band: String(scoreBand).slice(0, 50) } : {}),
+  });
+}
+
+/**
  * Upsert one feedback response. The first call may contain only the rating;
  * a later call with the same feedbackId adds optional text to that response.
  * The server sends an email only when text first becomes non-empty.
