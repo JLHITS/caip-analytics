@@ -180,8 +180,8 @@ anonymous feedback prompt records `Useful` or `Not useful`. A response in local
 storage prevents the prompt being shown again in that browser. Optional written
 feedback is stored separately for administrators and must not contain patient
 or personal information. It is emailed to `jason.gomez@nhs.net` through the
-existing Brevo integration only when non-empty text accompanies the rating.
-Rating-only responses do not generate email.
+existing transactional email integration only when non-empty text accompanies
+the rating. Rating-only responses do not generate email.
 
 The public analytics endpoint is same-origin, JSON-only, size bounded,
 allow-list validated and rate limited. Writes use Firebase Admin; browser writes
@@ -230,10 +230,12 @@ Production requires:
   rate-limit subjects. Generate and store it as a Vercel secret; do not expose
   it through a `VITE_` variable.
 
-Written feedback notification also uses the existing `BREVO_API_KEY` and
-`BREVO_FROM_EMAIL` configuration. If delivery fails, the feedback remains
-stored and a later retry can safely reclaim the email; a successful delivery
-is not sent again for the same feedback ID.
+Written feedback notification uses the shared transactional email configuration
+(`RESEND_API_KEY`, with `BREVO_API_KEY` as the fallback provider) documented in
+[`EMAIL_PROVIDERS.md`](EMAIL_PROVIDERS.md). If delivery fails on every
+configured provider, the feedback remains stored and a later retry can safely
+reclaim the email; a successful delivery is not sent again for the same
+feedback ID.
 
 ODS is open access and requires no API key. Its base URL is fixed in server code
 so a request cannot redirect the ODS client to an attacker-controlled service.

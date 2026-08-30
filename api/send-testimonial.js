@@ -1,4 +1,5 @@
-const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+import { isEmailConfigured, sendEmail } from './_lib/sendEmail.js';
+
 const RECIPIENT = { email: 'jason.gomez@nhs.net', name: 'Jason Gomez' };
 const SENDER = { email: 'noreply@caip.app', name: 'CAIP.app Testimonials' };
 
@@ -38,9 +39,8 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const apiKey = process.env.BREVO_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'Brevo API key not configured on server.' });
+  if (!isEmailConfigured()) {
+    return res.status(500).json({ error: 'Email provider not configured on server.' });
   }
 
   let body;
@@ -85,35 +85,19 @@ export default async function handler(req, res) {
     </div>
   `;
 
-  const payload = {
-    sender: SENDER,
-    to: [RECIPIENT],
-    subject,
-    htmlContent,
-  };
-
   try {
-    const response = await fetch(BREVO_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        accept: 'application/json',
-        'api-key': apiKey,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(payload),
+    // sendEmail walks the provider chain (Resend, then Brevo), so a single
+    // provider being down or rate limited does not lose the notification.
+    await sendEmail({
+      from: SENDER,
+      to: RECIPIENT,
+      subject,
+      html: htmlContent,
     });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      console.error('Brevo API error:', response.status, errorData);
-      return res.status(response.status).json({
-        error: errorData.message || `Brevo API error (${response.status})`,
-      });
-    }
 
     return res.status(200).json({ ok: true });
   } catch (error) {
     console.error('Testimonial notification send error:', error.message);
-    return res.status(500).json({ error: `Notification failed: ${error.message}` });
+    return res.status(502).json({ error: `Notification failed: ${error.message}` });
   }
 }

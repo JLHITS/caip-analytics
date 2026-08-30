@@ -1,4 +1,4 @@
-import { sendEmail } from './_lib/sendEmail.js';
+import { isEmailConfigured, sendEmail } from './_lib/sendEmail.js';
 
 const ALERT_RECIPIENT = 'jason.gomez@nhs.net';
 
@@ -53,8 +53,8 @@ function parsePractice(raw) {
  */
 async function alertTeam({ stage, status, code, detail, practice, model, req }) {
   try {
-    if (!process.env.BREVO_API_KEY) {
-      console.error('AI alert not sent: BREVO_API_KEY is not set.');
+    if (!isEmailConfigured()) {
+      console.error('AI alert not sent: neither RESEND_API_KEY nor BREVO_API_KEY is set.');
       return;
     }
     if (!shouldSendAlert(`${stage}:${code || status || 'unknown'}`)) return;

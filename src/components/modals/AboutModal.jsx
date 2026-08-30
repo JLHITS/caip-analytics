@@ -154,8 +154,9 @@ const AboutModal = ({ isOpen, onClose, onOpenFeedback, timesUsed = 0, caipAnalys
               <strong>Please note:</strong> This tool is for decision support only and does not constitute clinical advice.
               Data processing happens locally in your browser and no data is stored on our servers. However, AI analysis
               (if used) sends anonymized statistical data to third-party services (raw numbers with context descriptions).
-              If you opt in to email notifications, your email address is stored securely with our email provider (Brevo)
-              and is retained until you unsubscribe. You can unsubscribe with one click from any email we send.
+              If you opt in to email notifications, your email address is stored securely with our email providers
+              (Resend, with Brevo as a backup) and is retained until you unsubscribe. You can unsubscribe with one
+              click from any email we send.
             </p>
           </div>
         </div>
