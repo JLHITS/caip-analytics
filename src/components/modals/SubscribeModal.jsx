@@ -270,8 +270,8 @@ const SubscribeModal = ({
               />
               <span>
                 I consent to receiving these emails. CAIP Analytics will use my email solely to send the
-                monthly update and platform news. Emails are sent via Brevo on our behalf. I can unsubscribe
-                in one click from any email.
+                monthly update and platform news. Emails are sent via Resend, or Brevo as a backup, on our
+                behalf. I can unsubscribe in one click from any email.
               </span>
             </label>
 

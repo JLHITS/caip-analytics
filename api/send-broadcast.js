@@ -57,7 +57,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: `type must be one of: ${[...VALID_TYPES].join(', ')}` });
   }
 
-  // Validate the payload before touching Firestore or Brevo.
+  // Validate the payload before touching Firestore or the email provider.
   if (type === 'custom-update') {
     if (!String(heading).trim()) return res.status(400).json({ error: 'A heading is required.' });
     if (!String(bodyText).trim()) return res.status(400).json({ error: 'Email body text is required.' });

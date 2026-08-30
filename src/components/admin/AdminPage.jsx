@@ -262,8 +262,8 @@ const AdminPage = () => {
 
   /**
    * Email one freshly saved news item to every verified subscriber. Kept
-   * separate from the save itself so a Brevo failure never makes it look like
-   * the news item failed to save.
+   * separate from the save itself so an email-delivery failure never makes it
+   * look like the news item failed to save.
    */
   const notifyNewsItem = async (newsId, headline) => {
     try {

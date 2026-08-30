@@ -78,6 +78,10 @@ Practice Access Inspector are never affected. See
 Administrator authentication setup and access-management commands are
 documented in [`docs/ADMIN_AUTH_SETUP.md`](docs/ADMIN_AUTH_SETUP.md).
 
+Transactional email runs through Resend with Brevo as an automatic fallback.
+Provider keys, sender configuration and rollback are documented in
+[`docs/EMAIL_PROVIDERS.md`](docs/EMAIL_PROVIDERS.md).
+
 Key implementation files:
 
 - Runtime repositories: `src/data/nationalDataRepository.js` and
