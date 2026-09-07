@@ -2,6 +2,11 @@
  * Telephony Analysis Utilities
  * Provides ranking, percentile, and performance interpretation functions
  */
+import { calculateTopPercentage, getCompetitionRank } from './rankingUtils.js';
+
+const eligiblePractices = (practices) => practices.filter(
+  p => p.inboundCalls > 0 && Number.isFinite(p.missedPct)
+);
 
 /**
  * Calculate national ranking for a practice based on missed call percentage
@@ -9,10 +14,10 @@
  */
 export function calculateNationalRanking(practice, allPractices) {
   // Sort practices by missed call % (ascending - lower is better)
-  const sorted = [...allPractices].sort((a, b) => a.missedPct - b.missedPct);
-  const rank = sorted.findIndex(p => p.odsCode === practice.odsCode) + 1;
+  const sorted = eligiblePractices(allPractices).sort((a, b) => a.missedPct - b.missedPct);
+  const rank = getCompetitionRank(sorted, practice?.odsCode, p => p.missedPct, 'asc');
   const total = sorted.length;
-  const percentile = ((rank / total) * 100).toFixed(1);
+  const percentile = calculateTopPercentage(rank, total, 1);
 
   return { rank, total, percentile };
 }
@@ -22,11 +27,11 @@ export function calculateNationalRanking(practice, allPractices) {
  */
 export function calculateICBRanking(practice, allPractices) {
   // Filter to practices in same ICB
-  const icbPractices = allPractices.filter(p => p.icbCode === practice.icbCode);
+  const icbPractices = eligiblePractices(allPractices).filter(p => p.icbCode === practice.icbCode);
   const sorted = [...icbPractices].sort((a, b) => a.missedPct - b.missedPct);
-  const rank = sorted.findIndex(p => p.odsCode === practice.odsCode) + 1;
+  const rank = getCompetitionRank(sorted, practice?.odsCode, p => p.missedPct, 'asc');
   const total = sorted.length;
-  const percentile = ((rank / total) * 100).toFixed(1);
+  const percentile = calculateTopPercentage(rank, total, 1);
 
   return { rank, total, percentile, icbName: practice.icbName };
 }
@@ -36,11 +41,11 @@ export function calculateICBRanking(practice, allPractices) {
  */
 export function calculatePCNRanking(practice, allPractices) {
   // Filter to practices in same PCN
-  const pcnPractices = allPractices.filter(p => p.pcnCode === practice.pcnCode);
+  const pcnPractices = eligiblePractices(allPractices).filter(p => p.pcnCode === practice.pcnCode);
   const sorted = [...pcnPractices].sort((a, b) => a.missedPct - b.missedPct);
-  const rank = sorted.findIndex(p => p.odsCode === practice.odsCode) + 1;
+  const rank = getCompetitionRank(sorted, practice?.odsCode, p => p.missedPct, 'asc');
   const total = sorted.length;
-  const percentile = ((rank / total) * 100).toFixed(1);
+  const percentile = calculateTopPercentage(rank, total, 1);
 
   return { rank, total, percentile, pcnName: practice.pcnName, practices: sorted };
 }
@@ -51,6 +56,10 @@ export function calculatePCNRanking(practice, allPractices) {
  */
 export function getPerformanceInterpretation(percentile) {
   const pct = parseFloat(percentile);
+
+  if (!Number.isFinite(pct)) {
+    return { label: 'Not ranked', emoji: '—', color: 'slate', description: 'No eligible call activity for this ranking.' };
+  }
 
   if (pct <= 5) {
     return { label: 'Excellent', emoji: '🌟', color: 'emerald', description: 'Top 5% nationally' };
@@ -81,7 +90,7 @@ export function calculatePCNAverages(allPractices) {
   const nationalMissedPct = getNationalMissedPct(allPractices);
 
   // Group practices by PCN
-  allPractices.forEach(practice => {
+  eligiblePractices(allPractices).forEach(practice => {
     // Skip practices with blank/empty PCN codes or names
     if (!practice.pcnCode || !practice.pcnName || practice.pcnName.trim() === '') {
       return;
@@ -133,9 +142,9 @@ export function calculatePCNAverages(allPractices) {
  * Get PCN ranking nationally
  */
 export function getPCNNationalRanking(pcnCode, pcnAverages) {
-  const rank = pcnAverages.findIndex(p => p.pcnCode === pcnCode) + 1;
+  const rank = getCompetitionRank(pcnAverages, pcnCode, p => p.avgMissedPct, 'asc', p => p.pcnCode);
   const total = pcnAverages.length;
-  const percentile = ((rank / total) * 100).toFixed(1);
+  const percentile = calculateTopPercentage(rank, total, 1);
 
   return { rank, total, percentile };
 }
@@ -145,9 +154,9 @@ export function getPCNNationalRanking(pcnCode, pcnAverages) {
  */
 export function getPCNICBRanking(pcnCode, icbCode, pcnAverages) {
   const icbPCNs = pcnAverages.filter(p => p.icbCode === icbCode);
-  const rank = icbPCNs.findIndex(p => p.pcnCode === pcnCode) + 1;
+  const rank = getCompetitionRank(icbPCNs, pcnCode, p => p.avgMissedPct, 'asc', p => p.pcnCode);
   const total = icbPCNs.length;
-  const percentile = total > 0 ? ((rank / total) * 100).toFixed(1) : 0;
+  const percentile = calculateTopPercentage(rank, total, 1);
 
   return { rank, total, percentile, pcns: icbPCNs };
 }
@@ -189,9 +198,9 @@ export function calculateCallsSavedRanking(practice, allPractices) {
 
   // Sort by metric (descending - higher is better)
   const sorted = [...practicesWithMetric].sort((a, b) => b.callsSaved - a.callsSaved);
-  const rank = sorted.findIndex(p => p.odsCode === practice.odsCode) + 1;
+  const rank = getCompetitionRank(sorted, practice?.odsCode, p => p.callsSaved);
   const total = sorted.length;
-  const percentile = ((rank / total) * 100).toFixed(1);
+  const percentile = calculateTopPercentage(rank, total, 1);
 
   return { rank, total, percentile, callsSaved: practiceCallsSaved, practices: sorted };
 }

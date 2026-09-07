@@ -251,7 +251,7 @@ Treat these as the authoritative access metrics; the whole-book same-day figure 
   Value={{URGENCY_COVERAGE_PCT}}, Percentile={{URGENCY_COVERAGE_PCT_PCTL}}
 
 TELEPHONY
-- Inbound calls per 1000 patients (answered + missed)
+- Total recorded inbound calls per 1000 patients
   Value={{INBOUND_CALLS_PER_1000}}, Percentile={{INBOUND_CALLS_PER_1000_PCTL}}
 
 - Answered calls per 1000 patients

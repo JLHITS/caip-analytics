@@ -68,6 +68,7 @@ import {
   aggregateOCRecord,
   aggregateWorkforceRecord,
 } from '../utils/pcnAggregation';
+import { getCompetitionRank } from '../utils/rankingUtils';
 
 // Constants imports
 import {
@@ -875,11 +876,16 @@ const NationalDemandCapacity = ({
 
     const records = [];
     byPcn.forEach((members, code) => {
+      const supplementalMember = members
+        .map(member => ocByOds.get(member.odsCode) || telephonyByOds.get(member.odsCode))
+        .find(Boolean);
       const meta = {
         pcnCode: code,
         pcnName: members[0].pcnName,
         subICBCode: members[0].subICBCode,
         subICBName: members[0].subICBName,
+        icbCode: supplementalMember?.icbCode || '',
+        icbName: supplementalMember?.icbName || '',
       };
       const apptRec = aggregateAppointmentRecord(members, meta);
       const telRec = aggregateTelephonyRecord(members.map(m => telephonyByOds.get(m.odsCode)), meta);
@@ -1378,19 +1384,21 @@ const NationalDemandCapacity = ({
 
       const peers = pcnAggregates.filter(r => r.listSize >= 1500 && r.gpApptPerDayPct > 0);
       const sortedNational = [...peers].sort((a, b) => b.gpApptPerDayPct - a.gpApptPerDayPct);
-      const nationalRank = sortedNational.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
+      const nationalRank = getCompetitionRank(sortedNational, pcnRecord.pcnCode, r => r.gpApptPerDayPct, 'desc', r => r.pcnCode);
 
-      const icbPeers = peers.filter(r => r.subICBCode === pcnRecord.subICBCode);
+      const icbPeers = pcnRecord.icbCode
+        ? peers.filter(r => r.icbCode === pcnRecord.icbCode)
+        : [];
       const sortedICB = [...icbPeers].sort((a, b) => b.gpApptPerDayPct - a.gpApptPerDayPct);
-      const icbRank = sortedICB.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
+      const icbRank = getCompetitionRank(sortedICB, pcnRecord.pcnCode, r => r.gpApptPerDayPct, 'desc', r => r.pcnCode);
 
       const gpOcPeers = peers.filter(r => r.gpApptOrOCPerDayPct != null);
       const sortedNationalGpOc = [...gpOcPeers].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
-      const gpOcNationalRank = sortedNationalGpOc.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
+      const gpOcNationalRank = getCompetitionRank(sortedNationalGpOc, pcnRecord.pcnCode, r => r.gpApptOrOCPerDayPct, 'desc', r => r.pcnCode);
       const sortedIcbGpOc = gpOcPeers
-        .filter(r => r.subICBCode === pcnRecord.subICBCode)
+        .filter(r => pcnRecord.icbCode && r.icbCode === pcnRecord.icbCode)
         .sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
-      const gpOcIcbRank = sortedIcbGpOc.findIndex(r => r.pcnCode === pcnRecord.pcnCode) + 1;
+      const gpOcIcbRank = getCompetitionRank(sortedIcbGpOc, pcnRecord.pcnCode, r => r.gpApptOrOCPerDayPct, 'desc', r => r.pcnCode);
 
       const spectrumPeers = peers.filter(r => r.listSize >= 1000);
       const rankRows = sortedNational.map(r => ({
@@ -1399,6 +1407,7 @@ const NationalDemandCapacity = ({
         pcnCode: r.pcnCode,
         pcnName: r.pcnName,
         subICBCode: r.subICBCode,
+        icbCode: r.icbCode,
         listSize: r.listSize,
         gpApptPerDayPct: r.gpApptPerDayPct || 0,
         gpApptOrOCPerDayPct: r.gpApptOrOCPerDayPct ?? null,
@@ -1406,14 +1415,16 @@ const NationalDemandCapacity = ({
 
       return {
         ...pcnRecord,
-        nationalRank: nationalRank > 0 ? nationalRank : null,
-        icbRank: icbRank > 0 ? icbRank : null,
+        nationalRank,
+        icbRank,
         pcnRank: null,
-        gpOcNationalRank: gpOcNationalRank > 0 ? gpOcNationalRank : null,
-        gpOcIcbRank: gpOcIcbRank > 0 ? gpOcIcbRank : null,
+        gpOcNationalRank,
+        gpOcIcbRank,
         gpOcPcnRank: null,
         totalPractices: sortedNational.length,
+        gpOcTotalPractices: sortedNationalGpOc.length,
         icbPracticeCount: sortedICB.length,
+        gpOcIcbPracticeCount: sortedIcbGpOc.length,
         pcnPracticeCount: pcnRecord.memberCount,
         rankEntityLabel: 'PCNs',
         allGpApptPerDayPctValues: spectrumPeers.map(r => r.gpApptPerDayPct),
@@ -1470,6 +1481,8 @@ const NationalDemandCapacity = ({
         pcnCode: p.pcnCode,
         pcnName: p.pcnName,
         subICBCode: p.subICBCode,
+        icbCode: pOC?.icbCode || pTelephony?.icbCode || null,
+        icbName: pOC?.icbName || pTelephony?.icbName || null,
         listSize: p.listSize || 0,
         gpApptPerDayPct: metrics.gpApptPerDayPct || 0,
         gpApptOrOCPerDayPct: metrics.gpApptOrOCPerDayPct ?? null,
@@ -1478,29 +1491,33 @@ const NationalDemandCapacity = ({
 
     // Sort by gpApptPerDayPct descending (higher = better)
     const sortedNational = [...allMetricsWithOds].sort((a, b) => b.gpApptPerDayPct - a.gpApptPerDayPct);
-    const nationalRank = sortedNational.findIndex(p => p.odsCode === practice.odsCode) + 1;
+    const nationalRank = getCompetitionRank(sortedNational, practice.odsCode, p => p.gpApptPerDayPct);
 
     // ICB ranking
-    const icbPractices = allMetricsWithOds.filter(p => p.subICBCode === practice.subICBCode);
+    const practiceICBCode = practiceOC?.icbCode || practiceTelephony?.icbCode || null;
+    const practiceICBName = practiceOC?.icbName || practiceTelephony?.icbName || null;
+    const icbPractices = practiceICBCode
+      ? allMetricsWithOds.filter(p => p.icbCode === practiceICBCode)
+      : [];
     const sortedICB = [...icbPractices].sort((a, b) => b.gpApptPerDayPct - a.gpApptPerDayPct);
-    const icbRank = sortedICB.findIndex(p => p.odsCode === practice.odsCode) + 1;
+    const icbRank = getCompetitionRank(sortedICB, practice.odsCode, p => p.gpApptPerDayPct);
 
     // PCN ranking
     const pcnPractices = allMetricsWithOds.filter(p => p.pcnCode === practice.pcnCode);
     const sortedPCN = [...pcnPractices].sort((a, b) => b.gpApptPerDayPct - a.gpApptPerDayPct);
-    const pcnRank = sortedPCN.findIndex(p => p.odsCode === practice.odsCode) + 1;
+    const pcnRank = getCompetitionRank(sortedPCN, practice.odsCode, p => p.gpApptPerDayPct);
 
     const gpOcMetrics = allMetricsWithOds.filter(p => p.gpApptOrOCPerDayPct != null);
     const sortedNationalGpOc = [...gpOcMetrics].sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
-    const gpOcNationalRank = sortedNationalGpOc.findIndex(p => p.odsCode === practice.odsCode) + 1;
+    const gpOcNationalRank = getCompetitionRank(sortedNationalGpOc, practice.odsCode, p => p.gpApptOrOCPerDayPct);
     const sortedIcbGpOc = gpOcMetrics
-      .filter(p => p.subICBCode === practice.subICBCode)
+      .filter(p => practiceICBCode && p.icbCode === practiceICBCode)
       .sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
-    const gpOcIcbRank = sortedIcbGpOc.findIndex(p => p.odsCode === practice.odsCode) + 1;
+    const gpOcIcbRank = getCompetitionRank(sortedIcbGpOc, practice.odsCode, p => p.gpApptOrOCPerDayPct);
     const sortedPcnGpOc = gpOcMetrics
       .filter(p => p.pcnCode === practice.pcnCode)
       .sort((a, b) => b.gpApptOrOCPerDayPct - a.gpApptOrOCPerDayPct);
-    const gpOcPcnRank = sortedPcnGpOc.findIndex(p => p.odsCode === practice.odsCode) + 1;
+    const gpOcPcnRank = getCompetitionRank(sortedPcnGpOc, practice.odsCode, p => p.gpApptOrOCPerDayPct);
 
     // Extract all national values for spectrum visualization (exclude small practices < 1000 patients)
     const MIN_POPULATION_FOR_SPECTRUM = 1000;
@@ -1513,17 +1530,22 @@ const NationalDemandCapacity = ({
     return {
       ...practice,
       ...metrics,
+      icbCode: practiceICBCode,
+      icbName: practiceICBName,
       telephony: practiceTelephony,
       oc: practiceOC,
-      nationalRank: nationalRank > 0 ? nationalRank : null,
-      icbRank: icbRank > 0 ? icbRank : null,
-      pcnRank: pcnRank > 0 ? pcnRank : null,
-      gpOcNationalRank: gpOcNationalRank > 0 ? gpOcNationalRank : null,
-      gpOcIcbRank: gpOcIcbRank > 0 ? gpOcIcbRank : null,
-      gpOcPcnRank: gpOcPcnRank > 0 ? gpOcPcnRank : null,
+      nationalRank,
+      icbRank,
+      pcnRank,
+      gpOcNationalRank,
+      gpOcIcbRank,
+      gpOcPcnRank,
       totalPractices: sortedNational.length,
+      gpOcTotalPractices: sortedNationalGpOc.length,
       icbPracticeCount: sortedICB.length,
+      gpOcIcbPracticeCount: sortedIcbGpOc.length,
       pcnPracticeCount: sortedPCN.length,
+      gpOcPcnPracticeCount: sortedPcnGpOc.length,
       // National distribution for spectrum visualization
       allGpApptPerDayPctValues,
       allGpOcPerDayPctValues,
@@ -1702,8 +1724,8 @@ const NationalDemandCapacity = ({
           const listSize = agg?.listSize || 0;
           const gpWte = agg?.workforce?.totals?.totalWteGP || 0;
           const clinicalWte = agg?.workforce?.totals?.totalWteClinical || 0;
-          if (gpWte > 0 && listSize > 0) patientsPerGpWteArray.push(listSize / gpWte);
-          if (clinicalWte > 0 && listSize > 0) patientsPerClinicalWteArray.push(listSize / clinicalWte);
+          if (gpWte >= 0.5 && listSize >= 1000) patientsPerGpWteArray.push(listSize / gpWte);
+          if (gpWte >= 0.5 && clinicalWte > 0 && listSize >= 1000) patientsPerClinicalWteArray.push(listSize / clinicalWte);
         });
       }
 
@@ -1738,10 +1760,10 @@ const NationalDemandCapacity = ({
           const gpWte = workforcePractice.workforce.totals.totalWteGP || 0;
           const clinicalWte = workforcePractice.workforce.totals.totalWteClinical || 0;
 
-          if (gpWte > 0 && listSize > 0) {
+          if (gpWte >= 0.5 && listSize >= 1000) {
             patientsPerGpWteArray.push(listSize / gpWte);
           }
-          if (clinicalWte > 0 && listSize > 0) {
+          if (gpWte >= 0.5 && clinicalWte > 0 && listSize >= 1000) {
             patientsPerClinicalWteArray.push(listSize / clinicalWte);
           }
         }
@@ -2915,7 +2937,7 @@ const NationalDemandCapacity = ({
                 <MetricCard
                   title="GP Appt/Day"
                   value={formatMetricValue(practiceMetrics.gpApptPerDayPct, 'percent2')}
-                  info="Percentage of registered patients each working day who attended a GP appointment"
+                  info="Monthly GP appointment records divided by registered list size and working days"
                   icon={UserCheck}
                   className="border-blue-200 bg-blue-50"
                   color="text-blue-700"
@@ -2926,7 +2948,7 @@ const NationalDemandCapacity = ({
                 <MetricCard
                   title="GP+Med OC/Day"
                   value={formatMetricValue(practiceMetrics.gpApptOrOCPerDayPct, 'percent2')}
-                  info="Percentage of registered patients each working day who attended a GP appointment and/or Medical Online Consultation (any outcome)"
+                  info="Monthly GP appointment records plus medical online consultation submissions, divided by registered list size and working days"
                   icon={Activity}
                   className="border-purple-200 bg-purple-50"
                   color="text-purple-700"
@@ -2957,10 +2979,8 @@ const NationalDemandCapacity = ({
                 />
                 <MetricCard
                   title="GP Appts/Demand"
-                  value={practiceMetrics.hasTelephonyData || practiceMetrics.hasOCData
-                    ? formatMetricValue(practiceMetrics.gpApptsPerCall, 'decimal2')
-                    : 'N/A'}
-                  subtext={practiceMetrics.hasTelephonyData || practiceMetrics.hasOCData ? 'Per call + Medical OC' : 'No demand data'}
+                  value={formatMetricValue(practiceMetrics.gpApptsPerCall, 'decimal2')}
+                  subtext={practiceMetrics.gpApptsPerCall != null ? 'Per call + Medical OC' : 'Complete phone and OC data required'}
                   info="GP Appointments divided by (Inbound Calls + Medical OC submissions)"
                   icon={Phone}
                   className="border-blue-200 bg-blue-50"
@@ -3195,7 +3215,7 @@ const NationalDemandCapacity = ({
                       labels: historicalTimelineData.map(d => d.month.replace(' 202', '\n202')),
                       datasets: [
                           {
-                            label: 'Patients with GP Appointment per Day (%)',
+                            label: 'GP appointment records per registered patient/day (%)',
                             data: historicalTimelineData.map(d => d.gpApptPerDayPct ?? null),
                             borderColor: NHS_BLUE,
                             backgroundColor: 'transparent',
@@ -3308,8 +3328,8 @@ const NationalDemandCapacity = ({
                   </div>
                   <div className="p-4 bg-blue-50 rounded-lg border border-blue-100">
                     <div className="flex items-center gap-1 text-sm text-blue-600 font-medium">
-                      <span>Patients with GP Appointment per Day (%)</span>
-                      <InlineInfoTooltip text="Percentage of registered patients each working day who attended a GP appointment" />
+                      <span>GP appointment records per registered patient/day (%)</span>
+                      <InlineInfoTooltip text="Monthly GP appointment records divided by registered list size and working days" />
                     </div>
                     <div className="flex items-center gap-2">
                       <p className="text-3xl font-bold text-blue-800">{formatMetricValue(practiceMetrics.gpApptPerDayPct, 'percent2')}</p>
@@ -3330,8 +3350,8 @@ const NationalDemandCapacity = ({
                   </div>
                   <div className="p-4 bg-purple-50 rounded-lg border border-purple-100">
                     <div className="flex items-center gap-1 text-sm text-purple-600 font-medium">
-                      <span>Patients with GP Appointment or Medical Online Consultation per Day (%)</span>
-                      <InlineInfoTooltip text="Percentage of registered patients each working day who attended a GP appointment and/or Medical Online Consultation (any outcome)" />
+                      <span>GP appointment records + medical OC submissions per registered patient/day (%)</span>
+                      <InlineInfoTooltip text="Monthly GP appointment records plus medical online consultation submissions, divided by registered list size and working days" />
                     </div>
                     <div className="flex items-center gap-2">
                       <p className="text-3xl font-bold text-purple-800">{formatMetricValue(practiceMetrics.gpApptOrOCPerDayPct, 'percent2')}</p>
@@ -3405,14 +3425,14 @@ const NationalDemandCapacity = ({
                   <NationalSpectrumVisualizer
                     value={practiceMetrics.gpApptPerDayPct}
                     allValues={practiceMetrics.allGpApptPerDayPctValues}
-                    label="Patients with GP Appointment per Day (%)"
+                    label="GP appointment records per registered patient/day (%)"
                     rank={practiceMetrics.nationalRank}
-                    total={practiceMetrics.totalPractices}
+                    total={practiceMetrics.gpOcTotalPractices}
                   />
                   <NationalSpectrumVisualizer
                     value={practiceMetrics.gpApptOrOCPerDayPct}
                     allValues={practiceMetrics.allGpOcPerDayPctValues}
-                    label="Patients with GP Appt or Medical OC per Day (%)"
+                    label="GP appointment records + medical OC per registered patient/day (%)"
                     rank={practiceMetrics.gpOcNationalRank}
                     total={practiceMetrics.totalPractices}
                   />
@@ -4601,7 +4621,7 @@ const NationalDemandCapacity = ({
                         #{practiceMetrics.nationalRank || 'N/A'}
                       </p>
                     <p className="text-xs text-amber-600">
-                      out of {(isPcnSelected ? practiceMetrics.totalPractices : appointmentData[selectedMonth]?.practices?.length)?.toLocaleString() || 'N/A'} {isPcnSelected ? 'PCNs' : 'practices'}
+                      out of {practiceMetrics.totalPractices?.toLocaleString() || 'N/A'} {isPcnSelected ? 'PCNs' : 'practices'}
                     </p>
                   </div>
                   <div className="p-4 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg border border-blue-200">
@@ -4610,7 +4630,7 @@ const NationalDemandCapacity = ({
                       #{practiceMetrics.icbRank || 'N/A'}
                     </p>
                     <p className="text-xs text-blue-600">
-                      {isPcnSelected ? 'PCNs in ' : 'in '}{selectedEntityForMonth.subICBName || 'Unknown ICB'}
+                      {practiceMetrics.icbPracticeCount ? `of ${practiceMetrics.icbPracticeCount.toLocaleString()} in ` : 'in '}{practiceMetrics.icbName || 'Unknown ICB'}
                     </p>
                   </div>
                     {!isPcnSelected && (
@@ -4632,7 +4652,7 @@ const NationalDemandCapacity = ({
                         #{practiceMetrics.gpOcNationalRank || 'N/A'}
                       </p>
                       <p className="text-xs text-purple-600">
-                        out of {(isPcnSelected ? practiceMetrics.totalPractices : appointmentData[selectedMonth]?.practices?.length)?.toLocaleString() || 'N/A'} {isPcnSelected ? 'PCNs' : 'practices'}
+                        out of {practiceMetrics.gpOcTotalPractices?.toLocaleString() || 'N/A'} {isPcnSelected ? 'PCNs' : 'practices'}
                       </p>
                     </div>
                     <div className="p-4 bg-gradient-to-br from-indigo-50 to-violet-50 rounded-lg border border-indigo-200">
@@ -4641,7 +4661,7 @@ const NationalDemandCapacity = ({
                         #{practiceMetrics.gpOcIcbRank || 'N/A'}
                       </p>
                       <p className="text-xs text-indigo-600">
-                        {isPcnSelected ? 'PCNs in ' : 'in '}{selectedEntityForMonth.subICBName || 'Unknown ICB'}
+                        {practiceMetrics.gpOcIcbPracticeCount ? `of ${practiceMetrics.gpOcIcbPracticeCount.toLocaleString()} in ` : 'in '}{practiceMetrics.icbName || 'Unknown ICB'}
                       </p>
                     </div>
                     {!isPcnSelected && (
@@ -4707,10 +4727,14 @@ const NationalDemandCapacity = ({
                   <h4 className="font-medium text-amber-800">Limited Data Availability</h4>
                   <ul className="text-sm text-amber-700 mt-1 space-y-1">
                     {!practiceMetrics.hasTelephonyData && (
-                      <li>• Telephony data only available for {telephonyAvailabilityRange}</li>
+                      <li>• {isPcnSelected && practiceMetrics.hasAnyTelephonyData
+                        ? `Telephony covers ${practiceMetrics.telephonyCoveragePct.toFixed(0)}% of member practices; per-population and combined comparisons are withheld`
+                        : `Telephony data only available for ${telephonyAvailabilityRange}`}</li>
                     )}
                     {!practiceMetrics.hasOCData && (
-                      <li>• Online consultation data not available for this practice</li>
+                      <li>• {isPcnSelected && practiceMetrics.hasAnyOCData
+                        ? `Online consultation data covers ${practiceMetrics.ocCoveragePct.toFixed(0)}% of member practices; per-population and combined comparisons are withheld`
+                        : 'Online consultation data not available for this practice'}</li>
                     )}
                   </ul>
                 </div>

@@ -84,8 +84,8 @@ export function calculateDerivedWorkforceMetrics(totals, listSize) {
   const arrsWte = totals?.totalWteARRS || 0;
 
   return {
-    patientsPerGpWte: gpWte > 0 ? population / gpWte : null,
-    patientsPerClinicalWte: clinicalWte > 0 ? population / clinicalWte : null,
+    patientsPerGpWte: population > 0 && gpWte > 0 ? population / gpWte : null,
+    patientsPerClinicalWte: population > 0 && clinicalWte > 0 ? population / clinicalWte : null,
     gpWtePer1000: population > 0 ? (gpWte / population) * 1000 : null,
     clinicalWtePer1000: population > 0 ? (clinicalWte / population) * 1000 : null,
     adminToClinicalRatio: clinicalWte > 0 ? nonClinicalWte / clinicalWte : null,
@@ -228,9 +228,14 @@ export function calculateFragilityFlags(roleTotals, thresholds = {}) {
 }
 
 export function calculateWorkforceDemandMetrics(totals, roleTotals, apptData, telephonyData, ocData) {
-  const gpAppointments = apptData?.staffBreakdown?.gpAppointments || 0;
-  const otherAppointments = apptData?.staffBreakdown?.otherStaffAppointments || 0;
-  const totalAppointments = apptData?.totalAppointments || (gpAppointments + otherAppointments);
+  const hasAppointmentData = Boolean(apptData);
+  const hasTelephonyData = Boolean(telephonyData);
+  const hasOCData = Boolean(ocData);
+  const gpAppointments = hasAppointmentData ? (apptData?.staffBreakdown?.gpAppointments || 0) : null;
+  const otherAppointments = hasAppointmentData ? (apptData?.staffBreakdown?.otherStaffAppointments || 0) : null;
+  const totalAppointments = hasAppointmentData
+    ? (apptData?.totalAppointments || ((gpAppointments || 0) + (otherAppointments || 0)))
+    : null;
 
   const gpWte = totals?.totalWteGP || 0;
   const clinicalWte = totals?.totalWteClinical || 0;
@@ -241,21 +246,21 @@ export function calculateWorkforceDemandMetrics(totals, roleTotals, apptData, te
     getRoleWte(roleTotals, ROLE_GROUPS.RECEPTION) +
     getRoleWte(roleTotals, ROLE_GROUPS.PRACTICE_MGR);
 
-  const answeredCalls = telephonyData?.answered || 0;
-  const missedCalls = telephonyData?.missed || 0;
+  const answeredCalls = hasTelephonyData ? (telephonyData?.answered || 0) : null;
+  const missedCalls = hasTelephonyData ? (telephonyData?.missed || 0) : null;
 
-  const ocSubmissions = ocData?.submissions || ocData?.totalSubmissions || 0;
-  const ocClinicalSubmissions = ocData?.clinicalSubmissions || 0;
+  const ocSubmissions = hasOCData ? (ocData?.submissions || ocData?.totalSubmissions || 0) : null;
+  const ocClinicalSubmissions = hasOCData ? (ocData?.clinicalSubmissions || 0) : null;
 
   return {
-    appointmentsPerGpWte: gpWte > 0 ? gpAppointments / gpWte : null,
-    appointmentsPerClinicalWte: clinicalWte > 0 ? totalAppointments / clinicalWte : null,
-    appointmentsPerNonGpClinicalWte: nonGpClinicalWte > 0 ? otherAppointments / nonGpClinicalWte : null,
-    callsAnsweredPerAdminWte: adminWte > 0 ? answeredCalls / adminWte : null,
-    callsMissedPerAdminWte: adminWte > 0 ? missedCalls / adminWte : null,
-    ocPerGpWte: gpWte > 0 ? ocSubmissions / gpWte : null,
-    ocClinicalPerGpWte: gpWte > 0 ? ocClinicalSubmissions / gpWte : null,
-    ocPerClinicalWte: clinicalWte > 0 ? ocSubmissions / clinicalWte : null,
+    appointmentsPerGpWte: hasAppointmentData && gpWte > 0 ? gpAppointments / gpWte : null,
+    appointmentsPerClinicalWte: hasAppointmentData && clinicalWte > 0 ? totalAppointments / clinicalWte : null,
+    appointmentsPerNonGpClinicalWte: hasAppointmentData && nonGpClinicalWte > 0 ? otherAppointments / nonGpClinicalWte : null,
+    callsAnsweredPerAdminWte: hasTelephonyData && adminWte > 0 ? answeredCalls / adminWte : null,
+    callsMissedPerAdminWte: hasTelephonyData && adminWte > 0 ? missedCalls / adminWte : null,
+    ocPerGpWte: hasOCData && gpWte > 0 ? ocSubmissions / gpWte : null,
+    ocClinicalPerGpWte: hasOCData && gpWte > 0 ? ocClinicalSubmissions / gpWte : null,
+    ocPerClinicalWte: hasOCData && clinicalWte > 0 ? ocSubmissions / clinicalWte : null,
     totalAppointments,
     gpAppointments,
     otherAppointments,
@@ -311,8 +316,12 @@ export function calculateCapacityModel({ roleTotals, totals, apptData, assumptio
     return sum + theoretical;
   }, 0);
 
-  const totalActual = (totals?.totalWteClinical || 0) > 0 ? (gpAppointments + otherAppointments) : 0;
-  const utilization = totalTheoretical > 0 ? totalActual / totalTheoretical : null;
+  const totalActual = apptData && (totals?.totalWteClinical || 0) > 0
+    ? (gpAppointments + otherAppointments)
+    : null;
+  const utilization = totalActual !== null && totalTheoretical > 0
+    ? totalActual / totalTheoretical
+    : null;
 
   return {
     workingDays,
@@ -321,11 +330,12 @@ export function calculateCapacityModel({ roleTotals, totals, apptData, assumptio
     totalTheoretical,
     totalActual,
     utilization,
-    unusedCapacity: Math.max(0, totalTheoretical - totalActual),
+    unusedCapacity: totalActual === null ? null : Math.max(0, totalTheoretical - totalActual),
   };
 }
 
 export function calculateCapacityPressureScore({ demandCapacityRatio, missedCallsPerAdminWte, ocPerGpWte }) {
+  if (![demandCapacityRatio, missedCallsPerAdminWte, ocPerGpWte].every(Number.isFinite)) return null;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const demandScore = clamp((demandCapacityRatio || 0) / 1.2, 0, 1.5);
   const missedScore = clamp((missedCallsPerAdminWte || 0) / 150, 0, 1.5);

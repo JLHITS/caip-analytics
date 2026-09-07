@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { isValidPracticeOdsCode } from './odsCodes.js';
 
 /**
  * Parse the National Telephony Excel file and extract Tables 3, 4, and 5
@@ -68,7 +69,7 @@ export function parseNationalTelephonyData(fileBuffer) {
     }
 
     // Skip empty rows
-    if (!odsCode && !gpName) continue;
+    if (!isValidPracticeOdsCode(odsCode)) continue;
 
     // Skip "Unmapped" practices
     if (String(gpName).toLowerCase() === 'unmapped') continue;

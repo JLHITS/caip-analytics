@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import process from 'node:process';
 import Papa from 'papaparse';
 
 import { buildWorkforceDataset } from '../src/utils/workforceParser.js';
@@ -10,6 +11,8 @@ import {
   calculateWorkforceTotals,
   calculateDerivedWorkforceMetrics,
   calculateCapacityModel,
+  calculateCapacityPressureScore,
+  calculateWorkforceDemandMetrics,
   calculateWorkforceBenchmark,
   comparePatientsPerWte,
 } from '../src/utils/workforceMetrics.js';
@@ -111,4 +114,27 @@ test('comparePatientsPerWte applies lower-good neutral benchmark bands', () => {
   assert.equal(comparePatientsPerWte(1050, 1000).status, 'neutral');
   assert.equal(comparePatientsPerWte(1200, 1000).status, 'bad');
   assert.equal(comparePatientsPerWte(null, 1000).status, 'unavailable');
+});
+
+test('missing population and demand sources remain unavailable', () => {
+  const derived = calculateDerivedWorkforceMetrics({
+    totalWteGP: 2,
+    totalWteClinical: 4,
+    totalWteNonClinical: 1,
+    totalWteARRS: 0,
+  }, null);
+  assert.equal(derived.patientsPerGpWte, null);
+  assert.equal(derived.patientsPerClinicalWte, null);
+
+  const demand = calculateWorkforceDemandMetrics(
+    { totalWteGP: 2, totalWteClinical: 4 },
+    {},
+    null,
+    null,
+    null,
+  );
+  assert.equal(demand.appointmentsPerGpWte, null);
+  assert.equal(demand.ocPerGpWte, null);
+  assert.equal(demand.callsAnsweredPerAdminWte, null);
+  assert.equal(calculateCapacityPressureScore({}), null);
 });

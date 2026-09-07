@@ -64,3 +64,28 @@ test('combined GP and OC history falls back only before OC publication', () => {
     ocDataStatus: 'available',
   }), 0);
 });
+
+test('partial PCN supplemental coverage withholds population and combined comparisons', () => {
+  const pcnAppointment = {
+    ...appointment,
+    isPcnAggregate: true,
+    memberCount: 4,
+  };
+  const metrics = calculatePracticeMetrics(
+    pcnAppointment,
+    { inboundCalls: 200, answered: 180, missed: 20, missedPct: 0.1, practicesWithData: 2 },
+    { submissions: 100, clinicalSubmissions: 80, practicesWithData: 3 },
+    appointment.listSize,
+    'June 2026',
+  );
+
+  assert.equal(metrics.hasAnyTelephonyData, true);
+  assert.equal(metrics.hasTelephonyData, false);
+  assert.equal(metrics.telephonyCoveragePct, 50);
+  assert.equal(metrics.callsPer1000, null);
+  assert.equal(metrics.hasAnyOCData, true);
+  assert.equal(metrics.hasOCData, false);
+  assert.equal(metrics.ocCoveragePct, 75);
+  assert.equal(metrics.gpApptOrOCPer1000, null);
+  assert.equal(metrics.gpApptsPerCall, null);
+});

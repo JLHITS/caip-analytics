@@ -54,6 +54,7 @@ import {
 } from './lib/preprocessOptions.js';
 import { writeBuildInputFingerprint } from './lib/buildInputFingerprint.js';
 import { populationMonthFromFilename } from './lib/populationFiles.js';
+import { isValidPracticeOdsCode } from '../src/utils/odsCodes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -596,7 +597,7 @@ function parseTelephonyFile(filePath) {
       continue;
     }
 
-    if (!odsCode && !gpName) continue;
+    if (!isValidPracticeOdsCode(odsCode)) continue;
     if (String(gpName).toLowerCase() === 'unmapped') continue;
 
     practices.push({

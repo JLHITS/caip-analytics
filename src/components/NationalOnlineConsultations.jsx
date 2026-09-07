@@ -31,6 +31,7 @@ import {
   getOCPCNICBRanking
 } from '../utils/parseOnlineConsultations';
 import { loadOnlineConsultationsDataSet } from '../data/supplementalDataRepository';
+import { getCompetitionRank } from '../utils/rankingUtils';
 
 // Register Chart.js components
 ChartJS.register(
@@ -1013,9 +1014,11 @@ const NationalOnlineConsultations = ({
               <Card className="bg-gradient-to-br from-amber-50 to-white border-amber-200">
                 <p className="text-xs text-slate-600 font-semibold uppercase">National Ranking</p>
                 <p className="text-3xl font-bold text-amber-700 mt-1">
-                  #{nationalRanking.rank} <span className="text-sm text-slate-500">/ {nationalRanking.total.toLocaleString()}</span>
+                  {nationalRanking.rank ? `#${nationalRanking.rank}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {nationalRanking.total.toLocaleString()}</span>
                 </p>
-                <p className="text-xs text-slate-500 mt-1">Top {nationalRanking.percentile}% for adoption</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {nationalRanking.percentile != null ? `Top ${nationalRanking.percentile}% for adoption` : 'No eligible activity for this ranking'}
+                </p>
               </Card>
             </div>
 
@@ -1134,9 +1137,9 @@ const NationalOnlineConsultations = ({
               <Card className="bg-gradient-to-br from-amber-50 to-white border-amber-200">
                 <h4 className="text-sm font-bold text-amber-900 mb-2">National Position</h4>
                 <div className="text-center">
-                  <p className="text-3xl font-bold text-amber-700">#{nationalRanking.rank}</p>
+                  <p className="text-3xl font-bold text-amber-700">{nationalRanking.rank ? `#${nationalRanking.rank}` : 'Not ranked'}</p>
                   <p className="text-sm text-slate-600">of {nationalRanking.total.toLocaleString()} practices</p>
-                  <p className="text-xs text-amber-600 mt-1">Top {nationalRanking.percentile}%</p>
+                  <p className="text-xs text-amber-600 mt-1">{nationalRanking.percentile != null ? `Top ${nationalRanking.percentile}%` : 'No eligible activity'}</p>
                 </div>
               </Card>
 
@@ -1144,9 +1147,9 @@ const NationalOnlineConsultations = ({
               <Card className="bg-gradient-to-br from-cyan-50 to-white border-cyan-200">
                 <h4 className="text-sm font-bold text-cyan-900 mb-2">ICB Position</h4>
                 <div className="text-center">
-                  <p className="text-3xl font-bold text-cyan-700">#{icbRanking.rank}</p>
+                  <p className="text-3xl font-bold text-cyan-700">{icbRanking.rank ? `#${icbRanking.rank}` : 'Not ranked'}</p>
                   <p className="text-sm text-slate-600">of {icbRanking.total} in ICB</p>
-                  <p className="text-xs text-cyan-600 mt-1">Top {icbRanking.percentile}%</p>
+                  <p className="text-xs text-cyan-600 mt-1">{icbRanking.percentile != null ? `Top ${icbRanking.percentile}%` : 'No eligible activity'}</p>
                 </div>
               </Card>
 
@@ -1154,7 +1157,7 @@ const NationalOnlineConsultations = ({
               <Card className="bg-gradient-to-br from-violet-50 to-white border-violet-200">
                 <h4 className="text-sm font-bold text-violet-900 mb-2">PCN Position</h4>
                 <div className="text-center">
-                  <p className="text-3xl font-bold text-violet-700">#{pcnRanking.rank}</p>
+                  <p className="text-3xl font-bold text-violet-700">{pcnRanking.rank ? `#${pcnRanking.rank}` : 'Not ranked'}</p>
                   <p className="text-sm text-slate-600">of {pcnRanking.total} in PCN</p>
                 </div>
               </Card>
@@ -1482,14 +1485,14 @@ const NationalOnlineConsultations = ({
                 <div>
                   <p className="text-xs text-slate-600 uppercase mb-1">National PCN Ranking</p>
                   <p className="text-2xl font-bold text-slate-800">
-                    #{pcnNationalRanking.rank} <span className="text-sm text-slate-500">/ {pcnNationalRanking.total.toLocaleString()}</span>
+                    {pcnNationalRanking.rank ? `#${pcnNationalRanking.rank}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {pcnNationalRanking.total.toLocaleString()}</span>
                   </p>
-                  <p className="text-sm text-slate-600 mt-1">Top {pcnNationalRanking.percentile}% of PCNs</p>
+                  <p className="text-sm text-slate-600 mt-1">{pcnNationalRanking.percentile != null ? `Top ${pcnNationalRanking.percentile}% of PCNs` : 'No eligible activity'}</p>
                 </div>
                 <div>
                   <p className="text-xs text-slate-600 uppercase mb-1">ICB PCN Ranking</p>
                   <p className="text-2xl font-bold text-slate-800">
-                    #{pcnICBRanking.rank} <span className="text-sm text-slate-500">/ {pcnICBRanking.total}</span>
+                    {pcnICBRanking.rank ? `#${pcnICBRanking.rank}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {pcnICBRanking.total}</span>
                   </p>
                   <p className="text-sm text-slate-600 mt-1">Within {selectedPractice.icbName}</p>
                 </div>
@@ -1607,7 +1610,11 @@ const NationalOnlineConsultations = ({
           .filter(p => p.participation === 1 && p.ratePer1000 > 0)
           .sort((a, b) => b.ratePer1000 - a.ratePer1000);
 
-        const practiceRank = rankedByRate.findIndex(p => p.odsCode === selectedPractice.odsCode) + 1;
+        const eligiblePracticeRank = getCompetitionRank(
+          rankedByRate,
+          selectedPractice.odsCode,
+          p => p.ratePer1000,
+        );
 
         // Clinical rate ranking
         const rankedByClinical = [...data.practices]
@@ -1618,6 +1625,8 @@ const NationalOnlineConsultations = ({
         const rankedByAdmin = [...data.practices]
           .filter(p => p.participation === 1 && p.adminPer1000 > 0)
           .sort((a, b) => b.adminPer1000 - a.adminPer1000);
+        const clinicalRank = getCompetitionRank(rankedByClinical, selectedPractice.odsCode, p => p.clinicalPer1000);
+        const adminRank = getCompetitionRank(rankedByAdmin, selectedPractice.odsCode, p => p.adminPer1000);
 
         return (
           <>
@@ -1648,7 +1657,7 @@ const NationalOnlineConsultations = ({
               <Card className="bg-gradient-to-br from-amber-50 to-white border-amber-200">
                 <p className="text-xs text-slate-600 font-semibold uppercase">Your Ranking</p>
                 <p className="text-3xl font-bold text-amber-700 mt-1">
-                  #{practiceRank} <span className="text-sm text-slate-500">/ {rankedByRate.length.toLocaleString()}</span>
+                  {eligiblePracticeRank ? `#${eligiblePracticeRank}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {rankedByRate.length.toLocaleString()}</span>
                 </p>
                 <p className="text-xs text-slate-500 mt-1">Rank 1 = highest adoption</p>
               </Card>
@@ -1697,14 +1706,14 @@ const NationalOnlineConsultations = ({
                       <span className="font-medium text-blue-800">Medical</span>
                       <span className="text-blue-700 font-bold">{selectedPractice.clinicalPer1000.toFixed(1)} / 1000</span>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1">Rank #{rankedByClinical.findIndex(p => p.odsCode === selectedPractice.odsCode) + 1} nationally</p>
+                    <p className="text-xs text-slate-600 mt-1">{clinicalRank ? `Rank #${clinicalRank} nationally` : 'Not ranked nationally'}</p>
                   </div>
                   <div className="p-4 bg-green-50 rounded-lg">
                     <div className="flex justify-between items-center">
                       <span className="font-medium text-green-800">Administrative</span>
                       <span className="text-green-700 font-bold">{selectedPractice.adminPer1000.toFixed(1)} / 1000</span>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1">Rank #{rankedByAdmin.findIndex(p => p.odsCode === selectedPractice.odsCode) + 1} nationally</p>
+                    <p className="text-xs text-slate-600 mt-1">{adminRank ? `Rank #${adminRank} nationally` : 'Not ranked nationally'}</p>
                   </div>
                   <div className="p-4 bg-gray-50 rounded-lg">
                     <div className="flex justify-between items-center">

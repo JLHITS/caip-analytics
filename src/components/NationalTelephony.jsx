@@ -32,6 +32,7 @@ import {
 } from '../utils/telephonyAnalysis';
 import { calculatePer1000, getWorkloadInterpretation } from '../utils/parsePopulationData';
 import { loadTelephonyDataSet } from '../data/supplementalDataRepository';
+import { getCompetitionRank } from '../utils/rankingUtils';
 
 // Register Chart.js components
 ChartJS.register(
@@ -1324,9 +1325,9 @@ const NationalTelephony = ({
                   <div className="flex-1">
                     <p className="text-xs text-slate-600 font-semibold uppercase mb-1">National Ranking</p>
                     <p className="text-2xl font-bold text-slate-800">
-                      #{nationalRanking.rank} <span className="text-sm text-slate-500">/ {nationalRanking.total.toLocaleString()}</span>
+                      {nationalRanking.rank ? `#${nationalRanking.rank}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {nationalRanking.total.toLocaleString()}</span>
                     </p>
-                    <p className="text-sm text-slate-600 mt-1">Top {nationalRanking.percentile}%</p>
+                    <p className="text-sm text-slate-600 mt-1">{nationalRanking.percentile != null ? `Top ${nationalRanking.percentile}%` : 'No eligible call activity'}</p>
                   </div>
                 </div>
               </Card>
@@ -1338,7 +1339,7 @@ const NationalTelephony = ({
                   <div className="flex-1">
                     <p className="text-xs text-slate-600 font-semibold uppercase mb-1">ICB Ranking</p>
                     <p className="text-2xl font-bold text-slate-800">
-                      #{icbRanking.rank} <span className="text-sm text-slate-500">/ {icbRanking.total}</span>
+                      {icbRanking.rank ? `#${icbRanking.rank}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {icbRanking.total}</span>
                     </p>
                     <p className="text-sm text-slate-600 mt-1">{icbRanking.icbName}</p>
                   </div>
@@ -1352,7 +1353,7 @@ const NationalTelephony = ({
                   <div className="flex-1">
                     <p className="text-xs text-slate-600 font-semibold uppercase mb-1">PCN Ranking</p>
                     <p className="text-2xl font-bold text-slate-800">
-                      #{pcnRanking.rank} <span className="text-sm text-slate-500">/ {pcnRanking.total}</span>
+                      {pcnRanking.rank ? `#${pcnRanking.rank}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {pcnRanking.total}</span>
                     </p>
                     <p className="text-sm text-slate-600 mt-1">{pcnRanking.pcnName}</p>
                   </div>
@@ -1799,14 +1800,14 @@ const NationalTelephony = ({
                       <div>
                         <p className="text-xs text-slate-600 uppercase mb-1">National PCN Ranking</p>
                         <p className="text-2xl font-bold text-slate-800">
-                          #{pcnNationalRanking.rank} <span className="text-sm text-slate-500">/ {pcnNationalRanking.total.toLocaleString()}</span>
+                          {pcnNationalRanking.rank ? `#${pcnNationalRanking.rank}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {pcnNationalRanking.total.toLocaleString()}</span>
                         </p>
-                        <p className="text-sm text-slate-600 mt-1">Top {pcnNationalRanking.percentile}% of PCNs</p>
+                        <p className="text-sm text-slate-600 mt-1">{pcnNationalRanking.percentile != null ? `Top ${pcnNationalRanking.percentile}% of PCNs` : 'No eligible call activity'}</p>
                       </div>
                       <div>
                         <p className="text-xs text-slate-600 uppercase mb-1">ICB PCN Ranking</p>
                         <p className="text-2xl font-bold text-slate-800">
-                          #{pcnICBRanking.rank} <span className="text-sm text-slate-500">/ {pcnICBRanking.total}</span>
+                          {pcnICBRanking.rank ? `#${pcnICBRanking.rank}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {pcnICBRanking.total}</span>
                         </p>
                         <p className="text-sm text-slate-600 mt-1">Within {selectedPractice.icbName}</p>
                       </div>
@@ -1953,10 +1954,20 @@ const NationalTelephony = ({
 
               // Sort by missed per 1000 (lowest = best)
               const rankedByMissedPer1000 = [...practicesPer1000Ranked].sort((a, b) => a.missedPer1000 - b.missedPer1000);
-              const practiceRankMissed = rankedByMissedPer1000.findIndex(p => p.odsCode === selectedPractice.odsCode) + 1;
+              const practiceRankMissed = getCompetitionRank(
+                rankedByMissedPer1000,
+                selectedPractice.odsCode,
+                p => p.missedPer1000,
+                'asc',
+              );
 
               // Sort by calls per 1000 (for demand ranking)
               const rankedByCallsPer1000 = [...practicesPer1000Ranked].sort((a, b) => b.callsPer1000 - a.callsPer1000);
+              const practiceRankDemand = getCompetitionRank(
+                rankedByCallsPer1000,
+                selectedPractice.odsCode,
+                p => p.callsPer1000,
+              );
 
               // Full ranked lists for practice-centric leaderboards
               const allBestPer1000 = rankedByMissedPer1000;
@@ -2038,14 +2049,14 @@ const NationalTelephony = ({
                           <div className="text-center p-4 bg-white rounded-lg border border-indigo-100">
                             <p className="text-xs text-slate-600 uppercase mb-1">National Ranking (Missed/1000)</p>
                             <p className="text-3xl font-bold text-indigo-700">
-                              #{practiceRankMissed} <span className="text-sm text-slate-500">/ {rankedByMissedPer1000.length.toLocaleString()}</span>
+                              {practiceRankMissed ? `#${practiceRankMissed}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {rankedByMissedPer1000.length.toLocaleString()}</span>
                             </p>
                             <p className="text-xs text-slate-500 mt-1">Rank 1 = fewest missed calls per patient</p>
                           </div>
                           <div className="text-center p-4 bg-white rounded-lg border border-indigo-100">
                             <p className="text-xs text-slate-600 uppercase mb-1">Demand Ranking (Calls/1000)</p>
                             <p className="text-3xl font-bold text-indigo-700">
-                              #{rankedByCallsPer1000.findIndex(p => p.odsCode === selectedPractice.odsCode) + 1} <span className="text-sm text-slate-500">/ {rankedByCallsPer1000.length.toLocaleString()}</span>
+                              {practiceRankDemand ? `#${practiceRankDemand}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {rankedByCallsPer1000.length.toLocaleString()}</span>
                             </p>
                             <p className="text-xs text-slate-500 mt-1">Higher = more calls relative to list size</p>
                           </div>
@@ -2183,7 +2194,7 @@ const NationalTelephony = ({
                       </div>
                       <div className="mt-4 pt-4 border-t border-teal-200">
                         <p className="text-sm text-slate-600">
-                          <strong>National Rank:</strong> #{callsSavedRanking.rank.toLocaleString()} of {callsSavedRanking.total.toLocaleString()} practices
+                          <strong>National Rank:</strong> {callsSavedRanking.rank ? `#${callsSavedRanking.rank.toLocaleString()} of ${callsSavedRanking.total.toLocaleString()} practices` : 'Not ranked'}
                         </p>
                         <p className="text-xs text-slate-500 mt-1">
                           Higher is better • Accounts for practice call volume

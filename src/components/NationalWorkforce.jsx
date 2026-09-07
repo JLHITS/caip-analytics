@@ -43,6 +43,7 @@ import { loadWorkforceDataSet } from '../data/supplementalDataRepository';
 import { commonOptions, donutOptions } from '../constants/chartConfigs';
 import { NHS_BLUE, NHS_GREEN, NHS_AMBER, NHS_RED, NHS_GREY, NHS_AQUA } from '../constants/colors';
 import { getDaysInMonth } from '../utils/demandCapacityMetrics';
+import { getCompetitionRank } from '../utils/rankingUtils';
 
 const TAB_OPTIONS = [
   { id: 'overview', label: 'Overview', icon: BarChart3 },
@@ -634,7 +635,7 @@ const NationalWorkforce = ({
     })
   ), [roleTotals, totals, apptPractice, assumptions, effectiveWorkingDays, selectedMonth]);
 
-  const demandCapacityRatio = capacityModel?.totalTheoretical
+  const demandCapacityRatio = capacityModel?.totalActual != null && capacityModel?.totalTheoretical
     ? (capacityModel.totalActual / capacityModel.totalTheoretical)
     : null;
 
@@ -703,19 +704,19 @@ const NationalWorkforce = ({
     const sortedByGp = [...allPracticeMetrics]
       .filter((m) => m.patientsPerGpWte)
       .sort((a, b) => a.patientsPerGpWte - b.patientsPerGpWte);
-    const gpRank = sortedByGp.findIndex((m) => m.odsCode === selectedPractice.odsCode) + 1;
+    const gpRank = getCompetitionRank(sortedByGp, selectedPractice.odsCode, m => m.patientsPerGpWte, 'asc');
 
     const sortedByClinical = [...allPracticeMetrics]
       .filter((m) => m.patientsPerClinicalWte)
       .sort((a, b) => a.patientsPerClinicalWte - b.patientsPerClinicalWte);
-    const clinicalRank = sortedByClinical.findIndex((m) => m.odsCode === selectedPractice.odsCode) + 1;
+    const clinicalRank = getCompetitionRank(sortedByClinical, selectedPractice.odsCode, m => m.patientsPerClinicalWte, 'asc');
 
     return {
       allPatientsPerGpWte,
       allPatientsPerClinicalWte,
-      gpRank: gpRank > 0 ? gpRank : null,
-      clinicalRank: clinicalRank > 0 ? clinicalRank : null,
-      totalPractices: allPracticeMetrics.length,
+      gpRank,
+      clinicalRank,
+      totalPractices: sortedByGp.length,
     };
   }, [monthData, selectedPractice]);
 
@@ -1680,7 +1681,7 @@ const NationalWorkforce = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <MetricCard
               title="Capacity pressure score"
-              value={capacityPressureScore}
+              value={capacityPressureScore ?? 'N/A'}
               icon={AlertTriangle}
               info="Heuristic score blending demand/capacity ratio, missed calls per admin WTE, and OC per GP WTE."
             />

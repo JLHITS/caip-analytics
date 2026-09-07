@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { calculateTopPercentage, getCompetitionRank } from './rankingUtils.js';
 
 /**
  * Parse the Online Consultations Excel file
@@ -143,8 +144,7 @@ export function parseOnlineConsultationsData(fileBuffer) {
   const table3Raw = XLSX.utils.sheet_to_json(table3Sheet, { header: 1 });
   const timeDistribution = {};
 
-  // Headers at row 11, data starts at row 12
-  const timeHeaders = table3Raw[11] || [];
+  // Data starts at row 12
   for (let i = 12; i < 19; i++) { // 7 days
     const row = table3Raw[i];
     if (row && row[0]) {
@@ -260,9 +260,9 @@ export function calculateOCNationalRanking(practice, allPractices) {
     .filter(p => p.participation === 1 && p.ratePer1000 > 0)
     .sort((a, b) => b.ratePer1000 - a.ratePer1000);
 
-  const rank = sorted.findIndex(p => p.odsCode === practice.odsCode) + 1;
+  const rank = getCompetitionRank(sorted, practice?.odsCode, p => p.ratePer1000);
   const total = sorted.length;
-  const percentile = total > 0 ? Math.round(((total - rank + 1) / total) * 100) : 0;
+  const percentile = calculateTopPercentage(rank, total);
 
   return { rank, total, percentile };
 }
@@ -276,9 +276,9 @@ export function calculateOCICBRanking(practice, allPractices) {
   );
 
   const sorted = [...icbPractices].sort((a, b) => b.ratePer1000 - a.ratePer1000);
-  const rank = sorted.findIndex(p => p.odsCode === practice.odsCode) + 1;
+  const rank = getCompetitionRank(sorted, practice?.odsCode, p => p.ratePer1000);
   const total = sorted.length;
-  const percentile = total > 0 ? Math.round(((total - rank + 1) / total) * 100) : 0;
+  const percentile = calculateTopPercentage(rank, total);
 
   return { rank, total, percentile, practices: sorted };
 }
@@ -288,11 +288,11 @@ export function calculateOCICBRanking(practice, allPractices) {
  */
 export function calculateOCPCNRanking(practice, allPractices) {
   const pcnPractices = allPractices.filter(
-    p => p.pcnCode === practice.pcnCode && p.participation === 1
+    p => p.pcnCode === practice.pcnCode && p.participation === 1 && p.ratePer1000 > 0
   );
 
   const sorted = [...pcnPractices].sort((a, b) => b.ratePer1000 - a.ratePer1000);
-  const rank = sorted.findIndex(p => p.odsCode === practice.odsCode) + 1;
+  const rank = getCompetitionRank(sorted, practice?.odsCode, p => p.ratePer1000);
   const total = sorted.length;
 
   return { rank, total, pcnName: practice.pcnName, practices: sorted };
@@ -305,14 +305,13 @@ export function linearRegression(data) {
   const n = data.length;
   if (n < 2) return { slope: 0, intercept: 0, r2: 0 };
 
-  let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0, sumY2 = 0;
+  let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
 
   data.forEach((point, i) => {
     sumX += i;
     sumY += point;
     sumXY += i * point;
     sumX2 += i * i;
-    sumY2 += point * point;
   });
 
   const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
@@ -407,9 +406,9 @@ export function getOCPerformanceInterpretation(ratePer1000, nationalAvg) {
  * Get PCN ranking nationally for online consultations
  */
 export function getOCPCNNationalRanking(pcnCode, pcnAverages) {
-  const rank = pcnAverages.findIndex(p => p.pcnCode === pcnCode) + 1;
+  const rank = getCompetitionRank(pcnAverages, pcnCode, p => p.avgRatePer1000, 'desc', p => p.pcnCode);
   const total = pcnAverages.length;
-  const percentile = total > 0 ? ((rank / total) * 100).toFixed(1) : 0;
+  const percentile = calculateTopPercentage(rank, total, 1);
 
   return { rank, total, percentile };
 }
@@ -419,9 +418,9 @@ export function getOCPCNNationalRanking(pcnCode, pcnAverages) {
  */
 export function getOCPCNICBRanking(pcnCode, icbCode, pcnAverages) {
   const icbPCNs = pcnAverages.filter(p => p.icbCode === icbCode);
-  const rank = icbPCNs.findIndex(p => p.pcnCode === pcnCode) + 1;
+  const rank = getCompetitionRank(icbPCNs, pcnCode, p => p.avgRatePer1000, 'desc', p => p.pcnCode);
   const total = icbPCNs.length;
-  const percentile = total > 0 ? ((rank / total) * 100).toFixed(1) : 0;
+  const percentile = calculateTopPercentage(rank, total, 1);
 
   return { rank, total, percentile, pcns: icbPCNs };
 }

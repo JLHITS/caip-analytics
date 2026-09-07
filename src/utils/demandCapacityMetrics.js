@@ -215,14 +215,23 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
 
   // Extract telephony data (may be null if not available)
   const hasTelephonyRecord = Boolean(telephonyData);
+  const expectedMemberCount = apptData?.isPcnAggregate ? (apptData.memberCount || 0) : null;
+  const hasCompleteTelephonyCoverage = hasTelephonyRecord && (
+    expectedMemberCount === null || telephonyData.practicesWithData >= expectedMemberCount
+  );
   const answeredCalls = hasTelephonyRecord ? (telephonyData.answered ?? 0) : null;
   const inboundCalls = hasTelephonyRecord ? (telephonyData.inboundCalls ?? 0) : null;
   const missedCalls = hasTelephonyRecord ? (telephonyData.missed ?? 0) : null;
-  const missedCallPct = telephonyData?.missedPct !== undefined ? telephonyData.missedPct * 100 : null;
-  const hasTelephonyData = hasTelephonyRecord;
+  const missedCallPct = hasCompleteTelephonyCoverage && telephonyData?.missedPct !== undefined
+    ? telephonyData.missedPct * 100
+    : null;
+  const hasTelephonyData = hasCompleteTelephonyCoverage;
 
   // Extract OC data (may be null if not available)
   const hasOCRecord = Boolean(ocData);
+  const hasCompleteOCCoverage = hasOCRecord && (
+    expectedMemberCount === null || ocData.practicesWithData >= expectedMemberCount
+  );
   const ocSubmissions = hasOCRecord
     ? (ocData.submissions ?? ocData.totalSubmissions ?? 0)
     : null;
@@ -235,28 +244,28 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
     otherApptPerDayPct: calculatePatientsWithGPApptPerDay(otherAppts, population, daysInMonth),
     totalApptPerDayPct: calculatePatientsWithGPApptPerDay(totalAppts, population, daysInMonth),
     // GP + Medical OC per day (clinical submissions only, not admin)
-    gpApptOrOCPerDayPct: hasOCRecord
+    gpApptOrOCPerDayPct: hasCompleteOCCoverage
       ? calculatePatientsWithGPApptOrOCPerDay(gpAppts, ocClinicalSubmissions, population, daysInMonth)
       : null,
 
     // Per 1000 Metrics
     gpApptsPer1000: calculatePer1000(gpAppts, population),
-    gpApptOrOCPer1000: hasOCRecord
+    gpApptOrOCPer1000: hasCompleteOCCoverage
       ? calculatePer1000(gpAppts + ocClinicalSubmissions, population)
       : null,
     otherApptsPer1000: calculatePer1000(otherAppts, population),
     totalApptsPer1000: calculatePer1000(totalAppts, population),
-    callsPer1000: hasTelephonyRecord ? calculatePer1000(inboundCalls, population) : null,
-    missedCallsPer1000: hasTelephonyRecord ? calculatePer1000(missedCalls, population) : null,
+    callsPer1000: hasCompleteTelephonyCoverage ? calculatePer1000(inboundCalls, population) : null,
+    missedCallsPer1000: hasCompleteTelephonyCoverage ? calculatePer1000(missedCalls, population) : null,
 
     // Conversion/Efficiency Metrics
     // gpApptsPerCall uses (inbound calls + medical OC) to reflect total demand.
     // Only computed when both demand-channel records exist. Treating an absent
     // source as zero would produce a plausible-looking but incomplete ratio.
-    gpApptsPerCall: hasTelephonyData && hasOCRecord
+    gpApptsPerCall: hasCompleteTelephonyCoverage && hasCompleteOCCoverage
       ? calculateGPApptsPerDemandChannel(gpAppts, inboundCalls, ocClinicalSubmissions)
       : null,
-    totalApptsPerCall: hasTelephonyData && hasOCRecord
+    totalApptsPerCall: hasCompleteTelephonyCoverage && hasCompleteOCCoverage
       ? calculateGPApptsPerDemandChannel(totalAppts, inboundCalls, ocClinicalSubmissions)
       : null,
 
@@ -304,7 +313,17 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
 
     // Data Availability Flags
     hasTelephonyData,
-    hasOCData: hasOCRecord,
+    hasAnyTelephonyData: hasTelephonyRecord,
+    hasCompleteTelephonyCoverage,
+    telephonyCoveragePct: expectedMemberCount && hasTelephonyRecord
+      ? (telephonyData.practicesWithData / expectedMemberCount) * 100
+      : (hasTelephonyRecord ? 100 : null),
+    hasOCData: hasCompleteOCCoverage,
+    hasAnyOCData: hasOCRecord,
+    hasCompleteOCCoverage,
+    ocCoveragePct: expectedMemberCount && hasOCRecord
+      ? (ocData.practicesWithData / expectedMemberCount) * 100
+      : (hasOCRecord ? 100 : null),
     hasAppointmentData: Boolean(apptData && totalAppts > 0),
 
     // Clinically Urgent (General Consultation Acute) Metrics
@@ -537,19 +556,19 @@ export const DEMAND_CAPACITY_METRICS = [
   // Core D&C Metrics
   {
     id: 'gpApptPerDayPct',
-    label: 'Patients with GP Appointment per Day (%)',
+    label: 'GP appointment records per registered patient/day (%)',
     shortLabel: 'GP/Day',
     format: 'percent2',
     higherBetter: true,
-    description: 'Percentage of registered patients each working day who attended a GP appointment',
+    description: 'Monthly GP appointment records divided by registered list size and working days',
   },
   {
     id: 'gpApptOrOCPerDayPct',
-    label: 'Patients with GP Appointment or Medical Online Consultation per Day (%)',
+    label: 'GP appointment records + medical OC submissions per registered patient/day (%)',
     shortLabel: 'GP+OC/Day',
     format: 'percent2',
     higherBetter: true,
-    description: 'Percentage of registered patients each working day who attended a GP appointment and/or Medical Online Consultation (any outcome)',
+    description: 'Monthly GP appointment records plus medical online consultation submissions, divided by registered list size and working days',
   },
   {
     id: 'otherApptPerDayPct',
@@ -607,7 +626,7 @@ export const DEMAND_CAPACITY_METRICS = [
     shortLabel: 'Same Day',
     format: 'percent1',
     higherBetter: true,
-    description: 'Percentage of appointments booked and attended same day',
+    description: 'Percentage of appointment records scheduled for the same date they were booked',
   },
   {
     id: 'withinWeekPct',
