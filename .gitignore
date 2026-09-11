@@ -37,3 +37,7 @@ src/assets/Config/
 
 # Interrupted national-data builds leave only disposable staged artifacts here.
 /public/data/v2/.staging/
+
+# SurgeryScreen practice summaries are generated at build time from
+# SURGERYSCREEN_PRACTICES (see docs/SURGERYSCREEN_INTEGRATION.md).
+/public/surgeryscreen/
