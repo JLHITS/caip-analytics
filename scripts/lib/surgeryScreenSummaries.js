@@ -177,6 +177,133 @@ function summariseWorkforce(practice, month) {
   };
 }
 
+// ── National rankings ─────────────────────────────────────────────────────────
+// Where a practice stands among every practice in England, for the measures
+// where "better" is clear. Built from the same summaries, so every practice is
+// measured the same way.
+
+const perThousand = (count, listSize) => (
+  Number.isFinite(count) && count > 0 && Number.isFinite(listSize) && listSize >= 1000
+    ? (count / listSize) * 1000
+    : null
+);
+const whenBase = (base, min, value) => (Number.isFinite(base) && base >= min && Number.isFinite(value) ? value : null);
+
+/**
+ * The ranked measures. `better` says which way is good; `value` returns null
+ * when a practice isn't comparable (no data, or too small a base).
+ */
+export const NATIONAL_METRICS = [
+  {
+    key: 'appointmentsPer1000',
+    better: 'higher',
+    value: (s) => perThousand(s.appointments?.total, s.listSize),
+  },
+  {
+    key: 'gpAppointmentsPer1000',
+    better: 'higher',
+    value: (s) => perThousand(s.appointments?.gp, s.listSize),
+  },
+  {
+    key: 'urgentSameDayPct',
+    better: 'higher',
+    value: (s) => whenBase(s.appointments?.total, 100, s.appointments?.urgentSameDayPct),
+  },
+  {
+    key: 'sameDayPct',
+    better: 'higher',
+    value: (s) => whenBase(s.appointments?.total, 100, s.appointments?.sameDayPct),
+  },
+  {
+    key: 'withinTwoWeeksPct',
+    better: 'higher',
+    value: (s) => whenBase(s.appointments?.total, 100, s.appointments?.withinTwoWeeksPct),
+  },
+  {
+    key: 'faceToFacePct',
+    better: 'higher',
+    value: (s) => whenBase(s.appointments?.total, 100, s.appointments?.faceToFacePct),
+  },
+  {
+    key: 'missedAppointmentsPct',
+    better: 'lower',
+    value: (s) => whenBase(s.appointments?.total, 100, s.appointments?.missedPct),
+  },
+  {
+    key: 'missedCallsPct',
+    better: 'lower',
+    value: (s) => whenBase(s.telephony?.inboundCalls, 100, s.telephony?.missedPct),
+  },
+  {
+    key: 'onlinePer1000',
+    better: 'higher',
+    value: (s) => perThousand(s.onlineConsultations?.submissions, s.listSize),
+  },
+];
+
+/** Fewer comparable practices than this and a ranking isn't published. */
+const MIN_COHORT = 500;
+
+function median(sorted) {
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * Rank every practice nationally. `summaries` is every practice's summary
+ * (not just the enabled ones). Returns odsCode → { key: ranking }.
+ *
+ * "Top X%" counts the practices doing at least as well — ties included — so a
+ * value shared by many practices (say 100%) can't claim "top 1%". It's
+ * rounded up, and never below 1.
+ */
+export function buildNationalRankings(summaries) {
+  const byPractice = new Map(summaries.map((s) => [s.odsCode, {}]));
+  NATIONAL_METRICS.forEach((metric) => {
+    const entries = summaries
+      .map((s) => ({ odsCode: s.odsCode, value: metric.value(s) }))
+      .filter((e) => Number.isFinite(e.value));
+    if (entries.length < MIN_COHORT) return;
+    const sorted = entries.map((e) => e.value).sort((a, b) => a - b);
+    const n = sorted.length;
+    // Values sorted ascending: count those below / at-or-below with binary search.
+    const countBelow = (v) => {
+      let lo = 0;
+      let hi = n;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (sorted[mid] < v) lo = mid + 1; else hi = mid;
+      }
+      return lo;
+    };
+    const countAtOrBelow = (v) => {
+      let lo = 0;
+      let hi = n;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (sorted[mid] <= v) lo = mid + 1; else hi = mid;
+      }
+      return lo;
+    };
+    const nationalMedian = round1(median(sorted));
+    entries.forEach(({ odsCode, value }) => {
+      const below = countBelow(value);
+      const atOrBelow = countAtOrBelow(value);
+      const strictlyBetter = metric.better === 'higher' ? n - atOrBelow : below;
+      const atLeastAsGood = metric.better === 'higher' ? n - below : atOrBelow;
+      byPractice.get(odsCode)[metric.key] = {
+        value: round1(value),
+        better: metric.better,
+        rank: strictlyBetter + 1,
+        of: n,
+        topPct: Math.max(1, Math.ceil((atLeastAsGood / n) * 100)),
+        nationalMedian,
+      };
+    });
+  });
+  return byPractice;
+}
+
 /**
  * Build one practice's summary. `data` holds, per dataset, the latest month
  * (ISO) and the raw record for this practice (packed trend rows; the

@@ -42,6 +42,32 @@ Each summary has `appointments`, `telephony`, `onlineConsultations` and
 no data in that dataset. Percentages are 0–100, rounded to one decimal place.
 Served with `s-maxage=3600` and `Access-Control-Allow-Origin: *`.
 
+### National rankings
+
+`national.rankings` says where the practice stands among every practice in
+England (all ~6,100 are summarised at build time; only enabled ones get a
+file). Each entry: `value`, `better` (`higher`/`lower`), `rank`, `of`,
+`topPct` and `nationalMedian`.
+
+| Key | Measure | Better |
+| --- | --- | --- |
+| `appointmentsPer1000` | Appointments per 1,000 registered patients | higher |
+| `gpAppointmentsPer1000` | GP appointments per 1,000 registered patients | higher |
+| `urgentSameDayPct` | Urgent appointments on the day booked (published measure) | higher |
+| `sameDayPct` | Appointments on the day booked | higher |
+| `withinTwoWeeksPct` | Appointments within two weeks of booking | higher |
+| `faceToFacePct` | Face-to-face appointments | higher |
+| `missedAppointmentsPct` | Missed appointments (DNA) | lower |
+| `missedCallsPct` | Inbound calls not answered | lower |
+| `onlinePer1000` | Online consultation submissions per 1,000 patients | higher |
+
+`topPct` counts the practices doing at least as well, ties included, rounded
+up (minimum 1) — so a value many practices share, such as 100%, can't claim
+"top 1%". Practices with fewer than 100 appointments or calls, or a list under
+1,000, aren't ranked on those measures, and a measure isn't ranked at all with
+fewer than 500 comparable practices. SurgeryScreen only shows patients the
+good news (for example "Top 5% in England").
+
 The files only contain published NHS England statistics for the practice — no
 patient data. The schema lives in `scripts/lib/surgeryScreenSummaries.js`
 (tests: `tests/surgeryScreenSummaries.test.js`); bump the version if a field is

@@ -18,6 +18,7 @@ import process from 'node:process';
 import {
   SURGERYSCREEN_INDEX_SCHEMA,
   SURGERYSCREEN_SUMMARY_VERSION,
+  buildNationalRankings,
   buildPracticeSummary,
   parseEnabledCodes,
   resolveEnabledPractices,
@@ -90,17 +91,28 @@ function main() {
   const resolved = resolveEnabledPractices(codes, pcnByPractice);
   index.notFound = [...resolved.missing, ...resolved.emptyPcns];
 
+  const summarise = (odsCode) => buildPracticeSummary(odsCode, {
+    appointments: { month: appointments.month, record: appointments.artifact.records[odsCode] },
+    telephony: { month: telephony.month, record: telephony.artifact.records[odsCode] },
+    onlineConsultations: {
+      month: onlineConsultations.month,
+      record: onlineConsultations.artifact.records[odsCode],
+    },
+    workforce: { month: workforce.month, practice: workforceByOds.get(odsCode) },
+    names: { pcnCode: pcnByPractice.get(odsCode) || null },
+  }, generatedAt);
+
+  // Every practice in England is summarised for the national rankings; only
+  // enabled practices get a file.
+  const allSummaries = new Map([...pcnByPractice.keys()].map((odsCode) => [odsCode, summarise(odsCode)]));
+  const rankings = buildNationalRankings([...allSummaries.values()]);
+  index.nationalPractices = allSummaries.size;
+
   resolved.odsCodes.forEach((odsCode) => {
-    const summary = buildPracticeSummary(odsCode, {
-      appointments: { month: appointments.month, record: appointments.artifact.records[odsCode] },
-      telephony: { month: telephony.month, record: telephony.artifact.records[odsCode] },
-      onlineConsultations: {
-        month: onlineConsultations.month,
-        record: onlineConsultations.artifact.records[odsCode],
-      },
-      workforce: { month: workforce.month, practice: workforceByOds.get(odsCode) },
-      names: { pcnCode: pcnByPractice.get(odsCode) || null },
-    }, generatedAt);
+    const summary = {
+      ...allSummaries.get(odsCode),
+      national: { area: 'England', rankings: rankings.get(odsCode) || {} },
+    };
     writeJson(join(outDir, 'practices', `${odsCode}.json`), summary);
     index.practices.push({
       odsCode,

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  buildNationalRankings,
   buildPracticeSummary,
   parseEnabledCodes,
   resolveEnabledPractices,
@@ -108,4 +109,43 @@ test('omits datasets a practice has no data for', () => {
   assert.equal(summary.workforce, null);
   assert.equal(summary.latestMonth, null);
   assert.equal(summary.practiceName, null);
+});
+
+// A national cohort: practice i has i% missed calls and i% urgent same-day.
+function cohort(size, overrides = {}) {
+  return Array.from({ length: size }, (_, i) => ({
+    odsCode: `A${String(i).padStart(5, '0')}`,
+    listSize: 5000,
+    appointments: { total: 1000, urgentSameDayPct: (i / size) * 100 },
+    telephony: { inboundCalls: 1000, missedPct: (i / size) * 100 },
+    onlineConsultations: null,
+    ...(overrides[i] || {}),
+  }));
+}
+
+test('ranks practices nationally in the right direction', () => {
+  const rankings = buildNationalRankings(cohort(1000));
+  // Lowest missed calls is best; highest urgent same-day is best.
+  assert.equal(rankings.get('A00000').missedCallsPct.rank, 1);
+  assert.equal(rankings.get('A00000').missedCallsPct.topPct, 1);
+  assert.equal(rankings.get('A00999').urgentSameDayPct.rank, 1);
+  assert.equal(rankings.get('A00049').missedCallsPct.topPct, 5);
+  assert.equal(rankings.get('A00049').missedCallsPct.of, 1000);
+  assert.equal(rankings.get('A00500').missedCallsPct.nationalMedian, 50);
+});
+
+test('ties count against "top X%", and small or missing data is not ranked', () => {
+  // 300 practices share the best missed-call rate: none may claim top 1%.
+  const tied = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [
+    i, { telephony: { inboundCalls: 1000, missedPct: 0 } },
+  ]));
+  tied[999] = { telephony: { inboundCalls: 20, missedPct: 0 } }; // too few calls
+  const rankings = buildNationalRankings(cohort(1000, tied));
+  assert.equal(rankings.get('A00000').missedCallsPct.rank, 1);
+  assert.equal(rankings.get('A00000').missedCallsPct.topPct, 31);
+  assert.equal(rankings.get('A00999').missedCallsPct, undefined);
+  // Online consultations: no data anywhere, so no ranking at all.
+  assert.equal(rankings.get('A00000').onlinePer1000, undefined);
+  // Too few practices overall: nothing is published.
+  assert.deepEqual(buildNationalRankings(cohort(100)).get('A00000'), {});
 });
