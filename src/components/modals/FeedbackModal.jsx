@@ -11,8 +11,7 @@ import {
 } from 'lucide-react';
 import { NHS_BLUE } from '../../constants/colors';
 import { searchPracticeDirectory } from '../../utils/practiceDirectory';
-
-const NHS_EMAIL_PATTERN = /^[^\s@]+@nhs\.(net|uk)$/i;
+import { NHS_EMAIL_ERROR, isNhsEmail } from '../../utils/nhsEmail';
 
 const FEEDBACK_TYPES = [
   {
@@ -52,9 +51,7 @@ const INTRO_COPY = {
 };
 
 const DIAGNOSTIC_TYPES = new Set(['Bug Report', 'Data Issue']);
-const EMAIL_ERROR = 'Please use your NHS email address (@nhs.net or @nhs.uk)';
-
-const isNhsEmail = (value) => NHS_EMAIL_PATTERN.test(String(value || '').trim());
+const EMAIL_ERROR = NHS_EMAIL_ERROR;
 
 const formatPractice = (practice) => (
   practice ? `${practice.practiceName} (${practice.odsCode})` : ''
@@ -429,7 +426,7 @@ const FeedbackModal = ({ isOpen, onClose }) => {
                       ? 'border-red-300 focus:ring-red-500'
                       : 'border-slate-300 focus:ring-blue-500'
                   }`}
-                  placeholder="your.name@nhs.net"
+                  placeholder="your.name@nhs.net or your.name@yourtrust.nhs.uk"
                 />
                 {emailError && (
                   <p className="mt-1 text-xs text-red-600">{emailError}</p>

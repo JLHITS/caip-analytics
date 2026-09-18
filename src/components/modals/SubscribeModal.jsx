@@ -9,11 +9,9 @@ import {
 import { searchAppointmentPractices } from '../../utils/parseNationalAppointments';
 import { getPracticeByODS } from '../../utils/pracPopUtils';
 import PracticeLookup from '../ui/PracticeLookup';
+import { NHS_EMAIL_ERROR, isNhsEmail } from '../../utils/nhsEmail';
 
-const NHS_EMAIL_PATTERN = /^[^\s@]+@nhs\.(net|uk)$/i;
-const EMAIL_ERROR = 'Please use your NHS email address (@nhs.net or @nhs.uk)';
-
-const isNhsEmail = (value) => NHS_EMAIL_PATTERN.test(String(value || '').trim());
+const EMAIL_ERROR = NHS_EMAIL_ERROR;
 
 /**
  * Single subscription modal — "Subscribe to CAIP.app updates & news".
@@ -215,7 +213,7 @@ const SubscribeModal = ({
                     ? 'border-red-300 focus:ring-red-500'
                     : 'border-slate-300 focus:ring-blue-500'
                 }`}
-                placeholder="you@nhs.net"
+                placeholder="you@nhs.net or you@yourtrust.nhs.uk"
               />
               {emailError && (
                 <p className="mt-1 text-xs text-red-600">{emailError}</p>

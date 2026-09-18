@@ -1,16 +1,14 @@
 import { isEmailConfigured, sendEmail } from './_lib/sendEmail.js';
+import { NHS_EMAIL_ERROR, isNhsEmail } from './_lib/nhsEmail.js';
 
 const RECIPIENT = { email: 'jason.gomez@nhs.net', name: 'Jason Gomez' };
 const SENDER = { email: 'noreply@caip.app', name: 'CAIP.app Feedback' };
-const NHS_EMAIL_PATTERN = /^[^\s@]+@nhs\.(net|uk)$/i;
 const ALLOWED_FEEDBACK_TYPES = new Set([
   'Bug Report',
   'Feature Request',
   'General Feedback',
   'Data Issue',
 ]);
-
-const isNhsEmail = (email) => NHS_EMAIL_PATTERN.test(String(email || '').trim());
 
 const cleanText = (value, maxLength = 1000) => (
   String(value || '')
@@ -87,9 +85,7 @@ export default async function handler(req, res) {
   }
 
   if (email && !isNhsEmail(email)) {
-    return res.status(400).json({
-      error: 'Please use your NHS email address (@nhs.net or @nhs.uk)',
-    });
+    return res.status(400).json({ error: NHS_EMAIL_ERROR });
   }
 
   const subjectParts = [`[CAIP.app] ${feedbackType}`];

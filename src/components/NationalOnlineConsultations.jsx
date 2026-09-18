@@ -47,6 +47,121 @@ ChartJS.register(
   Filler
 );
 
+const NHS_OC_SUPPORTING_INFO_URL = 'https://digital.nhs.uk/data-and-information/publications/statistical/submissions-via-online-consultation-systems-in-general-practice/submissions-via-online-consultation-systems-in-general-practice-supporting-information';
+
+/**
+ * Months where NHS England flagged the collection as incomplete. Practices using
+ * an affected supplier are under-counted, which is the most common reason a
+ * published figure is lower than a practice's own system.
+ */
+const DATA_QUALITY_NOTES = {
+  'April 2026': {
+    title: 'Incomplete data for April 2026',
+    detail: 'NHSE received partial submissions for April 2026 from EConsult, iPlato and Klinik, so data for practices using these systems will be incomplete.',
+  },
+};
+
+const supplierList = (practice) => {
+  const suppliers = Array.isArray(practice?.suppliers) && practice.suppliers.length > 0
+    ? practice.suppliers
+    : String(practice?.supplier || '').split(',');
+  return [...new Set(suppliers.map(s => String(s).trim()).filter(Boolean))].sort();
+};
+
+/**
+ * Says which month the snapshot tiles describe. The embedded dashboard hides the
+ * month selector and drives this component from a date-range filter, so the month
+ * has to be stated on the figures themselves.
+ */
+const MonthScopeNote = ({ month, comparisonMonth }) => (
+  <div
+    className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600"
+    data-testid="oc-month-scope"
+  >
+    <Clock size={14} className="mt-0.5 flex-shrink-0 text-slate-400" />
+    <p>
+      These figures are for <span className="font-semibold text-slate-800">{month}</span>
+      {comparisonMonth ? <>, compared with <span className="font-semibold text-slate-800">{comparisonMonth}</span></> : null}
+      . Charts on the Trends and Forecasting tabs cover the whole selected date range.
+    </p>
+  </div>
+);
+
+/**
+ * Provenance for the practice's figures. These are NHS England published counts,
+ * not the practice's own online consultation records, and the two legitimately
+ * differ — most often because only participating suppliers are counted.
+ */
+const OcSourceNote = ({ month, practice, previousMonth, previousPractice }) => {
+  const suppliers = supplierList(practice);
+  const qualityNote = DATA_QUALITY_NOTES[month];
+  // Participation is the collection's own flag for "this practice's submissions
+  // are not (fully) in this month's figures", and it travels on the compact
+  // history records as well as the full snapshot.
+  const participating = practice?.participation === 1;
+  const wasParticipating = previousPractice ? previousPractice.participation === 1 : null;
+
+  return (
+    <Card className="border-slate-200" data-testid="oc-source-note">
+      <div className="flex items-start gap-3">
+        <Info size={18} className="mt-0.5 flex-shrink-0 text-indigo-500" />
+        <div className="text-sm text-slate-700 space-y-2">
+          <p>
+            <span className="font-semibold text-slate-800">Where these numbers come from:</span>{' '}
+            NHS England, <em>Submissions via Online Consultation Systems in General Practice</em>,{' '}
+            {month}. They count submissions reported to NHS England by online consultation
+            suppliers — not the totals in your own system.
+          </p>
+          <p>
+            <span className="font-semibold text-slate-800">Reported by:</span>{' '}
+            {suppliers.length > 0 ? suppliers.join(', ') : 'No supplier recorded for this month'}
+          </p>
+
+          {!participating && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+              NHS England did not record this practice as participating in the {month} collection,
+              so these figures are incomplete and should not be compared with your own totals.
+            </p>
+          )}
+
+          {participating && wasParticipating === false && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+              This practice was not recorded as participating in {previousMonth}, so the change
+              since then reflects joining the collection rather than a change in demand.
+            </p>
+          )}
+
+          {qualityNote && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+              <span className="font-semibold">{qualityNote.title}.</span> {qualityNote.detail}
+            </p>
+          )}
+
+          <details className="rounded-lg bg-slate-50 px-3 py-2">
+            <summary className="cursor-pointer font-medium text-slate-800">
+              Why might this not match your own system?
+            </summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-600">
+              <li>Only practices and suppliers taking part in the collection are included. If one of your suppliers did not submit for {month}, its requests are missing here.</li>
+              <li>Aborted, incomplete or otherwise unsuccessful submissions are excluded, so your system&apos;s raw total is usually higher.</li>
+              <li>NHS England takes the latest submission from each supplier for the period rather than the most complete one.</li>
+              <li>The registered patient count behind the rate per 1000 is the published list size for {month}, which can differ from the figure in your clinical system.</li>
+              <li>Figures are restated as suppliers resubmit, so historical months can change between publications.</li>
+            </ul>
+            <a
+              href={NHS_OC_SUPPORTING_INFO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-800"
+            >
+              NHS England data quality notes <ExternalLink size={12} />
+            </a>
+          </details>
+        </div>
+      </div>
+    </Card>
+  );
+};
 
 const NationalOnlineConsultations = ({
   sharedPractice,
@@ -518,6 +633,60 @@ const NationalOnlineConsultations = ({
     return practiceHistory;
   }, [selectedPractice, allMonthsData, chartMonths]);
 
+  // Totals across the whole selected date range. Every other figure on this tab
+  // describes one month, so this is what actually moves when the range changes.
+  // NHS England warns that published rates cannot simply be averaged, so the
+  // range rate is rebuilt from the summed counts and the summed monthly list
+  // sizes rather than from the per-month rates.
+  const rangeSummary = useMemo(() => {
+    if (!selectedPractice) return null;
+
+    const totals = {
+      submissions: 0,
+      clinicalSubmissions: 0,
+      adminSubmissions: 0,
+      listSizeMonths: 0,
+      monthsCounted: 0,
+    };
+    const missingMonths = [];
+
+    chartMonths.forEach((month) => {
+      const record = allMonthsData[month]?.practices?.find(
+        p => p.odsCode === selectedPractice.odsCode,
+      );
+      // participation !== 1 means NHS England did not count this practice that
+      // month; including it would understate the rate against a full list size.
+      if (!record || record.participation !== 1) {
+        missingMonths.push(month);
+        return;
+      }
+      totals.submissions += record.submissions || 0;
+      totals.clinicalSubmissions += record.clinicalSubmissions || 0;
+      totals.adminSubmissions += record.adminSubmissions || 0;
+      totals.listSizeMonths += record.listSize || 0;
+      totals.monthsCounted += 1;
+    });
+
+    if (totals.monthsCounted === 0) return null;
+
+    // The dashboard's date range covers the appointments calendar, which starts
+    // earlier than the online consultation collection. Say so rather than letting
+    // a shorter range look like a miscount.
+    const requestedMonths = parentTimeRangeMonths?.length || chartMonths.length;
+
+    return {
+      ...totals,
+      firstMonth: chartMonths[0],
+      lastMonth: chartMonths[chartMonths.length - 1],
+      missingMonths,
+      unpublishedMonths: Math.max(0, requestedMonths - chartMonths.length),
+      avgSubmissionsPerMonth: totals.submissions / totals.monthsCounted,
+      ratePer1000PerMonth: totals.listSizeMonths > 0
+        ? (totals.submissions / totals.listSizeMonths) * 1000
+        : 0,
+    };
+  }, [selectedPractice, allMonthsData, chartMonths, parentTimeRangeMonths]);
+
   // Loading is now handled by parent component with unified loader
   if (loading) {
     return null;
@@ -616,16 +785,13 @@ const NationalOnlineConsultations = ({
         </Card>
       )}
 
-      {/* Data quality note for April 2026 partial submissions */}
-      {selectedMonth === 'April 2026' && (
+      {/* Months NHS England flagged as an incomplete collection */}
+      {DATA_QUALITY_NOTES[selectedMonth] && (
         <div className="flex items-start gap-3 p-4 bg-amber-50 border border-amber-300 rounded-lg">
           <Info size={20} className="text-amber-600 flex-shrink-0 mt-0.5" />
           <div className="text-sm text-amber-900">
-            <p className="font-semibold mb-1">Incomplete data for April 2026</p>
-            <p className="text-amber-800">
-              NHSE received partial submissions for April 2026 from EConsult, iPlato and Klinik,
-              so data for practices using these systems will be incomplete.
-            </p>
+            <p className="font-semibold mb-1">{DATA_QUALITY_NOTES[selectedMonth].title}</p>
+            <p className="text-amber-800">{DATA_QUALITY_NOTES[selectedMonth].detail}</p>
           </div>
         </div>
       )}
@@ -971,41 +1137,61 @@ const NationalOnlineConsultations = ({
             </Card>
             )}
 
+            {/* Which month these figures describe. The embedded dashboard hides the
+                month selector, so without this the tiles look frozen whenever the
+                date range changes but still ends on the same month. */}
+            <MonthScopeNote month={selectedMonth} comparisonMonth={compareWithPrevious ? previousMonth : null} />
+
             {/* Summary Tiles */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Total Submissions */}
               <Card className="bg-gradient-to-br from-indigo-50 to-white border-indigo-200">
                 <p className="text-xs text-slate-600 font-semibold uppercase">Total Submissions</p>
+                <p className="text-[11px] text-slate-500">{selectedMonth}</p>
                 <div className="flex items-center gap-2 mt-1">
                   <p className="text-3xl font-bold text-indigo-700">{selectedPractice.submissions.toLocaleString()}</p>
                   {compareWithPrevious && submissionsChange && (
-                    <span className={`flex items-center text-sm ${submissionsChange.improved ? 'text-green-600' : submissionsChange.worsened ? 'text-red-600' : 'text-slate-500'}`}>
+                    <span
+                      title={`Change since ${previousMonth}`}
+                      className={`flex items-center text-sm ${submissionsChange.improved ? 'text-green-600' : submissionsChange.worsened ? 'text-red-600' : 'text-slate-500'}`}
+                    >
                       {submissionsChange.improved ? <TrendingUp size={14} /> : submissionsChange.worsened ? <TrendingDown size={14} /> : <Minus size={14} />}
                       {submissionsChange.change > 0 ? '+' : ''}{submissionsChange.change.toLocaleString()}
                     </span>
                   )}
                 </div>
+                {compareWithPrevious && submissionsChange && (
+                  <p className="text-xs text-slate-500 mt-1">vs {previousMonth}</p>
+                )}
                 <p className="text-xs text-slate-500 mt-1">National avg: {Math.round(data.national.avgSubmissionsPerPractice).toLocaleString()}</p>
               </Card>
 
               {/* Rate per 1000 */}
               <Card className="bg-gradient-to-br from-purple-50 to-white border-purple-200">
                 <p className="text-xs text-slate-600 font-semibold uppercase">Rate per 1000 Patients</p>
+                <p className="text-[11px] text-slate-500">{selectedMonth}</p>
                 <div className="flex items-center gap-2 mt-1">
                   <p className="text-3xl font-bold text-purple-700">{selectedPractice.ratePer1000.toFixed(1)}</p>
                   {compareWithPrevious && rateChange && (
-                    <span className={`flex items-center text-sm ${rateChange.improved ? 'text-green-600' : rateChange.worsened ? 'text-red-600' : 'text-slate-500'}`}>
+                    <span
+                      title={`Change since ${previousMonth}`}
+                      className={`flex items-center text-sm ${rateChange.improved ? 'text-green-600' : rateChange.worsened ? 'text-red-600' : 'text-slate-500'}`}
+                    >
                       {rateChange.improved ? <TrendingUp size={14} /> : rateChange.worsened ? <TrendingDown size={14} /> : <Minus size={14} />}
                       {rateChange.change > 0 ? '+' : ''}{rateChange.change.toFixed(1)}
                     </span>
                   )}
                 </div>
+                {compareWithPrevious && rateChange && (
+                  <p className="text-xs text-slate-500 mt-1">vs {previousMonth}</p>
+                )}
                 <p className="text-xs text-slate-500 mt-1">National avg: {data.national.avgRatePer1000.toFixed(1)}</p>
               </Card>
 
               {/* List Size */}
               <Card className="bg-gradient-to-br from-teal-50 to-white border-teal-200">
                 <p className="text-xs text-slate-600 font-semibold uppercase">Patient List Size</p>
+                <p className="text-[11px] text-slate-500">{selectedMonth}</p>
                 <p className="text-3xl font-bold text-teal-700 mt-1">{selectedPractice.listSize.toLocaleString()}</p>
                 <p className="text-xs text-slate-500 mt-1">registered patients</p>
               </Card>
@@ -1013,6 +1199,7 @@ const NationalOnlineConsultations = ({
               {/* National Rank */}
               <Card className="bg-gradient-to-br from-amber-50 to-white border-amber-200">
                 <p className="text-xs text-slate-600 font-semibold uppercase">National Ranking</p>
+                <p className="text-[11px] text-slate-500">{selectedMonth}</p>
                 <p className="text-3xl font-bold text-amber-700 mt-1">
                   {nationalRanking.rank ? `#${nationalRanking.rank}` : 'Not ranked'} <span className="text-sm text-slate-500">/ {nationalRanking.total.toLocaleString()}</span>
                 </p>
@@ -1021,6 +1208,72 @@ const NationalOnlineConsultations = ({
                 </p>
               </Card>
             </div>
+
+            {/* The one block on this tab that answers the date range rather than a
+                single month. */}
+            {rangeSummary && rangeSummary.monthsCounted > 1 && (
+              <Card className="bg-gradient-to-br from-slate-50 to-white border-slate-200" data-testid="oc-range-summary">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-lg font-bold text-slate-800">Selected date range</h3>
+                  <p className="text-xs text-slate-500">
+                    {rangeSummary.firstMonth} – {rangeSummary.lastMonth}
+                  </p>
+                </div>
+                <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <p className="text-xs text-slate-600 font-semibold uppercase">Submissions in range</p>
+                    <p className="text-2xl font-bold text-indigo-700">{rangeSummary.submissions.toLocaleString()}</p>
+                    <p className="text-xs text-slate-500">across {rangeSummary.monthsCounted} months</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-600 font-semibold uppercase">Average per month</p>
+                    <p className="text-2xl font-bold text-indigo-700">
+                      {Math.round(rangeSummary.avgSubmissionsPerMonth).toLocaleString()}
+                    </p>
+                    <p className="text-xs text-slate-500">submissions</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-600 font-semibold uppercase">Rate per 1000 / month</p>
+                    <p className="text-2xl font-bold text-purple-700">{rangeSummary.ratePer1000PerMonth.toFixed(1)}</p>
+                    <p className="text-xs text-slate-500">registered patients</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-600 font-semibold uppercase">Medical share</p>
+                    <p className="text-2xl font-bold text-blue-700">
+                      {rangeSummary.submissions > 0
+                        ? `${((rangeSummary.clinicalSubmissions / rangeSummary.submissions) * 100).toFixed(1)}%`
+                        : '—'}
+                    </p>
+                    <p className="text-xs text-slate-500">of submissions in range</p>
+                  </div>
+                </div>
+                {rangeSummary.unpublishedMonths > 0 && (
+                  <p className="mt-3 text-xs text-slate-500">
+                    Online consultation data is published from {rangeSummary.firstMonth} onwards, so the{' '}
+                    {rangeSummary.unpublishedMonths} earlier month
+                    {rangeSummary.unpublishedMonths === 1 ? '' : 's'} in your selected range{' '}
+                    {rangeSummary.unpublishedMonths === 1 ? 'is' : 'are'} not counted here.
+                  </p>
+                )}
+                {rangeSummary.missingMonths.length > 0 && (
+                  <p className="mt-3 text-xs text-amber-700">
+                    {rangeSummary.missingMonths.length} month{rangeSummary.missingMonths.length === 1 ? '' : 's'} in
+                    this range {rangeSummary.missingMonths.length === 1 ? 'is' : 'are'} not included because this
+                    practice has no participating online consultation data for{' '}
+                    {rangeSummary.missingMonths.join(', ')}.
+                  </p>
+                )}
+              </Card>
+            )}
+
+            {/* Where these numbers come from, and why they can differ from the
+                practice's own online consultation dashboard. */}
+            <OcSourceNote
+              month={selectedMonth}
+              practice={selectedPractice}
+              previousMonth={previousMonth}
+              previousPractice={prevPractice}
+            />
 
             {/* Submission Type Breakdown */}
             <Card>

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import maintenanceHero from '../../assets/maintenance-hero.png';
 import SubscribeButton from './SubscribeButton';
+import { NHS_EMAIL_HINT } from '../../utils/nhsEmail';
 
 /**
  * Shown in place of the national Demand & Capacity tool while
@@ -64,7 +65,7 @@ const NationalMaintenanceSplash = ({ onGoHome, onSelectTool }) => (
           />
         </div>
         <p className="mt-2.5 text-[11px] text-slate-500">
-          NHS email required (@nhs.net or @nhs.uk). One-click unsubscribe in every email.
+          {NHS_EMAIL_HINT} One-click unsubscribe in every email.
         </p>
       </div>
 

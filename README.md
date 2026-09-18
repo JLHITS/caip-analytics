@@ -90,3 +90,18 @@ Key implementation files:
   `src/data/supplementalDataSchema.js`.
 - Build pipeline: `scripts/preprocess-data.js` and `scripts/lib/`.
 - Monthly release instructions: `docs/MONTHLY_DATA_UPDATE.md`.
+
+## NHS email addresses
+
+Feedback and subscriptions are restricted to NHS addresses. Not every NHS
+organisation issues NHSmail, so the rule accepts any sub-domain of an NHS
+domain — `@nhs.net`, `@nhs.uk` and organisational addresses such as
+`@stoke.nhs.uk` or `@uhnm.nhs.uk`, plus `@nhs.scot` (Scotland) and
+`@hscni.net` (Northern Ireland). Only NHS organisations can hold names under
+those domains, so a sub-domain carries the same assurance as the bare domain.
+Look-alikes such as `nhs.uk.example.com` are still rejected.
+
+The rule lives in [`src/utils/nhsEmail.js`](src/utils/nhsEmail.js) for the
+browser and [`api/_lib/nhsEmail.js`](api/_lib/nhsEmail.js) for the serverless
+functions, which are bundled separately. `tests/nhsEmail.test.js` fails if the
+two copies drift apart, so change both together.

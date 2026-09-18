@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from './firebaseAdmin.js';
+import { isNhsEmail } from './nhsEmail.js';
 
 const SUBS_COLLECTION = 'emailSubscriptions';
 const DISPATCH_COLLECTION = 'notificationDispatches';
@@ -10,8 +11,7 @@ export function normaliseEmail(raw) {
 }
 
 export function isValidEmail(email) {
-  if (!email) return false;
-  return /^[^\s@]+@nhs\.(net|uk)$/i.test(email) && email.length <= 254;
+  return isNhsEmail(email);
 }
 
 export function generateToken(bytes = 24) {

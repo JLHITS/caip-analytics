@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Megaphone, Bell, ChevronLeft, ChevronRight, Sparkles, Mail } from 'lucide-react';
 import { listActiveNews } from '../../utils/newsStorage';
 import SubscribeButton from './SubscribeButton';
+import { NHS_EMAIL_HINT } from '../../utils/nhsEmail';
 
 const CYCLE_INTERVAL = 8000;
 
@@ -199,7 +200,7 @@ const SubscribePanel = () => {
 
         <p className="mt-3 text-[11px] text-slate-500 leading-relaxed flex items-start gap-1.5">
           <Mail size={12} className="mt-0.5 shrink-0 text-slate-400" />
-          NHS email required (@nhs.net or @nhs.uk). All emails carry a one-click unsubscribe.
+          {NHS_EMAIL_HINT} All emails carry a one-click unsubscribe.
         </p>
       </div>
     </div>

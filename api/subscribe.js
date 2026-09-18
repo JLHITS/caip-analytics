@@ -1,6 +1,7 @@
 import { upsertSubscription, isValidEmail, normaliseEmail } from './_lib/subscriptionStore.js';
 import { sendEmail, getAppUrl } from './_lib/sendEmail.js';
 import { verificationEmail } from './_lib/emailTemplates.js';
+import { NHS_EMAIL_ERROR } from './_lib/nhsEmail.js';
 
 // In-memory rate limit (per cold-start). Good enough for a public subscribe endpoint
 // behind Vercel's serverless boundary; falls open on cold starts which is acceptable.
@@ -42,7 +43,7 @@ export default async function handler(req, res) {
 
   const normalised = normaliseEmail(email);
   if (!isValidEmail(normalised)) {
-    return res.status(400).json({ error: 'Please use your NHS email address (@nhs.net or @nhs.uk)' });
+    return res.status(400).json({ error: NHS_EMAIL_ERROR });
   }
   if (!consent) {
     return res.status(400).json({ error: 'Consent is required to subscribe.' });

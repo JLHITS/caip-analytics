@@ -2558,7 +2558,7 @@ export default function App() {
             </button>
 
             <div className="flex items-center gap-2 text-xs text-slate-500">
-              {!NATIONAL_MAINTENANCE && dataSource === 'national' && mainTab === 'demand-capacity' && (
+              {!NATIONAL_MAINTENANCE && dataSource === 'national' && (
                 <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 font-medium">
                   <Calendar size={12} />
                   Latest extract: {LATEST_NATIONAL_EXTRACT}

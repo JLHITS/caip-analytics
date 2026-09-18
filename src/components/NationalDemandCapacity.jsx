@@ -59,6 +59,7 @@ import {
   MONTHS_ORDERED,
   MONTHS_NEWEST_FIRST,
 } from '../assets/appt/index.js';
+import { resolveTimeRangeMonths, snapshotMonthFor } from '../utils/nationalTimeRange';
 import {
   buildPcnDirectory,
   getPcnMembers,
@@ -946,32 +947,12 @@ const NationalDemandCapacity = ({
     return Array.from(pcnMap.values()).sort((a, b) => b.count - a.count);
   }, [appointmentData, selectedMonth, compareSearchQuery]);
 
-  const timeRangeMonths = useMemo(() => {
-    const getRange = (startMonth, endMonth) => {
-      const startIndex = MONTHS_ORDERED.indexOf(startMonth);
-      const endIndex = MONTHS_ORDERED.indexOf(endMonth);
-      if (startIndex === -1 || endIndex === -1) {
-        return MONTHS_NEWEST_FIRST.slice(0, 6).reverse();
-      }
-      const [from, to] = startIndex <= endIndex ? [startIndex, endIndex] : [endIndex, startIndex];
-      return MONTHS_ORDERED.slice(from, to + 1);
-    };
-
-    switch (timeRangePreset) {
-      case 'last3':
-        return MONTHS_NEWEST_FIRST.slice(0, 3).reverse();
-      case 'last6':
-        return MONTHS_NEWEST_FIRST.slice(0, 6).reverse();
-      case 'last12':
-        return MONTHS_NEWEST_FIRST.slice(0, 12).reverse();
-      case 'all':
-        return MONTHS_ORDERED;
-      case 'custom':
-        return getRange(customStartMonth, customEndMonth);
-      default:
-        return MONTHS_NEWEST_FIRST.slice(0, 6).reverse();
-    }
-  }, [timeRangePreset, customStartMonth, customEndMonth]);
+  const timeRangeMonths = useMemo(() => resolveTimeRangeMonths({
+    preset: timeRangePreset,
+    startMonth: customStartMonth,
+    endMonth: customEndMonth,
+    months: MONTHS_ORDERED,
+  }), [timeRangePreset, customStartMonth, customEndMonth]);
 
   const requestEntityAppointmentSeries = useCallback((entity, months, options = {}) => {
     if (entity?.isPcnAggregate) {
@@ -1111,9 +1092,10 @@ const NationalDemandCapacity = ({
 
   const isCAIPAnalysisDisabled = isAiLoading || !selectedPractice || workforceLoading || isPcnSelected;
 
+  // Single-month figures describe the newest month inside the range.
   useEffect(() => {
-    if (timeRangeMonths.length === 0) return;
-    const latestMonth = timeRangeMonths[timeRangeMonths.length - 1];
+    const latestMonth = snapshotMonthFor(timeRangeMonths);
+    if (!latestMonth) return;
     if (selectedMonth !== latestMonth) {
       setSelectedMonth(latestMonth);
     }
@@ -2281,6 +2263,7 @@ const NationalDemandCapacity = ({
               <select
                 value={timeRangePreset}
                 onChange={(e) => setTimeRangePreset(e.target.value)}
+                aria-label="Date range"
                 className="px-3 py-2 rounded-lg bg-white/20 text-white border border-white/30 text-sm focus:outline-none focus:ring-2 focus:ring-white/50"
               >
                 <option value="last3" className="text-slate-800">Last 3 months</option>
@@ -2332,6 +2315,28 @@ const NationalDemandCapacity = ({
             </button>
           </div>
         </div>
+
+        {/* What the date range actually changes. Snapshot tiles always describe a
+            single month — the latest one inside the range — so without this line
+            the presets look like they do nothing: every preset ends on the newest
+            published month. */}
+        {timeRangeMonths.length > 0 && (
+          <p className="mt-3 text-xs sm:text-sm text-blue-100" data-testid="timeframe-summary">
+            Headline figures are for{' '}
+            <span className="font-semibold text-white">{selectedMonth}</span>
+            {timeRangeMonths.length > 1 ? (
+              <>
+                {' '}— the latest month in this range. Trends and forecasts cover{' '}
+                <span className="font-semibold text-white">
+                  {timeRangeMonths[0]} – {timeRangeMonths[timeRangeMonths.length - 1]}
+                </span>{' '}
+                ({timeRangeMonths.length} months).
+              </>
+            ) : (
+              <>. Choose a wider range to see trends.</>
+            )}
+          </p>
+        )}
 
         {/* Practice Search + view toggle */}
         <div className="mt-4 relative">

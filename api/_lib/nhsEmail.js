@@ -1,0 +1,43 @@
+/**
+ * Shared NHS email address rules.
+ *
+ * NHS staff do not all have an @nhs.net (NHSmail) mailbox. Many organisations
+ * issue addresses on their own sub-domain of the restricted nhs.uk namespace —
+ * for example @stoke.nhs.uk or @uhnm.nhs.uk — and the devolved nations use
+ * nhs.scot (Scotland) and hscni.net (Northern Ireland). Only NHS organisations
+ * can hold names under those domains, so a sub-domain carries the same trust as
+ * the bare domain and must be accepted.
+ *
+ * `src/utils/nhsEmail.js` mirrors this module for the browser bundle, which is
+ * built separately from `api/`. `tests/nhsEmail.test.js` asserts the two
+ * stay in step.
+ */
+
+// A single DNS label: alphanumeric, with internal hyphens allowed.
+const DNS_LABEL = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';
+
+// The registrable NHS domains. Everything to the left must be a sub-domain of
+// one of these, so look-alikes such as nhs.uk.example.com are still rejected.
+const NHS_DOMAINS = ['nhs\\.uk', 'nhs\\.net', 'nhs\\.scot', 'hscni\\.net'];
+
+export const NHS_EMAIL_PATTERN = new RegExp(
+  `^[^\\s@]+@(?:${DNS_LABEL}\\.)*(?:${NHS_DOMAINS.join('|')})$`,
+  'i',
+);
+
+/** RFC 5321 caps an address at 254 characters. */
+export const MAX_EMAIL_LENGTH = 254;
+
+export const NHS_EMAIL_ERROR =
+  'Please use your NHS email address (for example @nhs.net, @nhs.uk or your organisation’s nhs.uk address)';
+
+export const NHS_EMAIL_HINT = 'NHS email required (@nhs.net, @nhs.uk or an organisation nhs.uk address).';
+
+/** True when `value` is a usable NHS email address. */
+export function isNhsEmail(value) {
+  const email = String(value ?? '').trim();
+  if (!email || email.length > MAX_EMAIL_LENGTH) return false;
+  return NHS_EMAIL_PATTERN.test(email);
+}
+
+export default { NHS_EMAIL_PATTERN, NHS_EMAIL_ERROR, NHS_EMAIL_HINT, MAX_EMAIL_LENGTH, isNhsEmail };
