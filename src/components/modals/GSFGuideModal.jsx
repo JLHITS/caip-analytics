@@ -1,7 +1,8 @@
 import React from 'react';
-import { X, Download, ChevronRight, MousePointer2, RefreshCw, FileText, AlertTriangle, HelpCircle, Upload } from 'lucide-react';
+import { X, Download, ChevronRight, MousePointer2, RefreshCw, FileText, AlertTriangle, HelpCircle, Upload, ListChecks } from 'lucide-react';
 import rptFileUrl from '../../assets/gsf.rpt?url';
 import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../../utils/localToolAnalytics';
+import { GSF_REPORT } from '../../utils/gsfCodes';
 
 /* Full list of fields to tick in the Breakdown, mirroring the SystmOne guide. */
 const BREAKDOWN_GROUPS = [
@@ -9,7 +10,8 @@ const BREAKDOWN_GROUPS = [
   { group: 'Event Details', items: ['Event Date', 'Event Done by'] },
   { group: 'Demographics', items: ['Date of Death'] },
   { group: 'Registration', items: ['Registered GP (GMS)', 'Registered Practice', 'Registration Status'] },
-  { group: 'GSF Info - Patient Carer', items: ['Relationship', 'Other person first name', 'Other person surname'] },
+  { group: 'GSF Info - Patient Carer', items: ['Relationship'] },
+  { group: 'GSF Info - ReSPECT Letter Scanned', items: ['Strategic Reporting ID', 'Patient ID (Original Format)'] },
   { group: 'Palliative Care Register', items: ['Strategic Reporting ID', 'Patient ID (Original Format)'] },
   { group: 'QOF - Heart Failure', items: ['Strategic Reporting ID', 'Patient ID (Original Format)'] },
   { group: 'QOF - Dementia', items: ['Strategic Reporting ID', 'Patient ID (Original Format)'] },
@@ -24,7 +26,7 @@ const TickBox = () => (
   </div>
 );
 
-const GSFGuideModal = ({ isOpen, onClose }) => {
+const GSFGuideModal = ({ isOpen, onClose, onOpenCodes }) => {
   if (!isOpen) return null;
 
   return (
@@ -124,7 +126,10 @@ const GSFGuideModal = ({ isOpen, onClose }) => {
               <h4 className="font-bold text-slate-800">Run "GSF Register All Patients (To Run)", then right-click and choose "Breakdown Results"</h4>
             </div>
             <ul className="ml-11 text-sm text-slate-500 list-disc pl-4 space-y-1">
-              <li>Run the report called <strong className="text-slate-700">*GSF Register All Patients (To Run)*</strong></li>
+              <li>
+                Run the report called <strong className="text-slate-700">*GSF Register All Patients (To Run)*</strong>
+                {' '}(it imports as <span className="font-mono text-xs text-slate-600">{GSF_REPORT.name}</span>)
+              </li>
               <li>Press <strong className="text-slate-700">Refresh</strong> to check whether the report has finished running</li>
               <li>Once it has run, right-click the report and select <strong className="text-slate-700">Breakdown Results</strong></li>
             </ul>
@@ -173,7 +178,9 @@ const GSFGuideModal = ({ isOpen, onClose }) => {
             </div>
             <p className="ml-11 text-sm text-slate-500">
               To add an item to the breakdown, its box must be <strong className="text-slate-700">ticked</strong>. Tick all of the items shown,
-              then press <strong className="text-slate-700">Refresh</strong>.
+              then press <strong className="text-slate-700">Refresh</strong>. <strong className="text-slate-700">Read code</strong> and{' '}
+              <strong className="text-slate-700">Event Date</strong> matter most: they carry the GSF stage, CPR status, preferred places and
+              the other codes. Without them those columns can&rsquo;t be filled in.
             </p>
 
             {/* Mock UI: ticked tree example */}
@@ -295,6 +302,15 @@ const GSFGuideModal = ({ isOpen, onClose }) => {
                 browser — no patient data is sent to any server.
               </p>
             </div>
+            {onOpenCodes && (
+              <button
+                onClick={onOpenCodes}
+                className="ml-11 inline-flex items-center gap-1.5 text-sm font-medium text-amber-700 hover:text-amber-800"
+              >
+                <ListChecks size={16} />
+                Which codes does the report use?
+              </button>
+            )}
           </div>
 
         </div>

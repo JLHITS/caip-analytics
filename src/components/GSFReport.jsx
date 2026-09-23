@@ -2,13 +2,14 @@ import React, { useState, useMemo, useCallback, useRef } from 'react';
 import {
   Upload, FileSpreadsheet, AlertCircle, AlertTriangle, Info, Shield,
   Users, UserCheck, UserX, Activity, BarChart3, Table2, Printer, Filter,
-  Check, X, Minus, ChevronUp, ChevronDown, Play, RefreshCw, Loader2,
-  Download, HelpCircle, Copy,
+  Check, X, Minus, ChevronUp, ChevronDown, ChevronRight, Play, RefreshCw, Loader2,
+  Download, HelpCircle, Copy, ListChecks, CheckCircle2, XCircle,
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import Card from './ui/Card';
 import GSFGuideModal from './modals/GSFGuideModal';
+import GSFCodesModal from './modals/GSFCodesModal';
 import { trackEvent } from '../firebase/config';
 import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../utils/localToolAnalytics';
 import tppLogo from '../assets/tpp.webp';
@@ -22,6 +23,7 @@ import {
   groupByStage,
   getStageClasses,
   formatNhsNumber,
+  isDataAvailable,
   GSF_INDICATORS,
   INDICATOR_CATEGORIES,
   DIAGNOSIS_CATEGORIES,
@@ -49,6 +51,7 @@ export default function GSFReport() {
   const [fileName, setFileName] = useState('');
   const [dragActive, setDragActive] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [showCodes, setShowCodes] = useState(false);
 
   // Dashboard state
   const [activeTab, setActiveTab] = useState('overview');
@@ -160,6 +163,12 @@ export default function GSFReport() {
     if (sortColumn === column) setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
     else { setSortColumn(column); setSortDirection('desc'); }
   };
+
+  const openCodes = useCallback((surface) => {
+    setShowGuide(false);
+    setShowCodes(true);
+    trackEvent('gsf_codes_opened', { surface });
+  }, []);
 
   /* ------------------------------ Export ------------------------------ */
 
@@ -384,6 +393,13 @@ export default function GSFReport() {
               <HelpCircle size={18} />
               How do I get this data from SystmOne?
             </button>
+            <button
+              onClick={() => openCodes('main')}
+              className="sm:col-span-2 flex items-center justify-center gap-2 px-4 py-3 bg-white border border-amber-300 rounded-xl text-sm font-medium text-amber-700 hover:bg-amber-50 transition-colors"
+            >
+              <ListChecks size={18} />
+              Which codes does the report use?
+            </button>
           </div>
 
           {error && (
@@ -411,7 +427,8 @@ export default function GSFReport() {
           </div>
         </Card>
 
-        <GSFGuideModal isOpen={showGuide} onClose={() => setShowGuide(false)} />
+        <GSFGuideModal isOpen={showGuide} onClose={() => setShowGuide(false)} onOpenCodes={() => openCodes('guide')} />
+        <GSFCodesModal isOpen={showCodes} onClose={() => setShowCodes(false)} />
       </div>
     );
   }
@@ -517,10 +534,14 @@ export default function GSFReport() {
       {/* OVERVIEW */}
       {activeTab === 'overview' && summary && (
         <div className="space-y-6">
+          {report.diagnostics && (
+            <DataCheckCard diagnostics={report.diagnostics} onOpenCodes={() => openCodes('data_check')} />
+          )}
+
           <SummaryCards summary={summary} />
 
           <div className="grid lg:grid-cols-2 gap-6">
-            <StageBreakdown summary={summary} patients={report.patients} />
+            <StageBreakdown summary={summary} patients={report.patients} available={isDataAvailable(report, 'gsf_stage')} />
             <PlaceOfDeathCard summary={summary} />
           </div>
 
@@ -529,6 +550,11 @@ export default function GSFReport() {
           {/* Diagnosis breakdown */}
           <Card>
             <h3 className="text-sm font-bold text-slate-700 mb-4">Diagnosis Breakdown</h3>
+            {!isDataAvailable(report, 'diagnosis') && (
+              <p className="text-xs text-slate-500 mb-3">
+                No QOF disease register columns were in this export. Tick a field under each QOF register in the SystmOne breakdown to fill this in.
+              </p>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
               {Object.entries(DIAGNOSIS_CATEGORIES).map(([key, label]) => (
                 <div key={key} className="text-center p-3 bg-slate-50 rounded-lg">
@@ -589,7 +615,7 @@ export default function GSFReport() {
             </div>
           </Card>
 
-          <PatientTable patients={filteredPatients} sortColumn={sortColumn} sortDirection={sortDirection} onSort={handleSort} />
+          <PatientTable patients={filteredPatients} availability={report.dataAvailable} sortColumn={sortColumn} sortDirection={sortDirection} onSort={handleSort} />
         </div>
       )}
 
@@ -626,9 +652,15 @@ export default function GSFReport() {
           <div className="text-xs text-slate-500 space-y-1">
             <p><strong>About this analysis:</strong> The Gold Standard Framework (GSF) supports proactive, coordinated care for people approaching the end of life. Stages range from Blue (years) through Green (months) and Amber (weeks) to Red (days).</p>
             <p>Completion rates show the proportion of patients with each indicator recorded. This data is processed entirely in your browser — no patient data is sent to any server.</p>
+            <button onClick={() => openCodes('about')} className="inline-flex items-center gap-1 font-medium text-amber-700 hover:text-amber-800">
+              <ListChecks size={13} />
+              Which codes does the report use?
+            </button>
           </div>
         </div>
       </Card>
+
+      <GSFCodesModal isOpen={showCodes} onClose={() => setShowCodes(false)} />
     </div>
   );
 }
@@ -640,7 +672,12 @@ function SummaryCards({ summary }) {
     { label: 'Total Patients', value: summary.totalPatients, icon: Users, color: 'bg-blue-100 text-blue-600' },
     { label: 'Current Patients', value: summary.currentPatients, icon: UserCheck, color: 'bg-green-100 text-green-600' },
     { label: 'Deceased', value: summary.deceasedPatients, icon: UserX, color: 'bg-slate-100 text-slate-600' },
-    { label: 'On QOF Register', value: `${summary.indicatorRates.qof_register?.percentage || 0}%`, icon: Activity, color: 'bg-purple-100 text-purple-600' },
+    {
+      label: 'On QOF Register',
+      value: summary.indicatorRates.qof_register?.available === false ? '–' : `${summary.indicatorRates.qof_register?.percentage || 0}%`,
+      icon: Activity,
+      color: 'bg-purple-100 text-purple-600',
+    },
   ];
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -664,7 +701,7 @@ function SummaryCards({ summary }) {
   );
 }
 
-function StageBreakdown({ summary, patients }) {
+function StageBreakdown({ summary, patients, available = true }) {
   const total = summary.currentPatients || 1;
   const currentCounts = useMemo(() => {
     const counts = { red: 0, amber: 0, green: 0, blue: 0, none: 0 };
@@ -680,6 +717,11 @@ function StageBreakdown({ summary, patients }) {
     <Card>
       <h3 className="text-sm font-bold text-slate-700 mb-1">GSF Stage Distribution</h3>
       <p className="text-sm text-slate-500 mb-4">Current patients by prognostic indicator stage</p>
+      {!available && (
+        <p className="mb-4 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+          Stages come from the Read code column, which isn&rsquo;t in this export — see Data check above.
+        </p>
+      )}
       <div className="space-y-4">
         {STAGE_ROWS.map((stage) => {
           const count = currentCounts[stage.key] || 0;
@@ -758,6 +800,75 @@ function PlaceOfDeathCard({ summary }) {
   );
 }
 
+// What the uploaded export contained, so a practice can see why a column is empty
+function DataCheckCard({ diagnostics, onOpenCodes }) {
+  const { columns, codedEntries, recognisedEntries, unrecognised } = diagnostics;
+  const sources = [
+    { label: 'Read code', found: columns.readCode.length > 0, fills: 'Stage, Resus, EPaCCS, LPA, ADRT, PPC, PPD, Ant. Meds, DS1500, Fast Track', fix: 'Coded Entries > Read code' },
+    { label: 'Event date', found: !!columns.eventDate, fills: 'picking the most recent code', fix: 'Event Details > Event Date' },
+    { label: 'Palliative Care Register', found: columns.palliativeRegister.length > 0, fills: 'QOF', fix: 'a field under Palliative Care Register' },
+    { label: 'QOF disease registers', found: columns.qofDiseases.length > 0, fills: 'Diagnosis breakdown', fix: 'a field under each QOF register' },
+    { label: 'GSF Info - ReSPECT Letter Scanned', found: columns.respect.length > 0, fills: 'ReSPECT', fix: 'a field under GSF Info - ReSPECT Letter Scanned' },
+    { label: 'GSF Info - Patient carer', found: columns.carer.length > 0, fills: 'Carer Recorded', fix: 'Relationship under GSF Info - Patient carer' },
+    { label: 'Date of Death / Registration Status', found: !!(columns.dateOfDeath || columns.registrationStatus), fills: 'current or deceased', fix: 'Demographics > Date of Death and Registration > Registration Status' },
+  ];
+  const missing = sources.filter((s) => !s.found);
+  const needsAttention = missing.length > 0 || (codedEntries > 0 && recognisedEntries === 0);
+
+  return (
+    <Card className={needsAttention ? 'border-amber-300' : ''}>
+      <details open={needsAttention} className="group">
+        <summary className="flex items-start gap-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+          <ChevronRight size={18} className="text-amber-500 mt-0.5 flex-shrink-0 transition-transform group-open:rotate-90" />
+          <div className="flex-1 min-w-0">
+            <h3 className="text-sm font-bold text-slate-700">Data check</h3>
+            <p className="text-sm text-slate-500">
+              {missing.length === 0
+                ? 'All expected columns found'
+                : `${missing.length} expected column${missing.length !== 1 ? 's' : ''} missing from this export`}
+              {codedEntries > 0 && ` · ${recognisedEntries.toLocaleString()} of ${codedEntries.toLocaleString()} coded entries recognised`}
+            </p>
+          </div>
+        </summary>
+
+        <div className="mt-4 space-y-4">
+          <div className="grid sm:grid-cols-2 gap-2">
+            {sources.map((s) => (
+              <div key={s.label} className={`flex items-start gap-2 p-2.5 rounded-lg ${s.found ? 'bg-slate-50' : 'bg-amber-50'}`}>
+                {s.found
+                  ? <CheckCircle2 size={16} className="text-green-600 mt-0.5 flex-shrink-0" />
+                  : <XCircle size={16} className="text-amber-600 mt-0.5 flex-shrink-0" />}
+                <div className="min-w-0 text-xs">
+                  <p className="font-semibold text-slate-700">{s.label}</p>
+                  <p className="text-slate-500">{s.found ? `Used for ${s.fills}` : `Not in this export. In the SystmOne breakdown, tick ${s.fix}.`}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {unrecognised.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-slate-600 mb-1.5">
+                Codes in your file the tool doesn&rsquo;t recognise ({(codedEntries - recognisedEntries).toLocaleString()} {codedEntries - recognisedEntries === 1 ? 'entry' : 'entries'})
+              </p>
+              <ul className="text-xs text-slate-600 space-y-0.5 max-h-40 overflow-y-auto">
+                {unrecognised.map((u) => (
+                  <li key={u.label}><span className="font-mono">{u.label}</span> <span className="text-slate-400">×{u.count}</span></li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <button onClick={onOpenCodes} className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 hover:text-amber-800">
+            <ListChecks size={14} />
+            See which codes the tool reads for each column
+          </button>
+        </div>
+      </details>
+    </Card>
+  );
+}
+
 function IndicatorGrid({ summary }) {
   const getRateColor = (r) => (r >= 80 ? 'text-green-600' : r >= 60 ? 'text-amber-600' : r >= 40 ? 'text-orange-600' : 'text-red-600');
   const getRateBg = (r) => (r >= 80 ? 'bg-green-500' : r >= 60 ? 'bg-amber-500' : r >= 40 ? 'bg-orange-500' : 'bg-red-500');
@@ -779,6 +890,14 @@ function IndicatorGrid({ summary }) {
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {indicators.map((indicator) => {
                   const data = summary.indicatorRates[indicator.id] || { count: 0, percentage: 0 };
+                  if (data.available === false) {
+                    return (
+                      <div key={indicator.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                        <p className="text-sm font-medium text-slate-500 truncate">{indicator.name}</p>
+                        <span className="ml-2 text-xs text-slate-400 whitespace-nowrap">Not in export</span>
+                      </div>
+                    );
+                  }
                   return (
                     <div key={indicator.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
                       <div className="flex-1 min-w-0">
@@ -811,11 +930,28 @@ function IndicatorGrid({ summary }) {
   );
 }
 
-function BooleanCell({ value }) {
+// A dash, not a cross, when the export had no column for this item
+function NotInExport() {
+  return (
+    <span title="Not included in this export" className="inline-flex">
+      <Minus size={16} className="text-slate-300 mx-auto" />
+    </span>
+  );
+}
+
+function BooleanCell({ value, available = true }) {
+  if (!available) return <NotInExport />;
   if (value === true) return <Check size={16} className="text-green-600 mx-auto" />;
   if (value === false) return <X size={16} className="text-red-400 mx-auto" />;
   return <Minus size={16} className="text-slate-300 mx-auto" />;
 }
+
+const FAST_TRACK_CHIPS = {
+  granted: { label: 'Granted', className: 'bg-green-100 text-green-700' },
+  applied: { label: 'Applied', className: 'bg-amber-100 text-amber-700' },
+  refused: { label: 'Refused', className: 'bg-red-100 text-red-700' },
+  withdrawn: { label: 'Withdrawn', className: 'bg-slate-100 text-slate-600' },
+};
 
 function StageBadge({ stage, size = 8 }) {
   if (!stage) return <span className="text-slate-400">-</span>;
@@ -833,8 +969,9 @@ function SortIcon({ column, sortColumn, sortDirection }) {
   return sortDirection === 'asc' ? <ChevronUp size={14} className="text-amber-600" /> : <ChevronDown size={14} className="text-amber-600" />;
 }
 
-function PatientTable({ patients, sortColumn, sortDirection, onSort }) {
+function PatientTable({ patients, availability, sortColumn, sortDirection, onSort }) {
   const [copiedNhs, setCopiedNhs] = useState(null);
+  const has = (id) => availability?.[id] !== false;
 
   const onCopyNhs = useCallback(async (nhs) => {
     const digits = (nhs || '').replace(/\D/g, '');
@@ -907,33 +1044,43 @@ function PatientTable({ patients, sortColumn, sortDirection, onSort }) {
                     ? <span className="text-xs px-2 py-1 bg-slate-100 text-slate-600 rounded">Deceased</span>
                     : <span className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded">Current</span>}
                 </td>
-                <td className="px-2 py-3 text-center"><BooleanCell value={patient.onQofRegister} /></td>
-                <td className="px-2 py-3 text-center"><BooleanCell value={patient.epaccsSharing} /></td>
-                <td className="px-2 py-3 text-center"><BooleanCell value={patient.lpa} /></td>
-                <td className="px-2 py-3 text-center"><BooleanCell value={patient.adrt} /></td>
-                <td className="px-2 py-3 text-center"><BooleanCell value={patient.respect || patient.respectScanned} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.onQofRegister} available={has('qof_register')} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.epaccsSharing} available={has('epaccs_sharing')} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.lpa} available={has('lpa')} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.adrt} available={has('adrt')} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.respect || patient.respectScanned} available={has('respect')} /></td>
                 <td className="px-2 py-3 text-center">
-                  {patient.resuscitationStatus === 'for_resus' ? <Check size={16} className="text-green-600 mx-auto" />
-                    : patient.resuscitationStatus === 'not_for_resus' ? <X size={16} className="text-red-600 mx-auto" />
+                  {!has('resus_status') ? <NotInExport />
+                    : patient.resuscitationStatus === 'for_resus' ? <span className="text-xs px-1.5 py-0.5 bg-green-100 text-green-700 rounded whitespace-nowrap">For CPR</span>
+                    : patient.resuscitationStatus === 'not_for_resus' ? <span className="text-xs px-1.5 py-0.5 bg-red-100 text-red-700 rounded">DNACPR</span>
                     : <Minus size={16} className="text-slate-300 mx-auto" />}
                 </td>
-                <td className="px-2 py-3 text-center text-xs text-slate-600">{patient.preferredPlaceCare ? (PLACE_OPTIONS[patient.preferredPlaceCare] || patient.preferredPlaceCare) : <Minus size={16} className="text-slate-300 mx-auto" />}</td>
-                <td className="px-2 py-3 text-center text-xs text-slate-600">{patient.preferredPlaceDeath1 ? (PLACE_OPTIONS[patient.preferredPlaceDeath1] || patient.preferredPlaceDeath1) : <Minus size={16} className="text-slate-300 mx-auto" />}</td>
-                <td className="px-2 py-3 text-center"><BooleanCell value={patient.anticipatoryPrescribing} /></td>
-                <td className="px-2 py-3 text-center"><BooleanCell value={patient.ds1500} /></td>
+                <td className="px-2 py-3 text-center text-xs text-slate-600">
+                  {!has('ppc') ? <NotInExport /> : patient.preferredPlaceCare ? (PLACE_OPTIONS[patient.preferredPlaceCare] || patient.preferredPlaceCare) : <Minus size={16} className="text-slate-300 mx-auto" />}
+                </td>
+                <td className="px-2 py-3 text-center text-xs text-slate-600">
+                  {!has('ppd') ? <NotInExport /> : patient.preferredPlaceDeath1 ? (PLACE_OPTIONS[patient.preferredPlaceDeath1] || patient.preferredPlaceDeath1) : <Minus size={16} className="text-slate-300 mx-auto" />}
+                </td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.anticipatoryPrescribing} available={has('anticipatory_meds')} /></td>
+                <td className="px-2 py-3 text-center"><BooleanCell value={patient.ds1500} available={has('ds1500')} /></td>
                 <td className="px-2 py-3 text-center">
-                  {patient.fastTrack === 'granted' ? <span className="text-xs px-1.5 py-0.5 bg-green-100 text-green-700 rounded">Granted</span>
-                    : patient.fastTrack === 'applied' ? <span className="text-xs px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded">Applied</span>
-                    : patient.fastTrack === 'refused' ? <span className="text-xs px-1.5 py-0.5 bg-red-100 text-red-700 rounded">Refused</span>
-                    : <Minus size={16} className="text-slate-300 mx-auto" />}
+                  {!has('fast_track') ? <NotInExport />
+                    : FAST_TRACK_CHIPS[patient.fastTrack]
+                      ? <span className={`text-xs px-1.5 py-0.5 rounded ${FAST_TRACK_CHIPS[patient.fastTrack].className}`}>{FAST_TRACK_CHIPS[patient.fastTrack].label}</span>
+                      : <Minus size={16} className="text-slate-300 mx-auto" />}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-sm text-slate-500">
-        Showing {patients.length} patient{patients.length !== 1 ? 's' : ''}
+      <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-sm text-slate-500 flex flex-wrap items-center justify-between gap-2">
+        <span>Showing {patients.length} patient{patients.length !== 1 ? 's' : ''}</span>
+        <span className="flex items-center gap-3 text-xs">
+          <span className="inline-flex items-center gap-1"><Check size={13} className="text-green-600" /> Recorded</span>
+          <span className="inline-flex items-center gap-1"><X size={13} className="text-red-400" /> Not recorded</span>
+          <span className="inline-flex items-center gap-1"><Minus size={13} className="text-slate-400" /> None, or not in this export</span>
+        </span>
       </div>
     </Card>
   );
@@ -941,7 +1088,8 @@ function PatientTable({ patients, sortColumn, sortDirection, onSort }) {
 
 // Text-based yes/no for the printable report — html2canvas does not reliably
 // render inline SVG icons, so the PDF uses words instead of ticks/crosses.
-function BoolText({ value }) {
+function BoolText({ value, available = true }) {
+  if (!available) return <span className="text-slate-300">-</span>;
   return value
     ? <span className="font-semibold text-green-700">Yes</span>
     : <span className="text-slate-400">No</span>;
@@ -949,6 +1097,7 @@ function BoolText({ value }) {
 
 function PrintableReport({ report, summary }) {
   const grouped = groupByStage(report.patients);
+  const has = (id) => isDataAvailable(report, id);
 
   const stageSections = [
     { key: 'red', label: 'Red - Deteriorating (days)' },
@@ -972,7 +1121,7 @@ function PrintableReport({ report, summary }) {
           <div><p className="text-2xl font-bold text-slate-800">{summary.totalPatients}</p><p className="text-xs text-slate-500">Total</p></div>
           <div><p className="text-2xl font-bold text-green-600">{summary.currentPatients}</p><p className="text-xs text-slate-500">Current</p></div>
           <div><p className="text-2xl font-bold text-slate-600">{summary.deceasedPatients}</p><p className="text-xs text-slate-500">Deceased</p></div>
-          <div><p className="text-2xl font-bold text-purple-600">{summary.indicatorRates.qof_register?.percentage || 0}%</p><p className="text-xs text-slate-500">On QOF</p></div>
+          <div><p className="text-2xl font-bold text-purple-600">{has('qof_register') ? `${summary.indicatorRates.qof_register?.percentage || 0}%` : '-'}</p><p className="text-xs text-slate-500">On QOF</p></div>
         </div>
       </Card>
 
@@ -1001,11 +1150,11 @@ function PrintableReport({ report, summary }) {
                   {patients.map((p) => (
                     <tr key={p.nhsNumber}>
                       <td className="px-2 py-1 font-mono text-slate-700">{formatNhsNumber(p.nhsNumber)}</td>
-                      <td className="px-2 py-1 text-center"><BoolText value={p.onQofRegister} /></td>
-                      <td className="px-2 py-1 text-center"><BoolText value={p.epaccsSharing} /></td>
-                      <td className="px-2 py-1 text-center"><BoolText value={p.lpa} /></td>
-                      <td className="px-2 py-1 text-center"><BoolText value={p.adrt} /></td>
-                      <td className="px-2 py-1 text-center"><BoolText value={p.respect || p.respectScanned} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.onQofRegister} available={has('qof_register')} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.epaccsSharing} available={has('epaccs_sharing')} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.lpa} available={has('lpa')} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.adrt} available={has('adrt')} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.respect || p.respectScanned} available={has('respect')} /></td>
                       <td className="px-2 py-1 text-center">
                         {p.resuscitationStatus === 'for_resus' ? <span className="font-semibold text-green-700">For CPR</span>
                           : p.resuscitationStatus === 'not_for_resus' ? <span className="font-semibold text-red-700">DNACPR</span>
@@ -1013,8 +1162,8 @@ function PrintableReport({ report, summary }) {
                       </td>
                       <td className="px-2 py-1 text-center text-[10px]">{p.preferredPlaceCare ? (PLACE_OPTIONS[p.preferredPlaceCare] || '-').substring(0, 10) : '-'}</td>
                       <td className="px-2 py-1 text-center text-[10px]">{p.preferredPlaceDeath1 ? (PLACE_OPTIONS[p.preferredPlaceDeath1] || '-').substring(0, 10) : '-'}</td>
-                      <td className="px-2 py-1 text-center"><BoolText value={p.anticipatoryPrescribing} /></td>
-                      <td className="px-2 py-1 text-center"><BoolText value={p.ds1500} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.anticipatoryPrescribing} available={has('anticipatory_meds')} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.ds1500} available={has('ds1500')} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -1059,8 +1208,8 @@ function PrintableReport({ report, summary }) {
                           : ppdMatch === false ? <span className="font-semibold text-red-700">No</span>
                           : <span className="text-slate-400">-</span>}
                       </td>
-                      <td className="px-2 py-1 text-center"><BoolText value={p.deathDiscussedAtGsf} /></td>
-                      <td className="px-2 py-1 text-center"><BoolText value={p.bereavementSupport} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.deathDiscussedAtGsf} available={has('death_discussed')} /></td>
+                      <td className="px-2 py-1 text-center"><BoolText value={p.bereavementSupport} available={has('bereavement_support')} /></td>
                     </tr>
                   );
                 })}
