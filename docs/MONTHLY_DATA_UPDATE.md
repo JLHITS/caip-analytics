@@ -40,6 +40,17 @@ include the two-digit year. The legacy `PracPopOct.csv`, `PracPopNov.csv` and
 make preprocessing pass; update the filename parser and its regression test if
 the publisher introduces a genuinely new naming convention.
 
+NHS England publishes the practice population file as `gp-reg-pat-prac-all.csv`
+every month. Check its `EXTRACT_DATE` column (the first of the data month) and
+save it as `PracPop<month><YY>.csv`, for example `PracPopAug26.csv`.
+
+The telephony workbook's answered-call wait times moved from `Table 4` to
+`Table 4a` in the June 2026 release, and a new `Table 4b` publishes calls
+answered within two minutes for the whole day, core hours (8am-6:30pm) and
+8am-10am. The producer reads either wait-time sheet and fails if neither exists.
+Table 4b is optional (absent before June 2026) and is parsed by column heading in
+`src/utils/telephonyTimeOfDay.js`.
+
 Useful NHS publication pages:
 
 - [Appointments in General Practice](https://digital.nhs.uk/data-and-information/publications/statistical/appointments-in-general-practice)
@@ -65,6 +76,13 @@ The following calendar metadata is still maintained in code:
    artifact producer discovers all population CSVs itself.
 4. Update the latest-month regression expectations in
    `tests/nationalDataCalendar.test.js`.
+5. Copy any data-quality notes NHS England publishes with the month (list size
+   changes, incomplete supplier submissions and so on) into `NHS_DATA_NOTES` in
+   `src/constants/nhsDataNotes.js`. Tag each note with its data month and the
+   datasets it affects; the national dashboard shows it in a compact strip at the
+   top of those tabs for practices and PCNs. For incomplete online-consultation
+   submissions, also list the named suppliers in `affectedSuppliers` so an
+   affected practice is told its own figures are understated.
 
 Telephony, online-consultation and workforce selectors derive their available
 months from their v2 indexes. They do not need source imports or hard-coded month
@@ -152,6 +170,7 @@ git add -- src/assets/appt/<new-file>.xlsx
 git add -- src/assets/telephony/<new-file>.xlsx src/assets/population/<matching-file>.csv
 git add -- public/data/v2 public/data/appointments-index.json public/data/workforce-definitions.json
 git add -- src/assets/appt/index.js src/utils/caipAnalysisPrompt.js
+git add -- src/constants/nhsDataNotes.js
 git add -- docs/MONTHLY_DATA_UPDATE.md
 git status --short
 git diff --cached --check

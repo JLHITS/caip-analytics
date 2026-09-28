@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, ArrowUp, ArrowDown, Phone, Trophy, TrendingUp, ExternalLink, Info, Star, ChevronDown, ChevronUp, TrendingDown, Minus, Clock, BarChart3, Users, Activity, Globe } from 'lucide-react';
+import { Search, ArrowUp, ArrowDown, Phone, Trophy, TrendingUp, ExternalLink, Info, Star, ChevronDown, ChevronUp, TrendingDown, Minus, Clock, BarChart3, Users, Activity, Globe, Sunrise } from 'lucide-react';
 import { Line, Bar } from 'react-chartjs-2';
 import { trackEvent } from '../firebase/config';
 import {
@@ -16,6 +16,7 @@ import {
 } from 'chart.js';
 import Card from './ui/Card';
 import PracticeCentricLeaderboard from './ui/PracticeCentricLeaderboard';
+import TelephonyTimeOfDay from './telephony/TelephonyTimeOfDay';
 import { NHS_GREEN, NHS_RED } from '../constants/colors';
 import { getAverageWaitTimeBin, getAverageDurationBin } from '../utils/parseNationalTelephony';
 import {
@@ -188,6 +189,7 @@ const NationalTelephony = ({
   // Tab definitions
   const TABS = [
     { id: 'overview', label: 'Overview', icon: BarChart3 },
+    { id: 'time-of-day', label: 'Time of Day', icon: Sunrise },
     { id: 'trends', label: 'Trends', icon: TrendingUp },
     { id: 'leaderboards', label: 'Leaderboards', icon: Trophy },
     { id: 'per1000', label: 'Per 1000 Pts', icon: Users },
@@ -246,6 +248,17 @@ const NationalTelephony = ({
     if (!previousData) return null;
     return previousData.practices.find(p => p.odsCode === odsCode);
   };
+
+  // The selected practice and England across the charted months, for the Time of
+  // Day trend. Months before Table 4b was published simply carry no figures.
+  const timeOfDayHistory = useMemo(() => {
+    if (!selectedPractice) return [];
+    return chartMonths.map(month => ({
+      month,
+      practice: allMonthsData[month]?.practices?.find(p => p.odsCode === selectedPractice.odsCode) || null,
+      national: allMonthsData[month]?.national || null,
+    }));
+  }, [chartMonths, allMonthsData, selectedPractice]);
 
   // Helper function to calculate metric change
   const getMetricChange = (currentValue, previousValue, lowerIsBetter = false) => {
@@ -2235,6 +2248,19 @@ const NationalTelephony = ({
           </>
         );
       })()}
+
+      {/* TIME OF DAY TAB - NHS England Table 4b (June 2026 onwards) */}
+      {selectedPractice && data && activeTab === 'time-of-day' && (
+        <TelephonyTimeOfDay
+          practice={selectedPractice}
+          practices={data.practices}
+          national={data.national}
+          month={selectedMonth}
+          previousMonth={compareWithPrevious ? previousMonth : null}
+          previousPractice={compareWithPrevious ? getPreviousPracticeData(selectedPractice.odsCode) : null}
+          history={timeOfDayHistory}
+        />
+      )}
 
       {/* No Selection State */}
       {!selectedPractice && (

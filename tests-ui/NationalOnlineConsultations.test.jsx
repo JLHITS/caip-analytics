@@ -296,6 +296,44 @@ describe('National online consultations panel', () => {
 
     renderPanel({ parentSelectedMonth: 'April 2026', parentTimeRangeMonths: ['April 2026'] });
 
-    expect(await screen.findByText('Incomplete data for April 2026')).toBeTruthy();
+    // The dashboard shows the month's notes above every tab; the practice's own
+    // source note repeats the incomplete-collection warning beside its figures.
+    const note = await screen.findByTestId('oc-source-note');
+    expect(note.textContent).toMatch(/Incomplete data for April 2026/);
+    expect(note.textContent).toMatch(/partial submissions for April 2026 from EConsult, iPlato and Klinik/);
+  });
+
+  it('names the practice’s supplier when NHS England flagged it as incomplete', async () => {
+    loadOnlineConsultationsDataSet.mockImplementation(async () => {
+      const set = dataSet('August 2026');
+      set.dataByMonth['August 2026'] = month('August 2026', 'snapshot', [
+        practice({ suppliers: ['ECONSULT HEALTH LIMITED'] }),
+        neighbour,
+      ]);
+      set.months = ['May 2026', 'June 2026', 'July 2026', 'August 2026'];
+      return set;
+    });
+
+    renderPanel({ parentSelectedMonth: 'August 2026', parentTimeRangeMonths: ['August 2026'] });
+
+    const note = await screen.findByTestId('oc-source-note');
+    expect(note.textContent).toMatch(/Incomplete data submissions for August/);
+    expect(note.textContent).toMatch(/This practice's supplier \(ECONSULT HEALTH LIMITED\) sent NHS England incomplete data for August 2026/);
+  });
+
+  it('explains a zero when the supplier sent no data for a participating practice', async () => {
+    loadOnlineConsultationsDataSet.mockImplementation(async () => {
+      const set = dataSet('July 2026');
+      set.dataByMonth['July 2026'] = month('July 2026', 'snapshot', [
+        practice({ suppliers: ['No Data'], submissions: 0, clinicalSubmissions: 0, adminSubmissions: 0, ratePer1000: 0 }),
+        neighbour,
+      ]);
+      return set;
+    });
+
+    renderPanel();
+
+    const note = await screen.findByTestId('oc-source-note');
+    expect(note.textContent).toMatch(/received no online consultation data from this practice's supplier for July 2026/);
   });
 });

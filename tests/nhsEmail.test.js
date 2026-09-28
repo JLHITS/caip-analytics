@@ -67,7 +67,7 @@ test('the browser and serverless copies stay in step', () => {
 
   // Only the module comment differs between the two copies.
   const strip = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
-    .replace(/^\/\*\*[\s\S]*?\*\/\n/, '');
+    .replace(/^\/\*\*[\s\S]*?\*\/\r?\n/, '');
   assert.equal(strip('src/utils/nhsEmail.js'), strip('api/_lib/nhsEmail.js'));
 });
 

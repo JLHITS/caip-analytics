@@ -1,4 +1,5 @@
 import { isoMonthToLabel, monthLabelToIso } from './appointmentTrendSchema.js';
+import { TIME_OF_DAY_FIELDS, normaliseTimeOfDay } from '../utils/telephonyTimeOfDay.js';
 
 /**
  * Browser-safe storage contracts for the smaller national-data datasets.
@@ -16,7 +17,7 @@ export const ONLINE_CONSULTATIONS_TREND_SCHEMA_ID =
 export const WORKFORCE_SNAPSHOT_SCHEMA_ID = 'caip.app/workforce-client-snapshot';
 export const SUPPLEMENTAL_SCHEMA_VERSION = 1;
 
-export const TELEPHONY_TREND_LAYOUT = Object.freeze([
+const TELEPHONY_BASE_TREND_LAYOUT = Object.freeze([
   'pcnCode',
   'listSize',
   'inboundCalls',
@@ -26,6 +27,16 @@ export const TELEPHONY_TREND_LAYOUT = Object.freeze([
   'missed',
   'callbackMade',
 ]);
+
+// Table 4b time-of-day fields (June 2026 onwards) are appended so the original
+// positions are unchanged. Months without Table 4b pack them as nulls.
+export const TELEPHONY_TREND_LAYOUT = Object.freeze([
+  ...TELEPHONY_BASE_TREND_LAYOUT,
+  ...TIME_OF_DAY_FIELDS,
+]);
+
+// Artifacts written before the time-of-day fields existed remain readable.
+const TELEPHONY_TREND_LAYOUTS = Object.freeze([TELEPHONY_TREND_LAYOUT, TELEPHONY_BASE_TREND_LAYOUT]);
 
 export const ONLINE_CONSULTATIONS_TREND_LAYOUT = Object.freeze([
   'pcnCode',
@@ -37,7 +48,7 @@ export const ONLINE_CONSULTATIONS_TREND_LAYOUT = Object.freeze([
   'participation',
 ]);
 
-const TELEPHONY_COUNT_FIELDS = Object.freeze(TELEPHONY_TREND_LAYOUT.slice(2));
+const TELEPHONY_COUNT_FIELDS = Object.freeze(TELEPHONY_BASE_TREND_LAYOUT.slice(2));
 const ONLINE_CONSULTATIONS_COUNT_FIELDS = Object.freeze(
   ONLINE_CONSULTATIONS_TREND_LAYOUT.slice(1, 6),
 );
@@ -131,6 +142,9 @@ const cloneTelephonyPractice = (practice, dataMonth, enrichment) => ({
   listSize: resolveSupplementalListSize(practice, dataMonth, enrichment),
   waitTimeData: practice.waitTimeData == null ? null : { ...practice.waitTimeData },
   missedWaitData: practice.missedWaitData == null ? null : { ...practice.missedWaitData },
+  ...(hasOwn(practice, 'timeOfDayData')
+    ? { timeOfDayData: normaliseTimeOfDay(practice.timeOfDayData) }
+    : {}),
 });
 
 export function buildTelephonySnapshot(monthData, enrichment = {}) {
@@ -203,10 +217,12 @@ export function buildWorkforceSnapshot(monthData) {
 }
 
 export function packTelephonyTrendRecord(practice) {
+  const timeOfDay = normaliseTimeOfDay(practice?.timeOfDayData);
   return [
     textOrEmpty(practice?.pcnCode),
     finiteOrNull(practice?.listSize),
     ...TELEPHONY_COUNT_FIELDS.map((field) => finiteOrNull(practice?.[field])),
+    ...TIME_OF_DAY_FIELDS.map((field) => timeOfDay?.[field] ?? null),
   ];
 }
 
@@ -233,7 +249,10 @@ export function buildTelephonyTrendArtifact(snapshotOrMonthData, enrichment = {}
 }
 
 export function hydrateTelephonyTrendRecord(odsCode, packedRecord) {
-  if (!Array.isArray(packedRecord) || packedRecord.length !== TELEPHONY_TREND_LAYOUT.length) {
+  if (
+    !Array.isArray(packedRecord)
+    || !TELEPHONY_TREND_LAYOUTS.some((layout) => layout.length === packedRecord.length)
+  ) {
     throw new Error(
       `Invalid telephony trend record for ${odsCode}: expected ${TELEPHONY_TREND_LAYOUT.length} values`,
     );
@@ -248,6 +267,10 @@ export function hydrateTelephonyTrendRecord(odsCode, packedRecord) {
     missed,
     callbackMade,
   ] = packedRecord;
+  const timeOfDayValues = packedRecord.slice(TELEPHONY_BASE_TREND_LAYOUT.length);
+  const timeOfDayData = normaliseTimeOfDay(Object.fromEntries(
+    TIME_OF_DAY_FIELDS.map((field, index) => [field, timeOfDayValues[index]]),
+  ));
   return {
     odsCode,
     pcnCode: textOrEmpty(pcnCode),
@@ -264,6 +287,7 @@ export function hydrateTelephonyTrendRecord(odsCode, packedRecord) {
     callbackMade: finiteOrNull(callbackMade),
     callbackMadePct: ratio(finiteOrNull(callbackMade), finiteOrNull(callbackRequested)),
     inboundCallsPer1000: perThousand(finiteOrNull(inboundCalls), finiteOrNull(listSize)),
+    timeOfDayData,
   };
 }
 
@@ -351,6 +375,7 @@ export function summariseTelephonyNational(national) {
   const callbackRequested = finiteOrNull(national.callbackRequested);
   const missed = finiteOrNull(national.missed);
   const callbackMade = finiteOrNull(national.callbackMade);
+  const timeOfDay = normaliseTimeOfDay(national.timeOfDay);
   return {
     inboundCalls,
     answered,
@@ -363,6 +388,8 @@ export function summariseTelephonyNational(national) {
     missedPct: ratio(missed, inboundCalls),
     callbackMade,
     callbackMadePct: ratio(callbackMade, callbackRequested),
+    // Months before the June 2026 release have no Table 4b national row.
+    ...(timeOfDay ? { timeOfDay } : {}),
   };
 }
 
@@ -440,6 +467,21 @@ const validateNonNegative = (value, context, errors) => {
   }
 };
 
+const validateTimeOfDay = (value, context, errors) => {
+  if (value === undefined || value === null) return;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    errors.push(`${context} must be an object or null`);
+    return;
+  }
+  TIME_OF_DAY_FIELDS.forEach((field) => {
+    const fieldValue = value[field] ?? null;
+    validateNonNegative(fieldValue, `${context}.${field}`, errors);
+    if (field.endsWith('Pct') && fieldValue !== null && fieldValue > 1) {
+      errors.push(`${context}.${field} must be a fraction between 0 and 1`);
+    }
+  });
+};
+
 export function validateTelephonySnapshot(snapshot) {
   const errors = [];
   if (!validateHeader(snapshot, TELEPHONY_SNAPSHOT_SCHEMA_ID, 'telephony snapshot', errors)) {
@@ -451,6 +493,7 @@ export function validateTelephonySnapshot(snapshot) {
     TELEPHONY_COUNT_FIELDS.forEach((field) => {
       validateNonNegative(practice[field] ?? null, `${practice.odsCode}.${field}`, errors);
     });
+    validateTimeOfDay(practice.timeOfDayData, `${practice.odsCode}.timeOfDayData`, errors);
   });
   if (snapshot.national !== null && typeof snapshot.national !== 'object') {
     errors.push('telephony snapshot national must be an object or null');
@@ -524,8 +567,9 @@ const sameLayout = (actual, expected) => (
   && actual.every((value, index) => value === expected[index])
 );
 
-const validateTrendRecords = (artifact, schema, layout, dataset, errors) => {
+const validateTrendRecords = (artifact, schema, layouts, dataset, errors) => {
   if (!validateHeader(artifact, schema, `${dataset} trend`, errors)) return;
+  const layout = layouts.find((candidate) => sameLayout(artifact.layout, candidate)) || layouts[0];
   if (!sameLayout(artifact.layout, layout)) errors.push(`${dataset} trend layout does not match`);
   if (!artifact.records || typeof artifact.records !== 'object' || Array.isArray(artifact.records)) {
     errors.push(`${dataset} trend records must be an ODS-keyed object`);
@@ -554,7 +598,7 @@ export function validateTelephonyTrendArtifact(artifact) {
   validateTrendRecords(
     artifact,
     TELEPHONY_TREND_SCHEMA_ID,
-    TELEPHONY_TREND_LAYOUT,
+    TELEPHONY_TREND_LAYOUTS,
     'telephony',
     errors,
   );
@@ -566,7 +610,7 @@ export function validateOnlineConsultationsTrendArtifact(artifact) {
   validateTrendRecords(
     artifact,
     ONLINE_CONSULTATIONS_TREND_SCHEMA_ID,
-    ONLINE_CONSULTATIONS_TREND_LAYOUT,
+    [ONLINE_CONSULTATIONS_TREND_LAYOUT],
     'online-consultations',
     errors,
   );

@@ -1,0 +1,39 @@
+import React from 'react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import NhsDataNotes from '../src/components/ui/NhsDataNotes.jsx';
+import { getNhsDataNotes } from '../src/constants/nhsDataNotes.js';
+
+describe('NHS England data notes strip', () => {
+  it('shows each note for the month with its title and summary', () => {
+    render(<NhsDataNotes notes={getNhsDataNotes({ months: ['August 2026'], datasets: ['online-consultations'] })} />);
+
+    const strip = screen.getByTestId('nhs-data-notes');
+    expect(within(strip).getByText('Reduction in total number of registered patients.')).toBeTruthy();
+    expect(strip.textContent).toMatch(/declined by 198,600 in August 2026/);
+    expect(within(strip).getByText('Incomplete data submissions for August.')).toBeTruthy();
+    expect(strip.textContent).toMatch(/EConsult, EvergreenLife, iPlato, Rapid Health and Silicon Practice/);
+  });
+
+  it('keeps the longer explanation behind a toggle so the strip stays small', async () => {
+    const user = userEvent.setup();
+    render(<NhsDataNotes notes={getNhsDataNotes({ months: ['August 2026'], datasets: ['online-consultations'] })} />);
+
+    const strip = screen.getByTestId('nhs-data-notes');
+    expect(strip.textContent).not.toMatch(/refreshed time series/);
+
+    await user.click(within(strip).getByRole('button', { name: 'More' }));
+    expect(strip.textContent).toMatch(/complete August submissions from EvergreenLife, iPlato and Silicon Practice/);
+    expect(strip.textContent).toMatch(/refreshed time series when September’s data is published/);
+
+    await user.click(within(strip).getByRole('button', { name: 'Less' }));
+    expect(strip.textContent).not.toMatch(/refreshed time series/);
+  });
+
+  it('renders nothing when the month has no notes', () => {
+    const { container } = render(<NhsDataNotes notes={getNhsDataNotes({ months: ['July 2026'] })} />);
+    expect(container.innerHTML).toBe('');
+  });
+});

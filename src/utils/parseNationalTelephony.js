@@ -263,6 +263,10 @@ function isNationalSummaryRow(row, odsCode, gpName) {
 /**
  * Calculate the average/dominant wait time bin
  * Returns the bin with the highest percentage
+ *
+ * NHS England publishes wait times as less than 1, 1-2, 2-5 and longer than 5
+ * minutes. The last two bins are stored under the historical field names
+ * twoToThreeMin and threeToFourMin.
  */
 export function getAverageWaitTimeBin(waitTimeData) {
   if (!waitTimeData) return 'Unknown';
@@ -270,15 +274,11 @@ export function getAverageWaitTimeBin(waitTimeData) {
   const bins = [
     { label: 'Less than 1 minute', pct: waitTimeData.lessThan1MinPct || 0 },
     { label: '1-2 minutes', pct: waitTimeData.oneToTwoMinPct || 0 },
-    { label: '2-3 minutes', pct: waitTimeData.twoToThreeMinPct || 0 },
+    { label: '2-5 minutes', pct: waitTimeData.twoToThreeMinPct || 0 },
   ];
 
-  // Add 3+ or 3-4 depending on what's available
   if (waitTimeData.threeToFourMinPct !== undefined) {
-    bins.push({ label: '3-4 minutes', pct: waitTimeData.threeToFourMinPct || 0 });
-  }
-  if (waitTimeData.threePlusMinPct !== undefined) {
-    bins.push({ label: '3+ minutes', pct: waitTimeData.threePlusMinPct || 0 });
+    bins.push({ label: '5+ minutes', pct: waitTimeData.threeToFourMinPct || 0 });
   }
 
   const maxBin = bins.reduce((max, bin) => bin.pct > max.pct ? bin : max, bins[0]);

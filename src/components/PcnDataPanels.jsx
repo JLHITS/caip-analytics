@@ -1,7 +1,8 @@
 import React from 'react';
-import { Phone, PhoneMissed, PhoneCall, Monitor, UserCheck, Users, Activity } from 'lucide-react';
+import { Phone, PhoneMissed, PhoneCall, Monitor, UserCheck, Users, Activity, Clock, Sunrise, PhoneIncoming, Gauge } from 'lucide-react';
 import MetricCard from './ui/MetricCard';
 import { formatMetricValue } from '../utils/demandCapacityMetrics';
+import { PEAK_HOURS_LABEL, summariseTimeOfDay } from '../utils/telephonyTimeOfDay';
 
 /**
  * Inline PCN-aggregated panels for the delegated national tabs (Telephony,
@@ -77,7 +78,7 @@ export function PcnMemberBreakdown({ rows }) {
   );
 }
 
-export function PcnTelephonyPanel({ record, memberRows, pcnListSize }) {
+export function PcnTelephonyPanel({ record, memberRows, pcnListSize, nationalTimeOfDay = null }) {
   if (!record || record.inboundCalls === 0) {
     return (
       <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500">
@@ -88,6 +89,11 @@ export function PcnTelephonyPanel({ record, memberRows, pcnListSize }) {
     );
   }
   const callsPer1000 = pcnListSize > 0 ? (record.inboundCalls / pcnListSize) * 1000 : null;
+  // Table 4b time-of-day figures (June 2026 onwards), pooled across the PCN.
+  const timeOfDay = summariseTimeOfDay(record.timeOfDayData);
+  const nationalTod = summariseTimeOfDay(nationalTimeOfDay);
+  const memberTimeOfDay = (r) => summariseTimeOfDay(r.telephony?.timeOfDayData);
+  const englandSubtext = (value) => `England ${formatMetricValue(pctFromFraction(value), 'percent1')}`;
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -96,6 +102,20 @@ export function PcnTelephonyPanel({ record, memberRows, pcnListSize }) {
         <MetricCard title="Missed" value={formatMetricValue(pctFromFraction(record.missedPct), 'percent1')} subtext={`${record.missed.toLocaleString()} calls`} icon={PhoneMissed} className={pctFromFraction(record.missedPct) > 10 ? 'border-red-200 bg-red-50' : 'border-amber-200 bg-amber-50'} color={pctFromFraction(record.missedPct) > 10 ? 'text-red-700' : 'text-amber-700'} />
         <MetricCard title="Calls / 1000" value={callsPer1000 == null ? 'N/A' : formatMetricValue(callsPer1000, 'decimal1')} subtext="Per registered patients" icon={Activity} className="border-indigo-200 bg-indigo-50" color="text-indigo-700" />
       </div>
+      {timeOfDay && (
+        <div className="space-y-3" data-testid="pcn-time-of-day">
+          <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <Sunrise size={16} className="text-amber-500" aria-hidden="true" />
+            Time of day — core hours (8am–6:30pm) vs {PEAK_HOURS_LABEL}
+          </h4>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <MetricCard title="Core hours: answered within 2 min" value={formatMetricValue(pctFromFraction(timeOfDay.core.within2MinPct), 'percent1')} subtext={englandSubtext(nationalTod?.core.within2MinPct)} icon={Clock} className="border-blue-200 bg-blue-50" color="text-blue-700" />
+            <MetricCard title={`${PEAK_HOURS_LABEL}: answered within 2 min`} value={formatMetricValue(pctFromFraction(timeOfDay.peak.within2MinPct), 'percent1')} subtext={englandSubtext(nationalTod?.peak.within2MinPct)} icon={Sunrise} className="border-amber-200 bg-amber-50" color="text-amber-700" />
+            <MetricCard title={`${PEAK_HOURS_LABEL} answer rate`} value={formatMetricValue(pctFromFraction(timeOfDay.peak.answerRate), 'percent1')} subtext={`Core hours ${formatMetricValue(pctFromFraction(timeOfDay.core.answerRate), 'percent1')} · ${englandSubtext(nationalTod?.peak.answerRate)}`} icon={PhoneIncoming} className="border-green-200 bg-green-50" color="text-green-700" />
+            <MetricCard title="Morning peak share" value={formatMetricValue(pctFromFraction(timeOfDay.peakShareOfCore), 'percent1')} subtext={`of core-hours calls arrive ${PEAK_HOURS_LABEL}${Number.isFinite(timeOfDay.peakIntensity) ? ` (${timeOfDay.peakIntensity.toFixed(1)}× an average hour)` : ''}`} icon={Gauge} className="border-purple-200 bg-purple-50" color="text-purple-700" />
+          </div>
+        </div>
+      )}
       <MemberTable
         title="Member practices — telephony"
         rows={memberRows.filter((r) => r.telephony)}
@@ -105,6 +125,11 @@ export function PcnTelephonyPanel({ record, memberRows, pcnListSize }) {
           { key: 'inbound', header: 'Inbound', align: 'right', render: (r) => (r.telephony?.inboundCalls || 0).toLocaleString() },
           { key: 'answered', header: 'Answered %', align: 'right', render: (r) => formatMetricValue(pctFromFraction(r.telephony?.answeredPct), 'percent1') },
           { key: 'missed', header: 'Missed %', align: 'right', render: (r) => formatMetricValue(pctFromFraction(r.telephony?.missedPct), 'percent1') },
+          ...(timeOfDay ? [
+            { key: 'peakAnswerRate', header: `${PEAK_HOURS_LABEL} answered %`, align: 'right', render: (r) => formatMetricValue(pctFromFraction(memberTimeOfDay(r)?.peak.answerRate), 'percent1') },
+            { key: 'peakWithin2', header: `${PEAK_HOURS_LABEL} ≤2 min %`, align: 'right', render: (r) => formatMetricValue(pctFromFraction(memberTimeOfDay(r)?.peak.within2MinPct), 'percent1') },
+            { key: 'coreWithin2', header: 'Core ≤2 min %', align: 'right', render: (r) => formatMetricValue(pctFromFraction(memberTimeOfDay(r)?.core.within2MinPct), 'percent1') },
+          ] : []),
         ]}
       />
     </div>

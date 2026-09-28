@@ -27,6 +27,7 @@ import {
   summarizeRoleMapping,
 } from '../src/utils/workforceParser.js';
 import { parseUrgencyWaitTable } from '../src/utils/gpadUrgencyTables.js';
+import { parseTimeOfDayTable } from '../src/utils/telephonyTimeOfDay.js';
 import {
   abortAppointmentTrendBuild,
   createAppointmentTrendBuild,
@@ -625,8 +626,12 @@ function parseTelephonyFile(filePath) {
     });
   }
 
-  // Parse Table 4 for wait times
-  const table4Sheet = workbook.Sheets['Table 4'];
+  // Parse Table 4 for wait times. From the June 2026 release NHS England split it
+  // into Table 4a (the same answered-call wait/duration layout) and Table 4b (time
+  // of day). A missing sheet must fail rather than publish every practice without
+  // wait times, which is what happened to June and July 2026 before this check.
+  const table4Sheet = workbook.Sheets['Table 4'] || workbook.Sheets['Table 4a'];
+  if (!table4Sheet) throw new Error('Answered-call wait time sheet (Table 4 or Table 4a) is missing');
   const table4Raw = XLSX.utils.sheet_to_json(table4Sheet, { header: 1 });
   const table4Data = {};
 
@@ -690,14 +695,30 @@ function parseTelephonyFile(filePath) {
     };
   }
 
+  // Parse Table 4b: calls answered within two minutes by time of day. Published
+  // from the June 2026 release; earlier months omit the keys so their output is
+  // unchanged.
+  const table4bSheet = workbook.Sheets['Table 4b'];
+  const timeOfDay = table4bSheet
+    ? parseTimeOfDayTable(
+      XLSX.utils.sheet_to_json(table4bSheet, { header: 1 }),
+      { isPracticeCode: isValidPracticeOdsCode },
+    )
+    : null;
+
   // Merge wait time data - use waitTimeData and missedWaitData to match component expectations
   const enrichedPractices = practices.map(p => ({
     ...p,
     waitTimeData: table4Data[p.odsCode] || null,
     missedWaitData: table5Data[p.odsCode] || null,
+    ...(timeOfDay ? { timeOfDayData: timeOfDay.byOds[p.odsCode] || null } : {}),
   }));
 
-  return { dataMonth, practices: enrichedPractices, national: nationalData };
+  const national = timeOfDay && nationalData
+    ? { ...nationalData, timeOfDay: timeOfDay.national }
+    : nationalData;
+
+  return { dataMonth, practices: enrichedPractices, national };
 }
 
 function isNationalTelephonySummaryRow(row, odsCode, gpName) {

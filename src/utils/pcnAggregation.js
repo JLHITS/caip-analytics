@@ -19,6 +19,7 @@
 
 import { aggregateWorkforcePractices } from './workforceParser.js';
 import { summariseUrgencyWait } from './gpadUrgencyTables.js';
+import { aggregateTimeOfDay } from './telephonyTimeOfDay.js';
 
 export const PCN_ODS_PREFIX = 'PCN-';
 
@@ -244,6 +245,8 @@ export function aggregateTelephonyRecord(members, meta = {}) {
     missedPct: c.inboundCalls > 0 ? c.missed / c.inboundCalls : 0,
     waitTimeData: aggregateTelephonyBins(present, (m) => m.waitTimeData),
     missedWaitData: aggregateTelephonyBins(present, (m) => m.missedWaitData),
+    // Table 4b (June 2026 onwards): pooled calls by time of day.
+    timeOfDayData: aggregateTimeOfDay(present.map((m) => m.timeOfDayData)),
   };
 }
 

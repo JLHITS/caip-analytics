@@ -6,6 +6,7 @@ import { populationMonthFromFilename } from '../scripts/lib/populationFiles.js';
 test('population filenames accept abbreviated and full month names', () => {
   assert.equal(populationMonthFromFilename('PracPopJan26.csv'), 'January 2026');
   assert.equal(populationMonthFromFilename('PracPopJuly26.csv'), 'July 2026');
+  assert.equal(populationMonthFromFilename('PracPopAug26.csv'), 'August 2026');
 });
 
 test('legacy yearless population filenames retain their 2025 mapping', () => {

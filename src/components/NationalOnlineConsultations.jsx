@@ -32,6 +32,7 @@ import {
 } from '../utils/parseOnlineConsultations';
 import { loadOnlineConsultationsDataSet } from '../data/supplementalDataRepository';
 import { getCompetitionRank } from '../utils/rankingUtils';
+import { getAffectedSuppliers, getNhsDataNotes } from '../constants/nhsDataNotes';
 
 // Register Chart.js components
 ChartJS.register(
@@ -49,17 +50,8 @@ ChartJS.register(
 
 const NHS_OC_SUPPORTING_INFO_URL = 'https://digital.nhs.uk/data-and-information/publications/statistical/submissions-via-online-consultation-systems-in-general-practice/submissions-via-online-consultation-systems-in-general-practice-supporting-information';
 
-/**
- * Months where NHS England flagged the collection as incomplete. Practices using
- * an affected supplier are under-counted, which is the most common reason a
- * published figure is lower than a practice's own system.
- */
-const DATA_QUALITY_NOTES = {
-  'April 2026': {
-    title: 'Incomplete data for April 2026',
-    detail: 'NHSE received partial submissions for April 2026 from EConsult, iPlato and Klinik, so data for practices using these systems will be incomplete.',
-  },
-};
+// The collection records practices whose supplier sent nothing as "No Data".
+const isNoDataSupplier = (supplier) => /^no data$/i.test(String(supplier).trim());
 
 const supplierList = (practice) => {
   const suppliers = Array.isArray(practice?.suppliers) && practice.suppliers.length > 0
@@ -94,7 +86,17 @@ const MonthScopeNote = ({ month, comparisonMonth }) => (
  */
 const OcSourceNote = ({ month, practice, previousMonth, previousPractice }) => {
   const suppliers = supplierList(practice);
-  const qualityNote = DATA_QUALITY_NOTES[month];
+  // Months NHS England flagged as an incomplete collection. Practices using an
+  // affected supplier are under-counted, which is the most common reason a
+  // published figure is lower than a practice's own system.
+  const qualityNote = getNhsDataNotes({ months: [month], datasets: ['online-consultations'] })
+    .find(note => note.affectedSuppliers);
+  const affectedSuppliers = getAffectedSuppliers({
+    month,
+    dataset: 'online-consultations',
+    suppliers,
+  });
+  const noSupplierData = suppliers.length > 0 && suppliers.every(isNoDataSupplier);
   // Participation is the collection's own flag for "this practice's submissions
   // are not (fully) in this month's figures", and it travels on the compact
   // history records as well as the full snapshot.
@@ -131,9 +133,19 @@ const OcSourceNote = ({ month, practice, previousMonth, previousPractice }) => {
             </p>
           )}
 
+          {participating && noSupplierData && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+              NHS England received no online consultation data from this practice&apos;s supplier for {month},
+              so it shows no submissions. This reflects a missing supplier return, not a lack of demand.
+            </p>
+          )}
+
           {qualityNote && (
             <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
-              <span className="font-semibold">{qualityNote.title}.</span> {qualityNote.detail}
+              <span className="font-semibold">{qualityNote.title}.</span>{' '}
+              {affectedSuppliers.length > 0
+                ? `This practice's supplier (${affectedSuppliers.join(', ')}) sent NHS England incomplete data for ${month}, so these figures are likely to be understated.`
+                : qualityNote.summary}
             </p>
           )}
 
@@ -783,17 +795,6 @@ const NationalOnlineConsultations = ({
             </div>
           </div>
         </Card>
-      )}
-
-      {/* Months NHS England flagged as an incomplete collection */}
-      {DATA_QUALITY_NOTES[selectedMonth] && (
-        <div className="flex items-start gap-3 p-4 bg-amber-50 border border-amber-300 rounded-lg">
-          <Info size={20} className="text-amber-600 flex-shrink-0 mt-0.5" />
-          <div className="text-sm text-amber-900">
-            <p className="font-semibold mb-1">{DATA_QUALITY_NOTES[selectedMonth].title}</p>
-            <p className="text-amber-800">{DATA_QUALITY_NOTES[selectedMonth].detail}</p>
-          </div>
-        </div>
       )}
 
       {!hideSearch && (

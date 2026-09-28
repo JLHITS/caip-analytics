@@ -137,6 +137,32 @@ test('telephony aggregation returns null when no member has data', () => {
   assert.equal(aggregateTelephonyRecord([]), null);
 });
 
+test('telephony aggregation pools time-of-day figures, weighting rates by answered calls', () => {
+  const tod = (peakAnswered, peakWithin2MinPct) => ({
+    totalInbound: 1000,
+    totalAnswered: 800,
+    totalWithin2MinPct: 0.6,
+    coreInbound: 900,
+    coreAnswered: 750,
+    coreWithin2MinPct: 0.6,
+    peakInbound: 300,
+    peakAnswered,
+    peakWithin2MinPct,
+  });
+  const members = [
+    { odsCode: 'A1', inboundCalls: 1000, answered: 800, missed: 100, timeOfDayData: tod(100, 0.9) },
+    { odsCode: 'A2', inboundCalls: 1000, answered: 800, missed: 100, timeOfDayData: tod(300, 0.5) },
+    // A May 2026 record has no Table 4b figures and contributes none.
+    { odsCode: 'A3', inboundCalls: 500, answered: 400, missed: 50 },
+  ];
+  const agg = aggregateTelephonyRecord(members, { pcnCode: 'U00001', pcnName: 'Test PCN' });
+  assert.equal(agg.timeOfDayData.practicesWithData, 2);
+  assert.equal(agg.timeOfDayData.peakInbound, 600);
+  assert.equal(agg.timeOfDayData.peakAnswered, 400);
+  assert.equal(agg.timeOfDayData.peakWithin2MinPct, (100 * 0.9 + 300 * 0.5) / 400);
+  assert.equal(aggregateTelephonyRecord([members[2]]).timeOfDayData, null);
+});
+
 test('OC aggregation sums submissions and recomputes per-1000 + clinical split', () => {
   const members = [
     { odsCode: 'A1', pcnCode: 'U00001', pcnName: 'P', submissions: 500, clinicalSubmissions: 300, adminSubmissions: 150, listSize: 5000 },

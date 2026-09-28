@@ -20,6 +20,7 @@ import MetricCard from './ui/MetricCard';
 import Toast from './ui/Toast';
 import NationalLoader from './ui/NationalLoader';
 import SubscribeButton from './ui/SubscribeButton';
+import NhsDataNotes from './ui/NhsDataNotes';
 import NationalTelephony from './NationalTelephony';
 import NationalOnlineConsultations from './NationalOnlineConsultations';
 import NationalWorkforce from './NationalWorkforce';
@@ -78,6 +79,7 @@ import {
 } from '../constants/caipAnalysisInfo';
 import { NHS_BLUE, NHS_GREEN, NHS_RED, NHS_AMBER, GP_BAND_RED, GP_BAND_AMBER, GP_BAND_GREEN, GP_BAND_BLUE } from '../constants/colors';
 import { COMPARISON_COLORS } from '../constants/colors';
+import { NHS_DATA_DATASETS, getNhsDataNotes } from '../constants/nhsDataNotes';
 import { commonOptions, donutOptions, gpBandOptions } from '../constants/chartConfigs';
 
 /**
@@ -435,7 +437,7 @@ const NationalDemandCapacity = ({
   const appointmentSnapshotOrderRef = useRef([]);
   const [appointmentSnapshotError, setAppointmentSnapshotError] = useState(null);
   const [appointmentSnapshotRetry, setAppointmentSnapshotRetry] = useState(0);
-  const [selectedMonth, setSelectedMonth] = useState(() => MONTHS_NEWEST_FIRST[0] || 'July 2026');
+  const [selectedMonth, setSelectedMonth] = useState(() => MONTHS_NEWEST_FIRST[0] || 'August 2026');
   const compareMode = true; // Always compare with previous months
   const defaultEndMonth = MONTHS_NEWEST_FIRST[0];
   const defaultStartMonth = MONTHS_NEWEST_FIRST[Math.min(11, MONTHS_NEWEST_FIRST.length - 1)];
@@ -953,6 +955,18 @@ const NationalDemandCapacity = ({
     endMonth: customEndMonth,
     months: MONTHS_ORDERED,
   }), [timeRangePreset, customStartMonth, customEndMonth]);
+
+  // NHS England publication notes for the figures on the active tab. Dataset tabs
+  // show the selected month; the multi-month tabs show every month in the range.
+  const activeNhsDataNotes = useMemo(() => {
+    if (NHS_DATA_DATASETS.includes(activeSubTab)) {
+      return getNhsDataNotes({ months: [selectedMonth], datasets: [activeSubTab] });
+    }
+    if (['trends', 'forecasting', 'compare'].includes(activeSubTab)) {
+      return getNhsDataNotes({ months: timeRangeMonths });
+    }
+    return getNhsDataNotes({ months: [selectedMonth] });
+  }, [activeSubTab, selectedMonth, timeRangeMonths]);
 
   const requestEntityAppointmentSeries = useCallback((entity, months, options = {}) => {
     if (entity?.isPcnAggregate) {
@@ -2869,6 +2883,9 @@ const NationalDemandCapacity = ({
           );
         })}
       </div>
+
+      {/* NHS England notes on the data behind the active tab (practices and PCNs) */}
+      {selectedPractice && <NhsDataNotes notes={activeNhsDataNotes} />}
 
       {/* No Practice Selected Message - z-0 ensures it stays below search dropdown */}
       {!selectedPractice && (
@@ -6562,6 +6579,7 @@ const NationalDemandCapacity = ({
           record={pcnTelephonyRecord}
           memberRows={pcnMemberRows}
           pcnListSize={selectedEntityForMonth?.listSize || 0}
+          nationalTimeOfDay={telephonyData?.[selectedMonth]?.national?.timeOfDay || null}
         />
       )}
 
