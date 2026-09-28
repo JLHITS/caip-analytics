@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Line, Bar, Doughnut } from 'react-chartjs-2';
 import {
   Search, X, Loader2, Calendar, Phone, Monitor, TrendingUp, Users,
@@ -27,7 +27,6 @@ import NationalWorkforce from './NationalWorkforce';
 import WorkforceComparisonTable from './workforce/WorkforceComparisonTable';
 import { PcnMemberBreakdown, PcnTelephonyPanel, PcnOnlineConsultationsPanel, PcnWorkforcePanel } from './PcnDataPanels';
 import CAIPConsentModal from './modals/CAIPConsentModal';
-import SimpleMarkdown from './markdown/SimpleMarkdown';
 
 // Utility imports
 import { searchAppointmentPractices } from '../utils/parseNationalAppointments';
@@ -81,6 +80,8 @@ import { NHS_BLUE, NHS_GREEN, NHS_RED, NHS_AMBER, GP_BAND_RED, GP_BAND_AMBER, GP
 import { COMPARISON_COLORS } from '../constants/colors';
 import { NHS_DATA_DATASETS, getNhsDataNotes } from '../constants/nhsDataNotes';
 import { commonOptions, donutOptions, gpBandOptions } from '../constants/chartConfigs';
+
+const NationalAnalysisReport = lazy(() => import('./analysis/NationalAnalysisReport'));
 
 /**
  * National Demand & Capacity Analysis Component
@@ -4770,91 +4771,30 @@ const NationalDemandCapacity = ({
           ANALYSIS TAB (AI-Generated)
           ======================================== */}
       {activeSubTab === 'analysis' && selectedPractice && aiReport && (
-        <div className="space-y-6">
-          {/* Analysis Header Card */}
-          <Card className="bg-gradient-to-br from-purple-50 to-indigo-50 border-purple-200">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-gradient-to-br from-purple-500 to-indigo-600 rounded-lg">
-                  <Sparkles className="text-white" size={24} />
-                </div>
-                <div>
-                  <h3 className="font-bold text-purple-800">CAIP Analysis</h3>
-                  <p className="text-sm text-purple-600">
-                    AI-powered demand & capacity analysis for {selectedEntityForMonth.gpName}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {savedAnalysis?.generatedAt && (
-                  <span className="text-xs text-purple-500">
-                    Generated: {new Date(savedAnalysis.generatedAt).toLocaleDateString()}
-                  </span>
-                )}
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(aiReport);
-                    setToast({ type: 'success', message: 'Copied to clipboard' });
-                  }}
-                  className="p-2 text-purple-600 hover:bg-purple-100 rounded-lg transition-colors"
-                  title="Copy to clipboard"
-                >
-                  <Copy size={16} />
-                </button>
-                <button
-                  onClick={() => setIsAiMinimized(!isAiMinimized)}
-                  className="p-2 text-purple-600 hover:bg-purple-100 rounded-lg transition-colors"
-                  title={isAiMinimized ? 'Expand' : 'Minimize'}
-                >
-                  {isAiMinimized ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-                </button>
-              </div>
-            </div>
-          </Card>
-
-          {/* Stale Analysis Banner */}
-          {isAnalysisStale && (
-            <div className="flex items-center gap-3 p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800">
-              <Info size={18} className="shrink-0" />
-              <div className="flex-1">
-                <p className="text-sm font-medium">Analysis may be outdated</p>
-                <p className="text-xs opacity-75">The analysis model has been updated since this was generated. Contact your administrator for a refreshed analysis.</p>
-              </div>
-            </div>
-          )}
-
-          {/* Analysis Content */}
-          {!isAiMinimized && (
-            <Card>
-              <div className="prose prose-sm prose-purple max-w-none">
-                <SimpleMarkdown
-                  text={aiReport}
-                  metrics={practiceMetrics ? {
-                    gpApptOrOCPerDayPct: practiceMetrics.gpApptOrOCPerDayPct,
-                    sameDayPct: practiceMetrics.sameDayPct,
-                    urgentSameDayPct: practiceMetrics.urgentSameDayPct,
-                    nonUrgentWithin14DaysPct: practiceMetrics.nonUrgentWithin14DaysPct,
-                    dnaRate: practiceMetrics.dnaPct,
-                    missedCallPct: practiceMetrics.missedCallPct,
-                    gpPerThousand: workforceMetrics?.patientsPerGpWte > 0 ? 1000 / workforceMetrics.patientsPerGpWte : null,
-                  } : null}
-                  percentiles={practiceMetrics && nationalMetricArrays ? {
-                    gpApptOrOCPerDayPctPctl: calculatePercentile(practiceMetrics.gpApptOrOCPerDayPct, nationalMetricArrays.gpApptOrOCPerDayPct),
-                    sameDayPctPctl: calculatePercentile(practiceMetrics.sameDayPct, nationalMetricArrays.sameDayPct),
-                    urgentSameDayPctPctl: calculatePercentile(practiceMetrics.urgentSameDayPct, nationalMetricArrays.urgentSameDayPct),
-                    nonUrgentWithin14DaysPctPctl: calculatePercentile(practiceMetrics.nonUrgentWithin14DaysPct, nationalMetricArrays.nonUrgentWithin14DaysPct),
-                    dnaRatePctl: calculatePercentile(practiceMetrics.dnaPct, nationalMetricArrays.dnaPct),
-                    missedCallPctPctl: calculatePercentile(practiceMetrics.missedCallPct, nationalMetricArrays.missedCallPct),
-                    gpPerThousandPctl: workforceMetrics?.patientsPerGpWte > 0
-                      ? calculatePercentile(1000 / workforceMetrics.patientsPerGpWte, nationalMetricArrays.patientsPerGpWte?.map(v => v > 0 ? 1000 / v : null).filter(v => v != null))
-                      : null,
-                  } : null}
-                />
-              </div>
-            </Card>
-          )}
-
-        </div>
+        <Suspense fallback={<Card><p role="status" className="text-slate-600">Loading analysis report…</p></Card>}>
+          <NationalAnalysisReport
+            text={aiReport}
+            practiceName={selectedEntityForMonth.gpName}
+            odsCode={selectedEntityForMonth.odsCode}
+            generatedAt={savedAnalysis?.generatedAt}
+            analysisMonth={savedAnalysis?.month}
+            metricMonth={selectedMonth}
+            metrics={practiceMetrics}
+            nationalArrays={nationalMetricArrays}
+            workforceMetrics={workforceMetrics}
+            isStale={isAnalysisStale}
+            isMinimized={isAiMinimized}
+            onToggleMinimized={() => setIsAiMinimized(!isAiMinimized)}
+            onCopy={async () => {
+              try {
+                await navigator.clipboard.writeText(aiReport);
+                setToast({ type: 'success', message: 'Analysis copied to clipboard' });
+              } catch {
+                setToast({ type: 'error', message: 'Could not copy the analysis. Please try again.' });
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {/* ========================================
