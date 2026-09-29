@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { adminFetch } from '../../firebase/adminAuth.js';
 import { summarisePracticeAccessAnalytics } from '../../utils/practiceAccessAdminAnalytics.js';
+import { inAnalyticsRange, resolveAnalyticsRange } from '../../utils/adminDashboardAnalytics.js';
 
 const WINDOWS = [
   { value: '7', label: '7 days' },
@@ -64,7 +65,7 @@ function Metric({ icon, label, value, detail, tone = 'blue' }) {
         {React.createElement(icon, { size: 14, 'aria-hidden': true })} {label}
       </div>
       <p className="text-2xl font-bold text-slate-900">{value}</p>
-      {detail && <p className="mt-0.5 text-[11px] text-slate-500">{detail}</p>}
+      {detail && <p className="mt-0.5 text-[11px] text-slate-600">{detail}</p>}
     </div>
   );
 }
@@ -82,12 +83,12 @@ function BreakdownCard({ title, items }) {
             </div>
           ))}
         </dl>
-      ) : <p className="mt-2 text-xs text-slate-400">No data yet</p>}
+      ) : <p className="mt-2 text-xs text-slate-500">No data yet</p>}
     </div>
   );
 }
 
-export default function PracticeAccessAnalytics() {
+export default function PracticeAccessAnalytics({ dateRange, refreshKey } = {}) {
   const [events, setEvents] = useState([]);
   const [feedback, setFeedback] = useState([]);
   const [selfVerifications, setSelfVerifications] = useState([]);
@@ -96,6 +97,7 @@ export default function PracticeAccessAnalytics() {
   const [windowDays, setWindowDays] = useState('30');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [loadedAt, setLoadedAt] = useState(() => new Date());
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -109,6 +111,7 @@ export default function PracticeAccessAnalytics() {
       setSelfVerifications(Array.isArray(data.selfVerifications) ? data.selfVerifications : []);
       setTruncated(data.truncated || { events: false, feedback: false });
       setVolatile(data.volatile === true);
+      setLoadedAt(new Date());
     } catch (loadError) {
       setError(loadError?.message || 'Practice Access analytics could not be loaded.');
     } finally {
@@ -116,16 +119,11 @@ export default function PracticeAccessAnalytics() {
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh, refreshKey]);
 
-  const cutoff = useMemo(() => windowDays === 'all'
-    ? null
-    : new Date(Date.now() - Number(windowDays) * 86_400_000), [windowDays]);
-  const inWindow = useCallback((record) => {
-    if (!cutoff) return true;
-    const date = asDate(record.createdAt);
-    return date ? date >= cutoff : false;
-  }, [cutoff]);
+  const localRange = useMemo(() => resolveAnalyticsRange({ timeframe: windowDays === 'all' ? 'all' : `${windowDays}d`, now: loadedAt }), [windowDays, loadedAt]);
+  const activeRange = dateRange || localRange;
+  const inWindow = useCallback(record => inAnalyticsRange(record.createdAt, activeRange), [activeRange]);
 
   const visibleEvents = useMemo(() => events.filter(inWindow), [events, inWindow]);
   const visibleFeedback = useMemo(() => feedback.filter(inWindow), [feedback, inWindow]);
@@ -150,7 +148,7 @@ export default function PracticeAccessAnalytics() {
   );
 
   return (
-    <section className="space-y-4 rounded-2xl border border-blue-200 bg-gradient-to-br from-white to-blue-50/40 p-4" aria-labelledby="practice-access-analytics-title">
+    <section className="admin-inspector min-w-0 space-y-4 rounded-2xl border border-blue-200 bg-gradient-to-br from-white to-blue-50/40 p-4" aria-labelledby="practice-access-analytics-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 id="practice-access-analytics-title" className="flex items-center gap-2 text-base font-bold text-slate-900">
@@ -162,19 +160,22 @@ export default function PracticeAccessAnalytics() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <select
+          {!dateRange && <select
             value={windowDays}
             onChange={(event) => setWindowDays(event.target.value)}
             aria-label="Practice Access analytics timeframe"
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
           >
             {WINDOWS.map((window) => <option key={window.value} value={window.value}>{window.label}</option>)}
-          </select>
+          </select>}
           <button type="button" onClick={() => void refresh()} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} aria-hidden="true" /> Refresh
           </button>
         </div>
       </div>
+
+      {dateRange && <p className="text-xs text-slate-600">Uses the dashboard reporting period. National organisation filters do not apply to inspector events.</p>}
+      {!activeRange.valid && <p role="alert" className="text-sm text-red-700">Choose a valid reporting period to see inspector activity.</p>}
 
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
       {volatile && (
@@ -209,7 +210,7 @@ export default function PracticeAccessAnalytics() {
       <div className="grid gap-4 xl:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-3 xl:col-span-2">
           <h4 className="mb-2 text-sm font-bold text-slate-800">Practices and websites inspected</h4>
-          <div className="max-h-72 overflow-auto rounded-lg border border-slate-200">
+          <div className="max-h-72 overflow-auto rounded-lg border border-slate-200" tabIndex={0} role="region" aria-label="Inspected practices and websites">
             <table className="w-full text-xs">
               <thead className="sticky top-0 bg-slate-100 text-slate-600">
                 <tr>
@@ -262,7 +263,7 @@ export default function PracticeAccessAnalytics() {
           <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-1 text-xs font-semibold text-red-800"><ThumbsDown size={13} aria-hidden="true" /> {number(analytics.notUseful)} not useful</span>
           <span className="text-xs text-slate-500">{percent(analytics.useful, analytics.useful + analytics.notUseful)} useful · {number(analytics.dismissals)} dismissed</span>
         </div>
-        <div className="max-h-80 overflow-auto rounded-lg border border-slate-200">
+        <div className="max-h-80 overflow-auto rounded-lg border border-slate-200" tabIndex={0} role="region" aria-label="Inspector feedback">
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-slate-100 text-slate-600">
               <tr><th className="px-3 py-2 text-left">Rating</th><th className="px-3 py-2 text-left">Anonymous feedback</th><th className="px-3 py-2 text-left">Report</th><th className="px-3 py-2 text-left">Recorded</th><th className="px-3 py-2 text-left">Email</th></tr>
@@ -304,7 +305,7 @@ export default function PracticeAccessAnalytics() {
           matching failed. The request IP address is retained here for abuse review only, is not shown in any report or
           analytics event, and is deleted after 180 days.
         </p>
-        <div className="max-h-80 overflow-auto rounded-lg border border-amber-200 bg-white">
+        <div className="max-h-80 overflow-auto rounded-lg border border-amber-200 bg-white" tabIndex={0} role="region" aria-label="Self-verified inspections">
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-amber-100/70 text-slate-700">
               <tr>
@@ -355,7 +356,7 @@ export default function PracticeAccessAnalytics() {
 
       <div className="rounded-xl border border-slate-200 bg-white p-3">
         <h4 className="mb-2 text-sm font-bold text-slate-800">Recent interaction detail</h4>
-        <div className="max-h-80 overflow-auto rounded-lg border border-slate-200">
+        <div className="max-h-80 overflow-auto rounded-lg border border-slate-200" tabIndex={0} role="region" aria-label="Recent inspector interactions">
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-slate-100 text-slate-600">
               <tr><th className="px-3 py-2 text-left">When</th><th className="px-3 py-2 text-left">Interaction</th><th className="px-3 py-2 text-left">Practice / website</th><th className="px-3 py-2 text-left">Anonymous use</th><th className="px-3 py-2 text-left">Detail</th></tr>

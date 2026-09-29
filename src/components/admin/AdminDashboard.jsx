@@ -1,121 +1,51 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Bar } from 'react-chartjs-2';
 import {
-  RefreshCw, Download, Activity, Sparkles, Building2, Network, Stethoscope,
-  TrendingUp, Calendar, Filter, X, AlertTriangle, Clock,
+  RefreshCw,
+  Download,
+  Activity,
+  Sparkles,
+  Building2,
+  Network,
+  Stethoscope,
+  Calendar,
+  X,
+  Info,
 } from 'lucide-react';
 import {
   listUsageEvents,
   listAnalysisEvents,
   listPracticeUsage,
-  listAllAnalyses,
   getLifetimeStats,
 } from '../../utils/caipAnalysisStorage';
+import {
+  ANALYTICS_PRESETS,
+  analyticsDay,
+  formatAnalyticsDay,
+  resolveAnalyticsRange,
+  inAnalyticsRange,
+  buildNationalActivity,
+  filterNationalActivity,
+  firstActivityDay,
+  activityTotals,
+  activityBreakdown,
+  lifetimeBreakdown,
+  buildActivitySeries,
+} from '../../utils/adminDashboardAnalytics';
 import { NHS_BLUE, NHS_PURPLE } from '../../constants/colors';
 import PracticeAccessAnalytics from './PracticeAccessAnalytics.jsx';
-
-/* ------------------------------------------------------------------ *
- * Date helpers
- * ------------------------------------------------------------------ */
-const DAY_MS = 86400000;
-const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-const TIMEFRAME_PRESETS = [
-  { key: '7d', label: '7 days', days: 7 },
-  { key: '30d', label: '30 days', days: 30 },
-  { key: '90d', label: '90 days', days: 90 },
-  { key: '12m', label: '12 months', days: 365 },
-  { key: 'all', label: 'All time', days: null },
-  { key: 'custom', label: 'Custom', days: null },
-];
-
-const pad = (n) => String(n).padStart(2, '0');
-const toISODate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const toDate = (v) => (v?.toDate?.() || (v ? new Date(v) : null));
-
-function pickGranularity(start, end) {
-  const spanD = Math.max(1, (end - start) / DAY_MS);
-  return spanD <= 31 ? 'day' : spanD <= 182 ? 'week' : 'month';
-}
-
-function bucketKey(date, granularity) {
-  const d = new Date(date);
-  if (granularity === 'month') return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-  if (granularity === 'week') {
-    const offset = (d.getDay() + 6) % 7; // days since Monday
-    const monday = new Date(d);
-    monday.setDate(d.getDate() - offset);
-    monday.setHours(0, 0, 0, 0);
-    return toISODate(monday);
-  }
-  return toISODate(d);
-}
-
-function bucketLabel(date, granularity) {
-  const d = new Date(date);
-  if (granularity === 'month') return `${MONTHS_SHORT[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`;
-  return `${pad(d.getDate())} ${MONTHS_SHORT[d.getMonth()]}`;
-}
-
-function buildBuckets(start, end, granularity) {
-  const buckets = [];
-  const cur = new Date(start);
-  cur.setHours(0, 0, 0, 0);
-  if (granularity === 'week') {
-    const offset = (cur.getDay() + 6) % 7;
-    cur.setDate(cur.getDate() - offset);
-  } else if (granularity === 'month') {
-    cur.setDate(1);
-  }
-  let guard = 0;
-  while (cur <= end && guard < 1000) {
-    buckets.push({ key: bucketKey(cur, granularity), label: bucketLabel(cur, granularity) });
-    if (granularity === 'day') cur.setDate(cur.getDate() + 1);
-    else if (granularity === 'week') cur.setDate(cur.getDate() + 7);
-    else cur.setMonth(cur.getMonth() + 1);
-    guard += 1;
-  }
-  return buckets;
-}
-
-const fmtDate = (d) => {
-  if (!d) return '—';
-  const date = d instanceof Date ? d : new Date(d);
-  if (isNaN(date.getTime())) return '—';
-  return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-};
-
-const num = (n) => Number(n || 0).toLocaleString();
-
-/* ------------------------------------------------------------------ *
- * Small presentational helpers
- * ------------------------------------------------------------------ */
-const StatCard = ({ icon: Icon, label, value, sub, tone = 'slate' }) => {
-  const tones = {
-    blue: 'from-blue-50 to-blue-100/40 border-blue-200 text-blue-700',
-    purple: 'from-purple-50 to-purple-100/40 border-purple-200 text-purple-700',
-    emerald: 'from-emerald-50 to-emerald-100/40 border-emerald-200 text-emerald-700',
-    amber: 'from-amber-50 to-amber-100/40 border-amber-200 text-amber-700',
-    slate: 'from-slate-50 to-slate-100/40 border-slate-200 text-slate-700',
-  };
-  return (
-    <div className={`bg-gradient-to-br ${tones[tone]} border rounded-xl p-3.5`}>
-      <div className="flex items-center gap-1.5 mb-1">
-        {Icon && <Icon size={13} className="opacity-70" />}
-        <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">{label}</p>
-      </div>
-      <p className="text-2xl font-bold text-slate-800 leading-tight">{value}</p>
-      {sub && <p className="text-[11px] text-slate-500 mt-0.5">{sub}</p>}
-    </div>
-  );
-};
+import './admin-dashboard.css';
 
 const DIMENSIONS = [
-  { key: 'icb', label: 'ICB', field: 'icbName', icon: Building2 },
-  { key: 'pcn', label: 'PCN', field: 'pcnName', icon: Network },
-  { key: 'practice', label: 'Practice', field: 'practiceName', icon: Stethoscope },
+  { key: 'icb', label: 'ICB' },
+  { key: 'pcn', label: 'PCN' },
+  { key: 'practice', label: 'Practice' },
 ];
-
+const VIEWS = [
+  { key: 'national', label: 'National usage', description: 'Look-ups & CAIP analyses' },
+  { key: 'local', label: 'Local tools', description: 'Opens, analyses & downloads' },
+  { key: 'inspector', label: 'Practice Access Inspector', description: 'Inspections & engagement' },
+];
 const LOCAL_TOOLS = [
   { key: 'triage', label: 'Triage Analysis' },
   { key: 'follow_up', label: 'Follow Up Rate Analysis' },
@@ -123,18 +53,180 @@ const LOCAL_TOOLS = [
   { key: 'local_demand_capacity', label: 'Local Demand & Capacity' },
   { key: 'practice_access', label: 'Practice Access Inspector' },
 ];
+const num = (value) => Number(value || 0).toLocaleString('en-GB');
+const fmtDate = (value) => formatAnalyticsDay(analyticsDay(value));
 
-const AdminDashboard = () => {
-  const [loading, setLoading] = useState(false);
+function StatCard({ icon: Icon, label, value, sub, tone = 'slate' }) {
+  return (
+    <div className={`admin-stat admin-stat--${tone}`}>
+      <div className="admin-stat-label">
+        {Icon && <Icon size={15} aria-hidden="true" />}
+        <span>{label}</span>
+      </div>
+      <p className="admin-stat-value">{num(value)}</p>
+      {sub && <p className="admin-stat-detail">{sub}</p>}
+    </div>
+  );
+}
+
+function TableFrame({ label, children }) {
+  return (
+    <div className="admin-table-scroll" role="region" aria-label={label} tabIndex={0}>
+      {children}
+    </div>
+  );
+}
+
+function LocalToolsPanel({ events }) {
+  const count = (action, surface) =>
+    events.filter((event) => event.action === action && (!surface || event.surface === surface))
+      .length;
+  const rows = LOCAL_TOOLS.map((tool) => {
+    const toolEvents = events.filter((event) => event.tool === tool.key);
+    const counts = ['opened', 'analysis_completed', 'rpt_downloaded', 'report_exported'].map(
+      (action) => toolEvents.filter((event) => event.action === action).length,
+    );
+    const lastDay = toolEvents
+      .map((event) => analyticsDay(event.createdAt))
+      .filter(Boolean)
+      .sort()
+      .at(-1);
+    return {
+      ...tool,
+      counts,
+      other: toolEvents.length - counts.reduce((sum, value) => sum + value, 0),
+      lastDay,
+    };
+  });
+  return (
+    <section className="admin-panel" aria-labelledby="local-usage-title">
+      <div className="admin-panel-heading">
+        <div>
+          <h3 id="local-usage-title">Local tool usage</h3>
+          <p>
+            Recorded actions in the selected reporting period. These tools do not collect practice
+            or network identifiers.
+          </p>
+        </div>
+      </div>
+      <div className="admin-stat-grid admin-stat-grid--four">
+        <StatCard
+          icon={Activity}
+          label="Tool opens"
+          value={count('opened')}
+          sub="Navigation entries"
+          tone="blue"
+        />
+        <StatCard
+          icon={Sparkles}
+          label="Analyses run"
+          value={count('analysis_completed')}
+          sub="Uploads or sample data"
+          tone="purple"
+        />
+        <StatCard
+          icon={Download}
+          label="RPT downloads"
+          value={count('rpt_downloaded')}
+          sub={`${num(count('rpt_downloaded', 'main'))} main · ${num(count('rpt_downloaded', 'guide'))} guide`}
+        />
+        <StatCard
+          icon={Download}
+          label="Report exports"
+          value={count('report_exported')}
+          sub="PDF or workbook"
+        />
+      </div>
+      {!events.length && (
+        <p className="admin-note">No local tool events recorded in this period.</p>
+      )}
+      <TableFrame label="Local tool activity">
+        <table>
+          <thead>
+            <tr>
+              <th>Local tool</th>
+              <th className="numeric">Opens</th>
+              <th className="numeric">Analyses</th>
+              <th className="numeric">RPT downloads</th>
+              <th className="numeric">Exports</th>
+              <th className="numeric">Other actions</th>
+              <th>Last active</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key}>
+                <th scope="row">{row.label}</th>
+                {row.counts.map((value, index) => (
+                  <td key={index} className="numeric">
+                    {num(value)}
+                  </td>
+                ))}
+                <td className="numeric">{num(row.other)}</td>
+                <td>{formatAnalyticsDay(row.lastDay)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableFrame>
+    </section>
+  );
+}
+
+const chartOptions = {
+  responsive: true,
+  maintainAspectRatio: false,
+  interaction: { mode: 'index', intersect: false },
+  plugins: {
+    legend: {
+      position: 'bottom',
+      labels: {
+        usePointStyle: true,
+        boxWidth: 8,
+        padding: 20,
+        color: '#475569',
+        font: { size: 12 },
+      },
+    },
+    tooltip: { backgroundColor: '#0f172a', padding: 12 },
+  },
+  scales: {
+    x: {
+      stacked: true,
+      grid: { display: false },
+      ticks: { color: '#475569', font: { size: 12 }, maxRotation: 45, autoSkip: false },
+    },
+    y: {
+      stacked: true,
+      beginAtZero: true,
+      grid: { color: '#f1f5f9' },
+      ticks: { color: '#64748b', precision: 0 },
+    },
+  },
+};
+const datasets = (checks, analyses) => [
+  {
+    label: 'Data look-ups',
+    data: checks,
+    backgroundColor: NHS_BLUE,
+    borderRadius: 4,
+    maxBarThickness: 44,
+  },
+  {
+    label: 'AI analyses',
+    data: analyses,
+    backgroundColor: NHS_PURPLE,
+    borderRadius: 4,
+    maxBarThickness: 44,
+  },
+];
+
+export default function AdminDashboard() {
+  const [snapshot, setSnapshot] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [usageEvents, setUsageEvents] = useState([]);
-  const [analysisEvents, setAnalysisEvents] = useState([]);
-  const [analysesCache, setAnalysesCache] = useState([]);
-  const [practiceUsage, setPracticeUsage] = useState([]);
-  const [lifetime, setLifetime] = useState({ totalChecks: 0, totalAnalyses: 0 });
-
-  // Controls — default to All time so the dashboard is populated from the
-  // cumulative counters immediately (per-event history fills in over time).
+  const requestId = useRef(0);
+  const [view, setView] = useState('national');
   const [timeframe, setTimeframe] = useState('all');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -142,618 +234,707 @@ const AdminDashboard = () => {
   const [pcnFilter, setPcnFilter] = useState('');
   const [practiceQuery, setPracticeQuery] = useState('');
   const [dimension, setDimension] = useState('icb');
+  const [groupBy, setGroupBy] = useState('auto');
 
   const fetchAll = useCallback(async () => {
+    const currentRequest = ++requestId.current;
     setLoading(true);
     setError('');
     try {
-      const [usage, analyses, practices, cache, life] = await Promise.all([
-        listUsageEvents(),
-        listAnalysisEvents(),
-        listPracticeUsage().catch(() => []),
-        listAllAnalyses().catch(() => []),
-        getLifetimeStats(),
+      const [usageEvents, analysisEvents, practiceUsage, lifetime] = await Promise.all([
+        listUsageEvents({ strict: true }),
+        listAnalysisEvents({ strict: true }),
+        listPracticeUsage(),
+        getLifetimeStats({ strict: true }),
       ]);
-      setUsageEvents(usage);
-      setAnalysisEvents(analyses);
-      setPracticeUsage(practices);
-      setAnalysesCache(cache);
-      setLifetime(life);
+      if (requestId.current !== currentRequest) return;
+      setSnapshot({ usageEvents, analysisEvents, practiceUsage, lifetime, loadedAt: new Date() });
     } catch {
-      setError('Failed to load analytics. Check Firestore read permissions for usageEvents / analysisEvents.');
+      if (requestId.current === currentRequest)
+        setError(
+          'Analytics could not be loaded. Check your connection and administrator access, then refresh.',
+        );
     } finally {
-      setLoading(false);
+      if (requestId.current === currentRequest) setLoading(false);
     }
   }, []);
-
-  useEffect(() => { fetchAll(); }, [fetchAll]);
-
-  const isAllTime = timeframe === 'all';
-
-  // odsCode -> { pcnName, icbName, name } so cache analyses (which don't store
-  // PCN/ICB) can be attributed to a network / ICB.
-  const practiceMeta = useMemo(() => {
-    const m = new Map();
-    practiceUsage.forEach(p => m.set(p.odsCode, {
-      pcnName: p.pcnName || '', icbName: p.icbName || '', name: p.gpName || p.odsCode,
-    }));
-    return m;
-  }, [practiceUsage]);
-
-  // Local-tool actions use the same deployed append-only collection as
-  // national look-ups, but are explicitly typed. Legacy records have no type
-  // and remain national look-ups for backwards compatibility.
-  const nationalUsageEvents = useMemo(
-    () => usageEvents.filter(e => e.eventType !== 'local_tool'),
-    [usageEvents],
-  );
-  const localToolEvents = useMemo(
-    () => usageEvents.filter(e => e.eventType === 'local_tool'),
-    [usageEvents],
-  );
-
-  // Per-event stream (used for bounded/custom windows)
-  const allEvents = useMemo(() => ([
-    ...nationalUsageEvents.map(e => ({
-      kind: 'check', odsCode: e.odsCode || '', practiceName: e.gpName || '',
-      pcnName: e.pcnName || '', icbName: e.icbName || '', createdAt: e.createdAt || null,
-    })),
-    ...analysisEvents.map(e => ({
-      kind: 'analysis', odsCode: e.odsCode || '', practiceName: e.practiceName || '',
-      pcnName: e.pcnName || '', icbName: e.icbName || '', createdAt: e.createdAt || null,
-    })),
-  ]), [nationalUsageEvents, analysisEvents]);
-
-  // Earliest activity across every source (for the All-time range + chart)
-  const earliestActivity = useMemo(() => {
-    let min = null;
-    const consider = (v) => { const d = toDate(v); if (d && (!min || d < min)) min = d; };
-    allEvents.forEach(e => consider(e.createdAt));
-    localToolEvents.forEach(e => consider(e.createdAt));
-    practiceUsage.forEach(p => consider(p.lastUsed));
-    analysesCache.forEach(a => consider(a.generatedAt));
-    return min;
-  }, [allEvents, localToolEvents, practiceUsage, analysesCache]);
-
-  // Resolve the active date range
-  const { rangeStart, rangeEnd, rangeValid } = useMemo(() => {
-    const end = new Date();
-    if (timeframe === 'custom') {
-      const start = customStart ? new Date(`${customStart}T00:00:00`) : null;
-      const ce = customEnd ? new Date(`${customEnd}T23:59:59.999`) : end;
-      return { rangeStart: start, rangeEnd: ce, rangeValid: !!start && ce >= start };
-    }
-    if (timeframe === 'all') {
-      return { rangeStart: earliestActivity || new Date(end.getTime() - 365 * DAY_MS), rangeEnd: end, rangeValid: true };
-    }
-    const preset = TIMEFRAME_PRESETS.find(p => p.key === timeframe);
-    return { rangeStart: new Date(end.getTime() - (preset?.days || 30) * DAY_MS), rangeEnd: end, rangeValid: true };
-  }, [timeframe, customStart, customEnd, earliestActivity]);
-
-  const localEventsInWindow = useMemo(() => {
-    if (isAllTime) return localToolEvents;
-    if (!rangeValid || !rangeStart) return [];
-    return localToolEvents.filter(e => (
-      e.createdAt && e.createdAt >= rangeStart && e.createdAt <= rangeEnd
-    ));
-  }, [isAllTime, localToolEvents, rangeStart, rangeEnd, rangeValid]);
-
-  const localToolKpis = useMemo(() => {
-    const count = (action, surface = '') => localEventsInWindow.filter(e => (
-      e.action === action && (!surface || e.surface === surface)
-    )).length;
-    return {
-      opens: count('opened'),
-      analyses: count('analysis_completed'),
-      rptDownloads: count('rpt_downloaded'),
-      rptMain: count('rpt_downloaded', 'main'),
-      rptGuide: count('rpt_downloaded', 'guide'),
-      exports: count('report_exported'),
+  useEffect(() => {
+    void fetchAll();
+    return () => {
+      requestId.current += 1;
     };
-  }, [localEventsInWindow]);
+  }, [fetchAll]);
 
-  const localToolBreakdown = useMemo(() => LOCAL_TOOLS.map(tool => {
-    const events = localEventsInWindow.filter(e => e.tool === tool.key);
-    const actionCount = (action) => events.filter(e => e.action === action).length;
-    const opens = actionCount('opened');
-    const analyses = actionCount('analysis_completed');
-    const rptDownloads = actionCount('rpt_downloaded');
-    const exports = actionCount('report_exported');
-    const other = events.length - opens - analyses - rptDownloads - exports;
-    const lastActive = events.reduce(
-      (latest, event) => (!latest || event.createdAt > latest ? event.createdAt : latest),
-      null,
-    );
-    return { ...tool, opens, analyses, rptDownloads, exports, other, lastActive };
-  }), [localEventsInWindow]);
-
-  const passFilters = useCallback((r) => {
-    if (icbFilter && r.icbName !== icbFilter) return false;
-    if (pcnFilter && r.pcnName !== pcnFilter) return false;
-    if (practiceQuery) {
-      const q = practiceQuery.toLowerCase();
-      if (!(`${r.practiceName} ${r.odsCode}`.toLowerCase().includes(q))) return false;
-    }
-    return true;
-  }, [icbFilter, pcnFilter, practiceQuery]);
-
-  // Unified record set for the active window. Each record has a `weight`
-  // (look-ups can carry a cumulative count); analyses always weight 1.
-  //  - All time  → cumulative practiceUsage counts + current analyses cache
-  //                (authoritative all-time figures we already hold).
-  //  - Bounded   → the per-event logs filtered to the window (accurate, and
-  //                accrues going forward).
-  const records = useMemo(() => {
-    const recs = [];
-    if (isAllTime) {
-      practiceUsage.forEach(p => {
-        const rec = {
-          kind: 'check', odsCode: p.odsCode, practiceName: p.gpName || p.odsCode,
-          pcnName: p.pcnName || '', icbName: p.icbName || '',
-          date: toDate(p.lastUsed), weight: p.count || 0,
-        };
-        if (rec.weight > 0 && passFilters(rec)) recs.push(rec);
-      });
-      analysesCache.forEach(a => {
-        const meta = practiceMeta.get(a.odsCode) || {};
-        const rec = {
-          kind: 'analysis', odsCode: a.odsCode, practiceName: a.practiceName || meta.name || a.odsCode,
-          pcnName: meta.pcnName || '', icbName: meta.icbName || '',
-          date: toDate(a.generatedAt), weight: 1,
-        };
-        if (passFilters(rec)) recs.push(rec);
-      });
-    } else {
-      if (!rangeValid || !rangeStart) return [];
-      allEvents.forEach(e => {
-        if (!e.createdAt || e.createdAt < rangeStart || e.createdAt > rangeEnd) return;
-        if (!passFilters(e)) return;
-        recs.push({ ...e, date: e.createdAt, weight: 1 });
-      });
-    }
-    return recs;
-  }, [isAllTime, practiceUsage, analysesCache, practiceMeta, allEvents, rangeStart, rangeEnd, rangeValid, passFilters]);
-
-  // KPIs for the selected window
-  const kpis = useMemo(() => {
-    let checks = 0, analyses = 0;
-    const practices = new Set(), icbs = new Set(), pcns = new Set();
-    records.forEach(r => {
-      if (r.kind === 'check') checks += r.weight; else analyses += 1;
-      if (r.odsCode) practices.add(r.odsCode);
-      if (r.icbName) icbs.add(r.icbName);
-      if (r.pcnName) pcns.add(r.pcnName);
-    });
-    return { checks, analyses, practices: practices.size, icbs: icbs.size, pcns: pcns.size };
-  }, [records]);
-
-  // Filter dropdown options
-  const icbOptions = useMemo(() => {
-    const set = new Set();
-    practiceUsage.forEach(p => p.icbName && set.add(p.icbName));
-    allEvents.forEach(e => e.icbName && set.add(e.icbName));
-    return [...set].sort();
-  }, [practiceUsage, allEvents]);
-
-  const pcnOptions = useMemo(() => {
-    const set = new Set();
-    const add = (icb, pcn) => { if (pcn && (!icbFilter || icb === icbFilter)) set.add(pcn); };
-    practiceUsage.forEach(p => add(p.icbName, p.pcnName));
-    allEvents.forEach(e => add(e.icbName, e.pcnName));
-    return [...set].sort();
-  }, [practiceUsage, allEvents, icbFilter]);
-
-  const activeDim = DIMENSIONS.find(d => d.key === dimension) || DIMENSIONS[0];
-
-  // Breakdown by the selected dimension
-  const breakdown = useMemo(() => {
-    const map = new Map();
-    records.forEach(r => {
-      const name = r[activeDim.field] || 'Unknown';
-      const cur = map.get(name) || { name, checks: 0, analyses: 0, lastActive: null };
-      if (r.kind === 'check') cur.checks += r.weight; else cur.analyses += 1;
-      if (r.date && (!cur.lastActive || r.date > cur.lastActive)) cur.lastActive = r.date;
-      map.set(name, cur);
-    });
-    return [...map.values()]
-      .map(r => ({ ...r, total: r.checks + r.analyses }))
-      .sort((a, b) => b.total - a.total);
-  }, [records, activeDim]);
-
-  // Cumulative all-time look-ups from practiceUsage (timeframe-independent)
-  const cumulative = useMemo(() => {
-    const map = new Map();
-    practiceUsage.forEach(p => {
-      if (icbFilter && p.icbName !== icbFilter) return;
-      if (pcnFilter && p.pcnName !== pcnFilter) return;
-      if (practiceQuery) {
-        const q = practiceQuery.toLowerCase();
-        if (!(`${p.gpName} ${p.odsCode}`.toLowerCase().includes(q))) return;
-      }
-      const name = activeDim.field === 'icbName' ? (p.icbName || 'Unknown')
-        : activeDim.field === 'pcnName' ? (p.pcnName || 'Unknown')
-          : (p.gpName || p.odsCode || 'Unknown');
-      const cur = map.get(name) || { name, checks: 0, lastUsed: null };
-      cur.checks += (p.count || 0);
-      const lu = toDate(p.lastUsed);
-      if (lu && (!cur.lastUsed || lu > cur.lastUsed)) cur.lastUsed = lu;
-      map.set(name, cur);
-    });
-    return [...map.values()].sort((a, b) => b.checks - a.checks);
-  }, [practiceUsage, activeDim, icbFilter, pcnFilter, practiceQuery]);
-
-  // Time-series chart data
-  const timeSeries = useMemo(() => {
-    let start = rangeStart;
-    let end = rangeEnd;
-    if (isAllTime) {
-      let min = null;
-      records.forEach(r => { if (r.date && (!min || r.date < min)) min = r.date; });
-      start = min || rangeStart;
-      end = new Date();
-    }
-    if (!rangeValid || !start) return { labels: [], checks: [], analyses: [], granularity: 'day' };
-    const granularity = pickGranularity(start, end);
-    const buckets = buildBuckets(start, end, granularity);
-    const idx = new Map(buckets.map((b, i) => [b.key, i]));
-    const checks = new Array(buckets.length).fill(0);
-    const analyses = new Array(buckets.length).fill(0);
-    records.forEach(r => {
-      if (!r.date) return;
-      const i = idx.get(bucketKey(r.date, granularity));
-      if (i === undefined) return;
-      if (r.kind === 'check') checks[i] += r.weight; else analyses[i] += 1;
-    });
-    return { labels: buckets.map(b => b.label), checks, analyses, granularity };
-  }, [records, isAllTime, rangeStart, rangeEnd, rangeValid]);
-
-  const hasTimeSeries = timeSeries.checks.some(Boolean) || timeSeries.analyses.some(Boolean);
-
-  const timeSeriesData = {
-    labels: timeSeries.labels,
-    datasets: [
-      { label: 'Data look-ups', data: timeSeries.checks, backgroundColor: NHS_BLUE, borderRadius: 3, maxBarThickness: 28 },
-      { label: 'AI analyses', data: timeSeries.analyses, backgroundColor: NHS_PURPLE, borderRadius: 3, maxBarThickness: 28 },
-    ],
-  };
-
-  const breakdownChartData = {
-    labels: breakdown.slice(0, 12).map(r => r.name),
-    datasets: [
-      { label: 'Data look-ups', data: breakdown.slice(0, 12).map(r => r.checks), backgroundColor: NHS_BLUE, borderRadius: 3 },
-      { label: 'AI analyses', data: breakdown.slice(0, 12).map(r => r.analyses), backgroundColor: NHS_PURPLE, borderRadius: 3 },
-    ],
-  };
-
-  const barOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, padding: 14, font: { size: 11 } } },
-      tooltip: {
-        backgroundColor: 'rgba(255,255,255,0.95)', titleColor: '#1e293b', bodyColor: '#475569',
-        borderColor: '#e2e8f0', borderWidth: 1, padding: 10,
-      },
-    },
-    scales: {
-      x: { stacked: true, grid: { display: false }, ticks: { color: '#64748b', font: { size: 10 }, maxRotation: 60, minRotation: 0 } },
-      y: { stacked: true, beginAtZero: true, grid: { color: '#f1f5f9' }, ticks: { color: '#64748b', precision: 0 } },
-    },
-  };
-
-  const horizontalBarOptions = {
-    ...barOptions,
-    indexAxis: 'y',
-    scales: {
-      x: { stacked: true, beginAtZero: true, grid: { color: '#f1f5f9' }, ticks: { color: '#64748b', precision: 0 } },
-      y: { stacked: true, grid: { display: false }, ticks: { color: '#475569', font: { size: 11 } } },
-    },
-  };
-
-  const clearFilters = () => { setIcbFilter(''); setPcnFilter(''); setPracticeQuery(''); };
-  const hasFilters = icbFilter || pcnFilter || practiceQuery;
+  const nationalEvents = useMemo(
+    () =>
+      snapshot
+        ? buildNationalActivity(
+            snapshot.usageEvents,
+            snapshot.analysisEvents,
+            snapshot.practiceUsage,
+          )
+        : [],
+    [snapshot],
+  );
+  const localEvents = useMemo(
+    () => snapshot?.usageEvents.filter((event) => event.eventType === 'local_tool') || [],
+    [snapshot],
+  );
+  const earliestDay = useMemo(
+    () =>
+      [
+        firstActivityDay(nationalEvents),
+        ...localEvents.map((event) => analyticsDay(event.createdAt)),
+      ]
+        .filter(Boolean)
+        .sort()[0],
+    [nationalEvents, localEvents],
+  );
+  const range = useMemo(
+    () =>
+      resolveAnalyticsRange({
+        timeframe,
+        customStart,
+        customEnd,
+        earliestDay,
+        now: snapshot?.loadedAt,
+      }),
+    [timeframe, customStart, customEnd, earliestDay, snapshot],
+  );
+  const filters = useMemo(
+    () => ({ icb: icbFilter, pcn: pcnFilter, practice: practiceQuery }),
+    [icbFilter, pcnFilter, practiceQuery],
+  );
+  const records = useMemo(
+    () => filterNationalActivity(nationalEvents, range, filters),
+    [nationalEvents, range, filters],
+  );
+  const localRecords = useMemo(
+    () => localEvents.filter((event) => inAnalyticsRange(event.createdAt, range)),
+    [localEvents, range],
+  );
+  const kpis = useMemo(() => activityTotals(records), [records]);
+  const breakdown = useMemo(() => activityBreakdown(records, dimension), [records, dimension]);
+  const cumulative = useMemo(
+    () => lifetimeBreakdown(snapshot?.practiceUsage || [], dimension, filters),
+    [snapshot, dimension, filters],
+  );
+  const coverage = useMemo(
+    () => ({
+      check: firstActivityDay(nationalEvents, 'check'),
+      analysis: firstActivityDay(nationalEvents, 'analysis'),
+    }),
+    [nationalEvents],
+  );
+  const timeSeries = useMemo(
+    () => buildActivitySeries(records, range, { groupBy, coverage }),
+    [records, range, groupBy, coverage],
+  );
+  const icbOptions = useMemo(
+    () =>
+      [
+        ...new Set(
+          [...nationalEvents, ...(snapshot?.practiceUsage || [])]
+            .map((event) => event.icbName)
+            .filter(Boolean),
+        ),
+      ].sort(),
+    [nationalEvents, snapshot],
+  );
+  const pcnOptions = useMemo(
+    () =>
+      [
+        ...new Set(
+          [...nationalEvents, ...(snapshot?.practiceUsage || [])]
+            .filter((event) => !icbFilter || event.icbName === icbFilter)
+            .map((event) => event.pcnName)
+            .filter(Boolean),
+        ),
+      ].sort(),
+    [nationalEvents, snapshot, icbFilter],
+  );
+  const activeDim = DIMENSIONS.find((item) => item.key === dimension);
+  const rangeSummary = range.allTime
+    ? `All recorded history · through ${formatAnalyticsDay(range.end)}`
+    : range.valid
+      ? `${formatAnalyticsDay(range.start)} – ${formatAnalyticsDay(range.end)}`
+      : '';
+  const hasFilters = Boolean(icbFilter || pcnFilter || practiceQuery.trim());
+  const invalidDates = nationalEvents.filter((event) => !event.day).length;
 
   const exportBreakdown = () => {
-    const header = `${activeDim.label}\tData look-ups\tAI analyses\tTotal\tLast active`;
-    const rows = breakdown.map(r => [r.name, r.checks, r.analyses, r.total, fmtDate(r.lastActive)].join('\t'));
-    const content = [header, ...rows].join('\n');
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
+    const cell = (value) => String(value ?? '').replace(/[\t\r\n]/g, ' ');
+    const rows = [
+      ['Recorded national activity', rangeSummary],
+      ['ICB filter', icbFilter || 'All'],
+      ['PCN filter', pcnFilter || 'All'],
+      ['Practice filter', practiceQuery.trim() || 'All'],
+      [activeDim.label, 'ODS code', 'Data look-ups', 'AI analyses', 'Total', 'Last active (UK)'],
+      ...breakdown.map((row) => [
+        row.name,
+        row.odsCode,
+        row.checks,
+        row.analyses,
+        row.total,
+        fmtDate(row.lastActive),
+      ]),
+    ];
+    const url = URL.createObjectURL(
+      new Blob([rows.map((row) => row.map(cell).join('\t')).join('\n')], {
+        type: 'text/plain;charset=utf-8',
+      }),
+    );
     const link = document.createElement('a');
     link.href = url;
-    link.download = `caip-usage-${activeDim.key}-${timeframe}.txt`;
+    link.download = `caip-usage-${dimension}-${timeframe}.txt`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
   };
 
-  const rangeSummary = timeframe === 'custom' && !rangeValid
-    ? 'Choose a start date'
-    : `${fmtDate(rangeStart)} – ${fmtDate(rangeEnd)}`;
-
   return (
-    <div className="space-y-5">
-      {/* Lifetime running totals (never reset on the monthly cache clear) */}
-      <div>
-        <div className="flex items-center justify-between mb-2">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Lifetime totals (since launch)</p>
-          <button onClick={fetchAll} className="flex items-center gap-1 text-xs text-slate-600 hover:text-slate-800">
-            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
+    <div className="admin-analytics">
+      <header className="admin-dashboard-header">
+        <div>
+          <span className="admin-eyebrow">Analytics overview</span>
+          <h2>Usage dashboard</h2>
+          <p>National activity, local tools and inspection engagement.</p>
+        </div>
+        <div className="admin-refresh">
+          <button type="button" onClick={fetchAll} disabled={loading}>
+            <RefreshCw size={16} aria-hidden="true" className={loading ? 'animate-spin' : ''} />
+            {loading ? 'Refreshing…' : 'Refresh dashboard'}
           </button>
+          {snapshot && (
+            <span>
+              Updated{' '}
+              {snapshot.loadedAt.toLocaleTimeString('en-GB', {
+                timeZone: 'Europe/London',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}{' '}
+              UK time
+            </span>
+          )}
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <StatCard icon={Activity} tone="blue" label="Data look-ups" value={num(lifetime.totalChecks)} sub="Running total" />
-          <StatCard icon={Sparkles} tone="purple" label="AI analyses" value={num(lifetime.totalAnalyses)} sub="Running total — survives resets" />
-          <StatCard icon={Stethoscope} tone="emerald" label="Practices tracked" value={num(practiceUsage.length)} sub="Distinct practices" />
-          <StatCard icon={Building2} tone="amber" label="ICBs reached" value={num(icbOptions.length)} sub="Distinct ICBs" />
-        </div>
-      </div>
-
+      </header>
       {error && (
-        <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-          <AlertTriangle size={14} className="text-amber-600 shrink-0" />
-          <p className="text-sm text-amber-700">{error}</p>
+        <div className="admin-error" role="alert">
+          {error}
+          {snapshot && (
+            <span>
+              {' '}
+              Showing the last successful snapshot; these figures have not been refreshed.
+            </span>
+          )}
         </div>
       )}
-
-      {/* Timeframe + filter controls */}
-      <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 mr-1">
-            <Calendar size={13} /> Timeframe
-          </span>
-          {TIMEFRAME_PRESETS.map(p => (
-            <button
-              key={p.key}
-              onClick={() => setTimeframe(p.key)}
-              className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors ${
-                timeframe === p.key
-                  ? 'bg-slate-800 text-white border-slate-800'
-                  : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
-          {timeframe === 'custom' && (
-            <div className="flex items-center gap-1.5">
-              <input type="date" value={customStart} onChange={e => setCustomStart(e.target.value)}
-                className="px-2 py-1 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-400" />
-              <span className="text-xs text-slate-400">to</span>
-              <input type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)}
-                className="px-2 py-1 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-400" />
+      {!snapshot && loading && (
+        <p role="status" className="admin-empty">
+          Loading analytics…
+        </p>
+      )}
+      {snapshot && (
+        <>
+          <section className="admin-lifetime" aria-labelledby="admin-lifetime-title">
+            <div className="admin-section-caption">
+              <h3 id="admin-lifetime-title">Lifetime national usage</h3>
+              <span>Running totals · unaffected by the filters below</span>
             </div>
-          )}
-          <span className="text-xs text-slate-400 ml-auto">{rangeSummary}</span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200">
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 mr-1">
-            <Filter size={13} /> Highlight
-          </span>
-          <select
-            value={icbFilter}
-            onChange={e => { setIcbFilter(e.target.value); setPcnFilter(''); }}
-            className="px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-slate-400 max-w-[200px]"
-          >
-            <option value="">All ICBs</option>
-            {icbOptions.map(o => <option key={o} value={o}>{o}</option>)}
-          </select>
-          <select
-            value={pcnFilter}
-            onChange={e => setPcnFilter(e.target.value)}
-            className="px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-slate-400 max-w-[200px]"
-          >
-            <option value="">All PCNs</option>
-            {pcnOptions.map(o => <option key={o} value={o}>{o}</option>)}
-          </select>
-          <input
-            type="text"
-            value={practiceQuery}
-            onChange={e => setPracticeQuery(e.target.value)}
-            placeholder="Practice name or ODS…"
-            className="px-2.5 py-1 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-400 min-w-[160px]"
-          />
-          {hasFilters && (
-            <button onClick={clearFilters} className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700">
-              <X size={12} /> Clear
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Local browser tools: kept separate from national lookup totals. */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <Activity size={16} className="text-emerald-600" />
-          <div>
-            <h4 className="text-sm font-bold text-slate-700">Local tool usage</h4>
-            <p className="text-[11px] text-slate-400">Selected timeframe · recorded from this release onward</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <StatCard icon={Activity} tone="emerald" label="Tool opens" value={num(localToolKpis.opens)} sub="navigation entries" />
-          <StatCard icon={TrendingUp} tone="blue" label="Analyses run" value={num(localToolKpis.analyses)} sub="upload or sample" />
-          <StatCard
-            icon={Download}
-            tone="amber"
-            label="RPT downloads"
-            value={num(localToolKpis.rptDownloads)}
-            sub={`${num(localToolKpis.rptMain)} main · ${num(localToolKpis.rptGuide)} guide`}
-          />
-          <StatCard icon={Download} tone="purple" label="Report exports" value={num(localToolKpis.exports)} sub="PDF or workbook" />
-        </div>
-
-        <div className="overflow-x-auto border border-slate-200 rounded-lg">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-100 text-slate-600">
-              <tr>
-                <th className="text-left px-3 py-2">Local tool</th>
-                <th className="text-right px-3 py-2">Opens</th>
-                <th className="text-right px-3 py-2">Analyses</th>
-                <th className="text-right px-3 py-2">RPT downloads</th>
-                <th className="text-right px-3 py-2">Exports</th>
-                <th className="text-right px-3 py-2">Other actions</th>
-                <th className="text-left px-3 py-2">Last active</th>
-              </tr>
-            </thead>
-            <tbody>
-              {localToolBreakdown.map(tool => (
-                <tr key={tool.key} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800">{tool.label}</td>
-                  <td className="px-3 py-2 text-right text-slate-600">{num(tool.opens)}</td>
-                  <td className="px-3 py-2 text-right text-blue-700 font-medium">{num(tool.analyses)}</td>
-                  <td className="px-3 py-2 text-right text-amber-700 font-medium">{num(tool.rptDownloads)}</td>
-                  <td className="px-3 py-2 text-right text-purple-700">{num(tool.exports)}</td>
-                  <td className="px-3 py-2 text-right text-slate-500">{num(tool.other)}</td>
-                  <td className="px-3 py-2 text-slate-500">{fmtDate(tool.lastActive)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <PracticeAccessAnalytics />
-
-      {/* Windowed KPIs */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <StatCard icon={Activity} tone="blue" label="Look-ups" value={num(kpis.checks)} sub={isAllTime ? 'all time' : 'in window'} />
-        <StatCard icon={Sparkles} tone="purple" label="AI analyses" value={num(kpis.analyses)} sub={isAllTime ? 'cached now' : 'in window'} />
-        <StatCard icon={Stethoscope} label="Practices" value={num(kpis.practices)} sub="active" />
-        <StatCard icon={Network} label="PCNs" value={num(kpis.pcns)} sub="active" />
-        <StatCard icon={Building2} label="ICBs" value={num(kpis.icbs)} sub="active" />
-      </div>
-
-      {/* Activity over time */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4">
-        <div className="flex items-center gap-2 mb-3">
-          <TrendingUp size={16} className="text-slate-500" />
-          <h4 className="text-sm font-bold text-slate-700">Activity over time</h4>
-          <span className="text-[11px] text-slate-400 ml-auto">by {timeSeries.granularity}</span>
-        </div>
-        <div className="h-64">
-          {hasTimeSeries
-            ? <Bar data={timeSeriesData} options={barOptions} />
-            : <div className="h-full flex items-center justify-center text-sm text-slate-400">No activity recorded in this window yet.</div>}
-        </div>
-        {isAllTime && hasTimeSeries && (
-          <p className="text-[11px] text-slate-400 mt-2">
-            All-time look-ups are placed at each practice's most recent use; analyses at their generation date.
-            Pick a shorter timeframe for exact per-event timing (logged from launch onward).
-          </p>
-        )}
-      </div>
-
-      {/* Breakdown by dimension */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h4 className="text-sm font-bold text-slate-700">Breakdown</h4>
-          <div className="flex items-center gap-1 ml-1">
-            {DIMENSIONS.map(d => {
-              const Icon = d.icon;
-              return (
+            <div className="admin-stat-grid admin-stat-grid--four">
+              <StatCard
+                icon={Activity}
+                label="Data look-ups"
+                value={snapshot.lifetime.totalChecks}
+                tone="blue"
+              />
+              <StatCard
+                icon={Sparkles}
+                label="AI analyses"
+                value={snapshot.lifetime.totalAnalyses}
+                tone="purple"
+              />
+              <StatCard
+                icon={Stethoscope}
+                label="Practices tracked"
+                value={
+                  new Set(
+                    snapshot.practiceUsage.map((practice) => practice.odsCode).filter(Boolean),
+                  ).size
+                }
+              />
+              <StatCard icon={Building2} label="ICBs reached" value={icbOptions.length} />
+            </div>
+          </section>
+          <section className="admin-period" aria-labelledby="admin-period-title">
+            <div className="admin-section-caption">
+              <h3 id="admin-period-title">
+                <Calendar size={16} aria-hidden="true" />
+                Reporting period
+              </h3>
+              <span>Applies to all three views · UK calendar dates</span>
+            </div>
+            <div className="admin-period-buttons" role="group" aria-label="Reporting period">
+              {ANALYTICS_PRESETS.map((preset) => (
                 <button
-                  key={d.key}
-                  onClick={() => setDimension(d.key)}
-                  className={`flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors ${
-                    dimension === d.key
-                      ? 'bg-slate-800 text-white border-slate-800'
-                      : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'
-                  }`}
+                  key={preset.key}
+                  type="button"
+                  aria-pressed={timeframe === preset.key}
+                  onClick={() => setTimeframe(preset.key)}
                 >
-                  <Icon size={12} /> {d.label}
+                  {preset.label}
                 </button>
-              );
-            })}
-          </div>
-          <button
-            onClick={exportBreakdown}
-            disabled={breakdown.length === 0}
-            className={`flex items-center gap-1 text-xs ml-auto ${breakdown.length === 0 ? 'text-slate-300' : 'text-blue-600 hover:text-blue-700'}`}
-          >
-            <Download size={12} /> Export .txt
-          </button>
-        </div>
-
-        {breakdown.length > 0 && (
-          <div style={{ height: `${Math.max(140, Math.min(breakdown.length, 12) * 26 + 60)}px` }}>
-            <Bar data={breakdownChartData} options={horizontalBarOptions} />
-          </div>
-        )}
-
-        <div className="max-h-72 overflow-y-auto border border-slate-200 rounded-lg">
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-slate-100 text-slate-600">
-              <tr>
-                <th className="text-left px-3 py-2">{activeDim.label}</th>
-                <th className="text-right px-3 py-2">Look-ups</th>
-                <th className="text-right px-3 py-2">AI analyses</th>
-                <th className="text-right px-3 py-2">Total</th>
-                <th className="text-left px-3 py-2">Last active</th>
-              </tr>
-            </thead>
-            <tbody>
-              {breakdown.length === 0 && (
-                <tr><td colSpan={5} className="px-3 py-4 text-slate-500 text-center">No activity for this window/filter yet.</td></tr>
-              )}
-              {breakdown.map((r, i) => (
-                <tr key={`${r.name}-${i}`} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="px-3 py-2 text-slate-800">{r.name}</td>
-                  <td className="px-3 py-2 text-right text-slate-600">{num(r.checks)}</td>
-                  <td className="px-3 py-2 text-right text-purple-700 font-medium">{num(r.analyses)}</td>
-                  <td className="px-3 py-2 text-right text-slate-800 font-semibold">{num(r.total)}</td>
-                  <td className="px-3 py-2 text-slate-500">{fmtDate(r.lastActive)}</td>
-                </tr>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* All-time cumulative look-ups (shown when a bounded window is active) */}
-      {!isAllTime && (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
-          <div className="flex items-center gap-2">
-            <Clock size={15} className="text-slate-500" />
-            <h4 className="text-sm font-bold text-slate-700">All-time look-ups by {activeDim.label.toLowerCase()}</h4>
-            <span className="text-[11px] text-slate-400 ml-auto">cumulative counters · ignores timeframe</span>
+            </div>
+            {timeframe === 'custom' && (
+              <div className="admin-custom-dates">
+                <label>
+                  Start date
+                  <input
+                    type="date"
+                    value={customStart}
+                    onChange={(event) => setCustomStart(event.target.value)}
+                    aria-invalid={!range.valid}
+                  />
+                </label>
+                <label>
+                  End date
+                  <input
+                    type="date"
+                    value={customEnd}
+                    onChange={(event) => setCustomEnd(event.target.value)}
+                  />
+                </label>
+                <span>Leave the end date blank to include today.</span>
+              </div>
+            )}
+            {range.valid ? (
+              <p className="admin-range-summary">
+                {rangeSummary}
+                {['6m', '12m'].includes(timeframe) &&
+                  ' · calendar months, including the current month to date'}
+              </p>
+            ) : (
+              <p role="alert" className="admin-range-error">
+                {range.error}
+              </p>
+            )}
+          </section>
+          <div className="admin-view-switch" role="group" aria-label="Analytics views">
+            {VIEWS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={view === item.key}
+                onClick={() => setView(item.key)}
+              >
+                <span>{item.label}</span>
+                <small>{item.description}</small>
+              </button>
+            ))}
           </div>
-          <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-xs">
-              <thead className="sticky top-0 bg-slate-100 text-slate-600">
-                <tr>
-                  <th className="text-left px-3 py-2">{activeDim.label}</th>
-                  <th className="text-right px-3 py-2">Total look-ups</th>
-                  <th className="text-left px-3 py-2">Last used</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cumulative.length === 0 && (
-                  <tr><td colSpan={3} className="px-3 py-4 text-slate-500 text-center">No cumulative usage recorded.</td></tr>
+          {view === 'national' && (
+            <>
+              <section className="admin-panel" aria-labelledby="national-activity-title">
+                <div className="admin-panel-heading">
+                  <div>
+                    <h3 id="national-activity-title">Recorded national activity</h3>
+                    <p>Dated look-ups and generated CAIP analyses in the selected period.</p>
+                  </div>
+                  {hasFilters && (
+                    <span className="admin-filter-badge">Organisation filters active</span>
+                  )}
+                </div>
+                <div className="admin-org-filters">
+                  <label>
+                    ICB
+                    <select
+                      value={icbFilter}
+                      onChange={(event) => {
+                        setIcbFilter(event.target.value);
+                        setPcnFilter('');
+                      }}
+                    >
+                      <option value="">All ICBs</option>
+                      {icbOptions.map((option) => (
+                        <option key={option}>{option}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    PCN
+                    <select
+                      value={pcnFilter}
+                      onChange={(event) => setPcnFilter(event.target.value)}
+                    >
+                      <option value="">All PCNs</option>
+                      {pcnOptions.map((option) => (
+                        <option key={option}>{option}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Practice
+                    <input
+                      type="search"
+                      placeholder="Name or ODS code"
+                      value={practiceQuery}
+                      onChange={(event) => setPracticeQuery(event.target.value)}
+                    />
+                  </label>
+                  {hasFilters && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIcbFilter('');
+                        setPcnFilter('');
+                        setPracticeQuery('');
+                      }}
+                    >
+                      <X size={14} aria-hidden="true" />
+                      Clear filters
+                    </button>
+                  )}
+                </div>
+                {range.valid ? (
+                  <div className="admin-stat-grid admin-stat-grid--five">
+                    <StatCard
+                      icon={Activity}
+                      label="Look-ups"
+                      value={kpis.checks}
+                      sub="Recorded in period"
+                      tone="blue"
+                    />
+                    <StatCard
+                      icon={Sparkles}
+                      label="AI analyses"
+                      value={kpis.analyses}
+                      sub="Generated in period"
+                      tone="purple"
+                    />
+                    <StatCard
+                      icon={Stethoscope}
+                      label="Practices"
+                      value={kpis.practices}
+                      sub="Active in period"
+                    />
+                    <StatCard
+                      icon={Network}
+                      label="PCNs"
+                      value={kpis.pcns}
+                      sub="Active in period"
+                    />
+                    <StatCard
+                      icon={Building2}
+                      label="ICBs"
+                      value={kpis.icbs}
+                      sub="Active in period"
+                    />
+                  </div>
+                ) : (
+                  <p className="admin-empty">Choose a valid reporting period to see activity.</p>
                 )}
-                {cumulative.slice(0, 100).map((r, i) => (
-                  <tr key={`${r.name}-${i}`} className="border-t border-slate-100 hover:bg-slate-50">
-                    <td className="px-3 py-2 text-slate-800">{r.name}</td>
-                    <td className="px-3 py-2 text-right text-slate-800 font-semibold">{num(r.checks)}</td>
-                    <td className="px-3 py-2 text-slate-500">{fmtDate(r.lastUsed)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              </section>
+              {range.valid && (
+                <>
+                  <section className="admin-panel" aria-labelledby="activity-chart-title">
+                    <div className="admin-panel-heading">
+                      <div>
+                        <h3 id="activity-chart-title">Activity over time</h3>
+                        <p>{rangeSummary}</p>
+                      </div>
+                      <label className="admin-chart-grouping">
+                        Group by
+                        <select
+                          value={groupBy}
+                          onChange={(event) => setGroupBy(event.target.value)}
+                        >
+                          <option value="auto">Automatic</option>
+                          <option value="day">Day</option>
+                          <option value="week">Week</option>
+                          <option value="month">Month</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div
+                      className="admin-chart-scroll"
+                      role="region"
+                      aria-label="Activity chart; scroll horizontally for all dates"
+                      tabIndex={0}
+                    >
+                      <div
+                        className="admin-activity-chart"
+                        style={{
+                          minWidth: Math.max(
+                            540,
+                            timeSeries.buckets.length *
+                              (timeSeries.granularity === 'month' ? 78 : 52),
+                          ),
+                        }}
+                      >
+                        <Bar
+                          aria-label="Data look-ups and AI analyses over time"
+                          role="img"
+                          data={{
+                            labels: timeSeries.buckets.map((bucket) => bucket.label),
+                            datasets: datasets(timeSeries.checks, timeSeries.analyses),
+                          }}
+                          options={{
+                            ...chartOptions,
+                            plugins: {
+                              ...chartOptions.plugins,
+                              tooltip: {
+                                ...chartOptions.plugins.tooltip,
+                                callbacks: {
+                                  title: (items) => {
+                                    const bucket = timeSeries.buckets[items[0]?.dataIndex];
+                                    return bucket
+                                      ? `${formatAnalyticsDay(bucket.start)} – ${formatAnalyticsDay(bucket.end)}${bucket.partial ? ' (partial period)' : ''}`
+                                      : '';
+                                  },
+                                },
+                              },
+                            },
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <p className="admin-note">
+                      {timeSeries.granularity === 'month'
+                        ? 'Monthly'
+                        : timeSeries.granularity === 'week'
+                          ? 'Weekly (Monday–Sunday)'
+                          : 'Daily'}{' '}
+                      totals. The current period is to date; custom dates may include a partial
+                      first or last period.
+                    </p>
+                    {!records.length && (
+                      <p className="admin-note">
+                        No dated events match this period and these organisation filters.
+                      </p>
+                    )}
+                    <details className="admin-chart-data">
+                      <summary>View chart data</summary>
+                      <TableFrame label="Activity over time data">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Period</th>
+                              <th>Dates included</th>
+                              <th className="numeric">Data look-ups</th>
+                              <th className="numeric">AI analyses</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {timeSeries.buckets.map((bucket, index) => (
+                              <tr key={bucket.key}>
+                                <th scope="row">
+                                  {bucket.label}
+                                  {bucket.partial && <small>Partial period</small>}
+                                </th>
+                                <td>
+                                  {formatAnalyticsDay(bucket.start)} –{' '}
+                                  {formatAnalyticsDay(bucket.end)}
+                                </td>
+                                <td className="numeric">
+                                  {timeSeries.checks[index] == null
+                                    ? 'No dated history'
+                                    : num(timeSeries.checks[index])}
+                                </td>
+                                <td className="numeric">
+                                  {timeSeries.analyses[index] == null
+                                    ? 'No dated history'
+                                    : num(timeSeries.analyses[index])}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </TableFrame>
+                    </details>
+                    <div className="admin-history-note">
+                      <Info size={17} aria-hidden="true" />
+                      <div>
+                        <strong>About this history</strong>
+                        <p>
+                          First recorded look-up: {formatAnalyticsDay(coverage.check)}. First
+                          recorded AI analysis: {formatAnalyticsDay(coverage.analysis)}. Blank
+                          periods precede the first dated event for that series; zero means no
+                          events recorded. Lifetime totals may include older activity without event
+                          dates and are not assigned to months. Clearing the AI cache does not
+                          remove this history.
+                        </p>
+                        {invalidDates > 0 && (
+                          <p>
+                            {num(invalidDates)} records have no valid event date and are excluded
+                            from dated reports.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                  <section className="admin-panel" aria-labelledby="activity-breakdown-title">
+                    <div className="admin-panel-heading">
+                      <div>
+                        <h3 id="activity-breakdown-title">Activity by organisation</h3>
+                        <p>Same reporting period and filters as the chart above.</p>
+                      </div>
+                      <button type="button" onClick={exportBreakdown} disabled={!breakdown.length}>
+                        <Download size={15} aria-hidden="true" />
+                        Export breakdown
+                      </button>
+                    </div>
+                    <div className="admin-dimension-switch" role="group" aria-label="Breakdown by">
+                      {DIMENSIONS.map((item) => (
+                        <button
+                          type="button"
+                          key={item.key}
+                          aria-pressed={dimension === item.key}
+                          onClick={() => setDimension(item.key)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {breakdown.length > 0 && (
+                      <div
+                        className="admin-breakdown-chart"
+                        style={{ height: Math.max(180, Math.min(breakdown.length, 12) * 34 + 64) }}
+                      >
+                        <Bar
+                          role="img"
+                          aria-label={`Recorded activity by ${activeDim.label}`}
+                          data={{
+                            labels: breakdown
+                              .slice(0, 12)
+                              .map((row) =>
+                                row.odsCode ? `${row.name} (${row.odsCode})` : row.name,
+                              ),
+                            datasets: datasets(
+                              breakdown.slice(0, 12).map((row) => row.checks),
+                              breakdown.slice(0, 12).map((row) => row.analyses),
+                            ),
+                          }}
+                          options={{
+                            ...chartOptions,
+                            indexAxis: 'y',
+                            scales: {
+                              x: chartOptions.scales.y,
+                              y: {
+                                ...chartOptions.scales.x,
+                                ticks: {
+                                  color: '#475569',
+                                  font: { size: 11 },
+                                  callback: function (value) {
+                                    const label = this.getLabelForValue(value);
+                                    return label.length > 38 ? `${label.slice(0, 35)}…` : label;
+                                  },
+                                },
+                              },
+                            },
+                          }}
+                        />
+                      </div>
+                    )}
+                    <TableFrame label="Organisation activity breakdown">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>{activeDim.label}</th>
+                            <th className="numeric">Look-ups</th>
+                            <th className="numeric">AI analyses</th>
+                            <th className="numeric">Total</th>
+                            <th>Last active</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {!breakdown.length && (
+                            <tr>
+                              <td colSpan={5}>No recorded activity matches these filters.</td>
+                            </tr>
+                          )}
+                          {breakdown.map((row) => (
+                            <tr key={row.key}>
+                              <th scope="row">
+                                {row.name}
+                                {row.odsCode && <small>{row.odsCode}</small>}
+                              </th>
+                              <td className="numeric">{num(row.checks)}</td>
+                              <td className="numeric">{num(row.analyses)}</td>
+                              <td className="numeric">
+                                <strong>{num(row.total)}</strong>
+                              </td>
+                              <td>{fmtDate(row.lastActive)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </TableFrame>
+                    {breakdown.length > 12 && (
+                      <p className="admin-note">
+                        Chart shows the top 12; the table and export include all{' '}
+                        {num(breakdown.length)} organisations.
+                      </p>
+                    )}
+                  </section>
+                </>
+              )}
+              <details className="admin-panel admin-lifetime-detail">
+                <summary>Lifetime look-ups by {activeDim.label}</summary>
+                <p className="admin-note">
+                  Cumulative practice counters. Organisation filters apply; the reporting period
+                  does not. Last active is not the date of all these look-ups.
+                </p>
+                <TableFrame label="Lifetime look-ups by organisation">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{activeDim.label}</th>
+                        <th className="numeric">Lifetime look-ups</th>
+                        <th>Last active</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {!cumulative.length && (
+                        <tr>
+                          <td colSpan={3}>No cumulative usage matches these filters.</td>
+                        </tr>
+                      )}
+                      {cumulative.map((row) => (
+                        <tr key={row.key}>
+                          <th scope="row">
+                            {row.name}
+                            {row.odsCode && <small>{row.odsCode}</small>}
+                          </th>
+                          <td className="numeric">{num(row.checks)}</td>
+                          <td>{fmtDate(row.lastActive)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableFrame>
+              </details>
+            </>
+          )}
+          {view === 'local' &&
+            (range.valid ? (
+              <LocalToolsPanel events={localRecords} />
+            ) : (
+              <p className="admin-empty">
+                Choose a valid reporting period to see local tool usage.
+              </p>
+            ))}
+          {view === 'inspector' &&
+            (range.valid ? (
+              <PracticeAccessAnalytics dateRange={range} refreshKey={snapshot.loadedAt.getTime()} />
+            ) : (
+              <p className="admin-empty">
+                Choose a valid reporting period to see inspector activity.
+              </p>
+            ))}
+        </>
       )}
-
-      <p className="text-[11px] text-slate-400 leading-relaxed">
-        "All time" uses the cumulative counters and current analyses you already hold, so it reflects all
-        activity since launch. Shorter timeframes are built from per-event logging, which began when this
-        feature was deployed and fills in going forward. Lifetime totals are unaffected by the monthly AI-cache reset.
-      </p>
     </div>
   );
-};
-
-export default AdminDashboard;
+}

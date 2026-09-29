@@ -376,9 +376,10 @@ export async function logToolUsageEvent({ tool, action, surface = '', source = '
 
 /**
  * List all AI analysis events (append-only history).
+ * Strict reads let admin reporting distinguish a failed request from no events.
  * @returns {Promise<Array>} Events sorted newest-first, createdAt as Date.
  */
-export async function listAnalysisEvents() {
+export async function listAnalysisEvents({ strict = false } = {}) {
   try {
     const snapshot = await getDocs(collection(db, 'analysisEvents'));
     return snapshot.docs
@@ -386,15 +387,17 @@ export async function listAnalysisEvents() {
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   } catch (error) {
     if (import.meta.env.DEV) console.error('[CAIP Events] Error listing analysis events:', error.code);
+    if (strict) throw error;
     return [];
   }
 }
 
 /**
  * List all data-usage events (append-only history).
+ * Strict reads let admin reporting distinguish a failed request from no events.
  * @returns {Promise<Array>} Events sorted newest-first, createdAt as Date.
  */
-export async function listUsageEvents() {
+export async function listUsageEvents({ strict = false } = {}) {
   try {
     const snapshot = await getDocs(collection(db, 'usageEvents'));
     return snapshot.docs
@@ -402,6 +405,7 @@ export async function listUsageEvents() {
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   } catch (error) {
     if (import.meta.env.DEV) console.error('[CAIP Events] Error listing usage events:', error.code);
+    if (strict) throw error;
     return [];
   }
 }
@@ -411,10 +415,12 @@ export async function listUsageEvents() {
  * reset on the monthly cache clear. If `totalAnalyses` has never been written
  * (legacy state), it is seeded once from the current cached-analyses count so
  * the running total starts from a sensible floor rather than zero.
+ * Strict mode surfaces read/seed failures in the admin dashboard; public
+ * counters retain their existing fallback behaviour.
  *
  * @returns {Promise<{totalChecks: number, totalAnalyses: number}>}
  */
-export async function getLifetimeStats() {
+export async function getLifetimeStats({ strict = false } = {}) {
   try {
     const ref = doc(db, ...GLOBAL_STATS_PATH);
     const snap = await getDoc(ref);
@@ -427,7 +433,8 @@ export async function getLifetimeStats() {
         const analysesSnap = await getDocs(collection(db, 'caip-analyses'));
         totalAnalyses = analysesSnap.size;
         await setDoc(ref, { totalAnalyses }, { merge: true });
-      } catch {
+      } catch (error) {
+        if (strict) throw error;
         totalAnalyses = 0;
       }
     }
@@ -438,6 +445,7 @@ export async function getLifetimeStats() {
     };
   } catch (error) {
     if (import.meta.env.DEV) console.error('[CAIP Events] Error reading lifetime stats:', error.code);
+    if (strict) throw error;
     return { totalChecks: 0, totalAnalyses: 0 };
   }
 }
