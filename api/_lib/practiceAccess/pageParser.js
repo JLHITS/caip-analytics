@@ -132,8 +132,7 @@ export function extractPage(html, pageUrl, { status = 200, headers = {}, tls = n
   const paragraphs = $('p').map((_, element) => spacedNodeText([element], 5_000)).get().filter(Boolean);
   const words = bodyText.match(/[\p{L}\p{N}'’-]+/gu) || [];
   const sentences = bodyText.split(/[.!?]+(?:\s|$)/).map((value) => value.trim()).filter(Boolean);
-  const postcodes = unique((bodyText.match(/\b(?:GIR ?0AA|(?:(?:[A-PR-UWYZ][0-9]{1,2})|(?:[A-PR-UWYZ][A-HK-Y][0-9]{1,2})|(?:[A-PR-UWYZ][0-9][A-HJKPSTUW])|(?:[A-PR-UWYZ][A-HK-Y][0-9][ABEHMNPRVWXY])) ?[0-9][ABD-HJLNP-UW-Z]{2})\b/gi) || [])
-    .map((value) => upperCase(value)).slice(0, 20));
+  const postcodes = extractPostcodes(bodyText).slice(0, 20);
   const phones = unique((bodyText.match(/(?:\+44\s?\d|\b0\d)(?:[\s().-]*\d){8,11}\b/g) || [])
     .map((value) => clean(value, 40)).slice(0, 20));
   const publishedOdsCodes = unique([...bodyText.matchAll(/\bODS(?: code)?\s*[:#-]?\s*([A-Z0-9]{3,10})\b/gi)]
@@ -191,6 +190,13 @@ export function extractPage(html, pageUrl, { status = 200, headers = {}, tls = n
 
 function upperCase(value) {
   return clean(value, 40).toUpperCase();
+}
+
+const POSTCODE_PATTERN = /\b(?:GIR ?0AA|(?:(?:[A-PR-UWYZ][0-9]{1,2})|(?:[A-PR-UWYZ][A-HK-Y][0-9]{1,2})|(?:[A-PR-UWYZ][0-9][A-HJKPSTUW])|(?:[A-PR-UWYZ][A-HK-Y][0-9][ABEHMNPRVWXY])) ?[0-9][ABD-HJLNP-UW-Z]{2})\b/gi;
+
+// UK postcodes in document order, upper-cased and de-duplicated.
+export function extractPostcodes(text) {
+  return unique((String(text || '').match(POSTCODE_PATTERN) || []).map((value) => upperCase(value)));
 }
 
 export function linkPriority(link) {

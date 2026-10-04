@@ -5,8 +5,11 @@ import { OdsUnavailableError } from '../api/_lib/practiceAccess/errors.js';
 import { normalizeOdsOrganisation } from '../api/_lib/practiceAccess/ods.js';
 import {
   authoritativeWebsiteMatch,
+  nameSearchQueries,
   nameSimilarity,
+  pagePostcodes,
   scorePracticeEvidence,
+  searchableName,
   selfDeclaredValidation,
   validatePractice,
 } from '../api/_lib/practiceAccess/validator.js';
@@ -528,6 +531,179 @@ test('a practice sharing its postcode with a branch record still identifies the 
   });
   assert.equal(result.state, 'likely');
   assert.equal(result.practice.odsCode, 'C82040');
+});
+
+// Reproduces www.atherstonesurgery.co.uk, which was reported as Station Street
+// Surgery: the homepage gave a car-park postcode that Station Street shares
+// before its own address, which appears only in the title and footer.
+const atherstone = rawOrganisation({
+  odsCode: 'M84019',
+  name: 'THE ATHERSTONE SURGERY',
+  website: '',
+  telephone: '01827 713664',
+  postcode: 'CV9 1EU',
+});
+const stationStreet = rawOrganisation({
+  odsCode: 'M84612',
+  name: 'STATION STREET SURGERY',
+  website: '',
+  telephone: '01827 718631',
+  postcode: 'CV9 1DB',
+});
+const atherstoneOds = (queries = []) => ({
+  async search({ postcode, name }) {
+    queries.push(postcode || name);
+    if (postcode === 'CV9 1EU' || name === 'Atherstone Surgery') {
+      return [{ odsCode: 'M84019', name: 'THE ATHERSTONE SURGERY', postcode: 'CV9 1EU' }];
+    }
+    if (postcode === 'CV9 1DB') return [{ odsCode: 'M84612', name: 'STATION STREET SURGERY', postcode: 'CV9 1DB' }];
+    return [];
+  },
+  async getOrganisation(code) { return { M84019: atherstone, M84612: stationStreet }[code] || null; },
+});
+
+test('the address a page gives as its own is searched before postcodes it merely mentions', async () => {
+  const page = homepage({
+    title: 'The Atherstone Surgery - 1 Ratcliffe Road, Atherstone, Warwickshire, CV9 1EU',
+    headings: [{ level: 1, text: 'Welcome To The Atherstone Surgery' }],
+    postcodes: ['CV9 1BB', 'CV9 1DB', 'CV9 1EU'],
+    phones: ['01827 713664', '02476 153546'],
+  });
+  assert.deepEqual(pagePostcodes(page), ['CV9 1EU', 'CV9 1BB', 'CV9 1DB']);
+
+  const queries = [];
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://www.atherstonesurgery.co.uk/',
+    odsClient: atherstoneOds(queries),
+  });
+  assert.equal(result.state, 'likely');
+  assert.equal(result.practice.odsCode, 'M84019');
+  assert.equal(result.practice.name, 'THE ATHERSTONE SURGERY');
+  assert.deepEqual(queries, ['CV9 1EU']);
+});
+
+test('a mentioned postcode never attributes a page to a differently named practice', async () => {
+  // The page's own address is absent, so only the car-park postcode and the
+  // heading are available. The name route must find the practice instead.
+  const page = homepage({
+    title: 'Home',
+    headings: [{ level: 1, text: 'Welcome To The Atherstone Surgery' }],
+    postcodes: ['CV9 1DB'],
+    phones: ['02476 153546'],
+  });
+  const queries = [];
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://www.atherstonesurgery.co.uk/',
+    odsClient: atherstoneOds(queries),
+  });
+  assert.deepEqual(queries, ['CV9 1DB', 'Atherstone Surgery']);
+  assert.equal(result.practice.odsCode, 'M84019');
+
+  // With no route to the named practice, asking for the ODS code is better
+  // than a report attributed to Station Street Surgery.
+  const unmatched = await validatePractice({
+    page,
+    websiteUrl: 'https://www.atherstonesurgery.co.uk/',
+    odsClient: { ...atherstoneOds(), async search({ postcode }) {
+      return postcode === 'CV9 1DB' ? [{ odsCode: 'M84612', name: 'STATION STREET SURGERY', postcode: 'CV9 1DB' }] : [];
+    } },
+  });
+  assert.equal(unmatched.state, 'unable');
+  assert.match(unmatched.reason, /names a different practice/i);
+  assert.equal(unmatched.practice, null);
+});
+
+test('a differently named ODS record is still accepted on its own telephone number', async () => {
+  // Practices often trade under a name that differs from their ODS legal
+  // name. A matching telephone number ties the record to the page itself.
+  const organisation = rawOrganisation({ name: 'Dr A Patel and Partners', website: '', postcode: 'NG1 1AA' });
+  const page = homepage({
+    title: 'Riverside Surgery',
+    headings: [{ level: 1, text: 'Riverside Surgery' }],
+    postcodes: ['NG7 2UH', 'NG1 1AA'],
+    phones: ['0115 123 4567'],
+  });
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://www.riversidesurgery.co.uk/',
+    odsClient: {
+      async search({ postcode }) {
+        return postcode === 'NG1 1AA' ? [{ odsCode: 'A12345', name: organisation.name, postcode: 'NG1 1AA' }] : [];
+      },
+      async getOrganisation() { return organisation; },
+    },
+  });
+  assert.equal(result.state, 'likely');
+  assert.equal(result.practice.odsCode, 'A12345');
+});
+
+test('the practice a page names is chosen from a health centre that houses several', async () => {
+  // Reproduces Broken Cross Surgery, one of six practices at Waters Green
+  // Medical Centre. Its first h1 is "Home Page", so candidates used to be
+  // taken in ODS order and the first practice in the building was reported.
+  const practices = ['HIGH STREET SURGERY', 'SOUTH PARK SURGERY', 'CUMBERLAND HOUSE SURGERY',
+    'PARK LANE SURGERY', 'PARK GREEN SURGERY', 'BROKEN CROSS SURGERY']
+    .map((name, index) => ({ odsCode: `N8100${index}`, name, postcode: 'SK11 6JL' }));
+  const page = homepage({
+    title: 'Broken Cross Surgery - Waters Green Medical Centre, Sunderland Street, Macclesfield, SK11 6JL | Tel: 01625 617300',
+    headings: [{ level: 1, text: 'Home Page' }, { level: 1, text: 'Broken Cross Surgery' }],
+    postcodes: ['SK11 6JL'],
+    phones: ['01625 617300'],
+  });
+  assert.deepEqual(nameSearchQueries(page), ['Broken Cross Surgery']);
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://www.brokencrosssurgery.nhs.uk/',
+    odsClient: {
+      async search() { return practices; },
+      async getOrganisation(code) {
+        const summary = practices.find((practice) => practice.odsCode === code);
+        return rawOrganisation({ odsCode: code, name: summary.name, website: '', telephone: '01625 400000', postcode: 'SK11 6JL' });
+      },
+    },
+  });
+  assert.equal(result.state, 'likely');
+  assert.equal(result.practice.name, 'BROKEN CROSS SURGERY');
+});
+
+test('a page without an h1 still matches the practice its title names', async () => {
+  // Without an h1, scored name evidence draws on every heading and is diluted
+  // by "Important messages" and similar. That must not read as a conflict.
+  const organisation = rawOrganisation({ odsCode: 'G81031', name: 'THE HILL SURGERY', website: '', telephone: '', postcode: 'TN35 5BH' });
+  const page = homepage({
+    title: 'The Hill Surgery',
+    headings: [
+      { level: 2, text: 'Important messages' },
+      { level: 2, text: 'Welcome to The Hill Surgery' },
+      { level: 3, text: 'You can contact the surgery online to tell us about your medical problem' },
+    ],
+    postcodes: ['TN35 5BH', 'TN35 5ED'],
+    phones: ['01424 755355'],
+  });
+  const result = await validatePractice({
+    page,
+    websiteUrl: 'https://www.thehillsurgery.nhs.uk/',
+    odsClient: {
+      async search({ postcode }) {
+        return postcode === 'TN35 5BH' ? [{ odsCode: 'G81031', name: 'THE HILL SURGERY', postcode: 'TN35 5BH' }] : [];
+      },
+      async getOrganisation() { return organisation; },
+    },
+  });
+  assert.equal(result.state, 'likely');
+  assert.equal(result.practice.odsCode, 'G81031');
+});
+
+test('name searches drop greetings and address segments', () => {
+  assert.equal(searchableName('Welcome To The Atherstone Surgery'), 'Atherstone Surgery');
+  assert.equal(searchableName('Welcome to Oak Lane Medical Centre!'), 'Oak Lane Medical Centre');
+  assert.equal(searchableName('Home Page'), '');
+  assert.deepEqual(nameSearchQueries({
+    title: 'Home · CHCP Practice',
+    headings: [{ level: 1, text: 'Worried about your child?' }],
+  }), ['CHCP Practice', 'Worried about your child?']);
 });
 
 test('a self-declaration replaces a failed match without claiming ODS verification', async () => {

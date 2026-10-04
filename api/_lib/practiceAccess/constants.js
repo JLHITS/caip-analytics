@@ -2,7 +2,7 @@ export const TOOL_VERSION = '1.1.0';
 // Bump whenever deterministic findings or headline-score eligibility changes.
 // The version is part of the public report cache key, so corrected rules never
 // reuse reports produced under earlier behaviour.
-export const RULE_SET_VERSION = '1.3.0';
+export const RULE_SET_VERSION = '1.3.1';
 
 // Practice matching is deliberately permissive. ODS frequently holds no
 // website contact for a genuine practice, and modern practice templates keep

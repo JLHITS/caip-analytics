@@ -113,6 +113,15 @@ Deliberate consequences of this looser matching:
   and a stale or PCN ODS code published on the page no longer ends the
   inspection.
 
+Discovery searches the postcode the page gives as its own address (in the
+title, description or h1) first, then up to three postcodes in total, then the
+practice name from the h1 and title with greetings ("Welcome to the …") and
+address segments removed, because ODS name search matches a contiguous phrase.
+Candidates are ranked by that cleaned name, so the right practice is chosen
+from a health centre that houses several. Searches and candidate lookups are
+bounded because they spend the inspection's shared request budget.
+
+
 These limits are not softened, and are covered by tests:
 
 - Inactive, non-GP, non-England and unlinked branch ODS records never pass.
@@ -120,6 +129,13 @@ These limits are not softened, and are covered by tests:
   identity link plus a second independent signal.
 - When several active practices share a name and nothing on the website locates
   it, the inspection stops and asks for the ODS code rather than guessing.
+- A postcode the page merely mentions never attributes it to a differently
+  named practice. Homepages give postcodes for car parks, clinics, open days,
+  hubs and neighbouring practices. When the page names itself and the ODS
+  record shares no word with that name or the domain, the record must match
+  the page's telephone number, or the page's own-address postcode where no
+  other practice shares it. Otherwise discovery continues and, failing that,
+  asks for the ODS code. A user-supplied ODS code is exempt.
 
 ## Self-verification
 

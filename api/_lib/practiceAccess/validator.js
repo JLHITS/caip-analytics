@@ -2,6 +2,13 @@ import { MATCH_THRESHOLDS, MATCH_WEIGHTS, SELF_VERIFICATION } from './constants.
 import { OdsUnavailableError } from './errors.js';
 import { canonicalWebsiteHost, normalizeSubmittedUrl } from './urlSafety.js';
 import { normalizeOdsCode } from './ods.js';
+import { extractPostcodes } from './pageParser.js';
+
+// Each discovery search and candidate lookup spends the inspection's shared
+// request budget, so discovery is bounded well below it.
+const MAX_POSTCODE_SEARCHES = 3;
+const MAX_NAME_SEARCHES = 2;
+const MAX_CANDIDATE_LOOKUPS = 6;
 
 // Words that carry no practice identity. Page-chrome words ("welcome to our
 // website") are included because they otherwise dilute the Dice similarity of
@@ -131,14 +138,82 @@ function pageIdentityName(page) {
   return `${page?.title || ''} ${relevant.map((heading) => heading.text).join(' ')}`;
 }
 
+// Postcodes in the title, description or h1 are the page's own address.
+// Body postcodes also include car parks, clinics, hubs and neighbouring
+// practices, and the practice's own address is usually last, in the footer.
+export function identityPostcodes(page) {
+  const h1 = (page?.headings || []).filter((heading) => heading.level === 1).map((heading) => heading.text);
+  return extractPostcodes([page?.title, page?.description, ...h1].join(' '));
+}
+
+// Identity postcodes first, then body postcodes in document order.
+export function pagePostcodes(page) {
+  const seen = new Set();
+  return [...identityPostcodes(page), ...(page?.postcodes || [])].filter((postcode) => {
+    const key = postcodeKey(postcode);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+const PRACTICE_NAME_WORD = /\b(?:surgery|medical|practice|health|clinic|doctors|partnership|group|centre|center)\b/i;
+const TITLE_SEPARATOR = /\s+[|–—:»·-]\s+|\s*[|»·]\s*/;
+
+// ODS name search matches a contiguous phrase, so greetings and a leading
+// "The" must go: "Welcome To The Atherstone Surgery" finds nothing, while
+// "Atherstone Surgery" finds THE ATHERSTONE SURGERY.
+export function searchableName(value) {
+  return clean(value, 120)
+    .replace(/^(?:welcome|home(?:\s*page)?)\b[\s,:!-]*(?:to\s+)?/i, '')
+    .replace(/^the\s+/i, '')
+    .replace(/[\s!.,:;-]+$/, '')
+    .trim();
+}
+
+// The h1 and each title segment are candidate practice names. Segments with
+// digits are addresses; names with a practice word are tried first.
+export function nameSearchQueries(page) {
+  const h1 = (page?.headings || []).find((heading) => heading.level === 1)?.text;
+  const seen = new Set();
+  return [h1, ...clean(page?.title, 300).split(TITLE_SEPARATOR)]
+    .map(searchableName)
+    .filter((name) => name.length >= 4 && !/\d/.test(name) && nameTokens(name).size > 0)
+    .sort((left, right) => Number(PRACTICE_NAME_WORD.test(right)) - Number(PRACTICE_NAME_WORD.test(left)))
+    .filter((name) => {
+      const key = name.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, MAX_NAME_SEARCHES);
+}
+
+// Whether the record shares a word with a name the page gives itself or with
+// its domain. Unlike the scored name match, this is not diluted by a long
+// title or by sidebar headings on a page without an h1, so it only fails
+// when the page plainly names some other practice.
+export function sharesStatedName(page, websiteUrl, organisation) {
+  const statedTokens = new Set(nameSearchQueries(page).flatMap((name) => [...nameTokens(name)]));
+  const slug = websiteNameSlug(websiteUrl);
+  return [...nameTokens(organisation?.name)].some((token) => (
+    statedTokens.has(token) || (token.length >= 4 && slug.includes(token))
+  ));
+}
+
+function statesOwnName(page) {
+  return nameSearchQueries(page).some((name) => nameTokens(name).size > 0);
+}
+
 export function scorePracticeEvidence({ page, websiteUrl, organisation, uniqueCandidate = false }) {
-  const pagePostcodes = new Set((page?.postcodes || []).map(postcodeKey));
-  const pageDistricts = new Set((page?.postcodes || []).map(postcodeDistrict).filter(Boolean));
+  const publishedPostcodes = pagePostcodes(page);
+  const pagePostcodeKeys = new Set(publishedPostcodes.map(postcodeKey));
+  const pageDistricts = new Set(publishedPostcodes.map(postcodeDistrict).filter(Boolean));
   const pagePhones = (page?.phones || []).map(digits).filter((value) => value.length >= 6);
   const pageCodes = new Set((page?.publishedOdsCodes || []).map(normalizeOdsCode).filter(Boolean));
   const exactDomain = (organisation?.websites || []).some((authoritative) => authoritativeWebsiteMatch(websiteUrl, authoritative));
   const exactCode = Boolean(organisation?.odsCode && pageCodes.has(organisation.odsCode));
-  const exactPostcode = pagePostcodes.has(postcodeKey(organisation?.address?.postcode));
+  const exactPostcode = pagePostcodeKeys.has(postcodeKey(organisation?.address?.postcode));
   const organisationDistrict = postcodeDistrict(organisation?.address?.postcode);
   const districtMatch = !exactPostcode && Boolean(organisationDistrict) && pageDistricts.has(organisationDistrict);
   const phoneMatch = (organisation?.telephoneKeys || []).some((odsPhone) => pagePhones.some((pagePhone) => (
@@ -289,6 +364,7 @@ function evaluateCandidate(page, websiteUrl, organisation, {
   suppliedCode = false,
   uniqueCandidate = false,
   nameAmbiguous = false,
+  sharedPostcode = false,
 } = {}) {
   if (!organisation) return unable('No organisation matching that ODS code was found.');
   if (!organisation.isEngland) {
@@ -334,6 +410,23 @@ function evaluateCandidate(page, websiteUrl, organisation, {
     return unable(
       'Several active GP practices share this name and nothing on the website identifies which one it is. Add the practice ODS code to continue.',
       { evidence: match.evidence, practice: organisation },
+    );
+  }
+  // The page names its practice and this record is a different one.
+  // Homepages give postcodes for car parks, clinics, open days, hubs and
+  // neighbouring practices, so a body postcode alone would attribute the
+  // report to whichever practice happens to share it. The record must instead
+  // be tied to the page by its telephone number, or by the address the page
+  // gives as its own when no other practice shares that postcode.
+  const namesAnotherPractice = !suppliedCode && !match.nameMatch && !match.domainNameMatch
+    && statesOwnName(page) && !sharesStatedName(page, websiteUrl, organisation);
+  const organisationPostcode = postcodeKey(organisation.address?.postcode);
+  const ownAddressPostcode = match.exactPostcode && !sharedPostcode
+    && identityPostcodes(page).some((postcode) => postcodeKey(postcode) === organisationPostcode);
+  if (namesAnotherPractice && !match.exactCode && !match.phoneMatch && !ownAddressPostcode) {
+    return unable(
+      'The website names a different practice from the NHS records found for the details it publishes. Add the practice ODS code to continue.',
+      { evidence: match.evidence },
     );
   }
   const threshold = suppliedCode
@@ -407,10 +500,11 @@ function canonicalWebsiteHostOrEmpty(websiteUrl) {
  */
 function candidateAmbiguity(summary, candidates, page, inferredName) {
   const summaryPostcode = postcodeKey(summary?.postcode);
+  const atPostcode = candidates.filter((candidate) => postcodeKey(candidate.postcode) === summaryPostcode).length;
   const uniquePostcode = Boolean(
     summaryPostcode
-    && (page?.postcodes || []).some((postcode) => postcodeKey(postcode) === summaryPostcode)
-    && candidates.filter((candidate) => postcodeKey(candidate.postcode) === summaryPostcode).length === 1,
+    && pagePostcodes(page).some((postcode) => postcodeKey(postcode) === summaryPostcode)
+    && atPostcode === 1,
   );
   const comparable = candidates.filter((candidate) => (
     nameSimilarity(inferredName, candidate.name) >= MATCH_THRESHOLDS.strongNameSimilarity
@@ -419,7 +513,15 @@ function candidateAmbiguity(summary, candidates, page, inferredName) {
     uniqueCandidate: uniquePostcode
       || (comparable.length === 1 && comparable[0]?.odsCode === summary?.odsCode),
     nameAmbiguous: comparable.length > 1,
+    // Health centres house several practices under one postcode.
+    sharedPostcode: atPostcode > 1,
   };
+}
+
+// Whether the page's own name or domain agrees with this record.
+function namesAgree(page, websiteUrl, organisation) {
+  const match = scorePracticeEvidence({ page, websiteUrl, organisation });
+  return match.nameMatch || match.domainNameMatch || sharesStatedName(page, websiteUrl, organisation);
 }
 
 async function verifyBranchParent(organisation, odsClient, signal) {
@@ -460,19 +562,27 @@ export async function validatePractice({ page, websiteUrl, odsCode, odsClient, s
       evaluated.push(validation);
     }
 
-    const inferredName = clean((page?.headings || []).find((heading) => heading.level === 1)?.text || page?.title, 120);
+    // The first h1 is often page chrome ("Home Page"), which cannot rank the
+    // several practices that share a health centre postcode.
+    const nameQueries = nameSearchQueries(page);
+    const inferredName = nameQueries[0]
+      || clean((page?.headings || []).find((heading) => heading.level === 1)?.text || page?.title, 120);
+    const publishedPostcodeKeys = pagePostcodes(page).map(postcodeKey);
     const seenCandidates = new Set();
     let searchedAnything = false;
+    let lookups = 0;
 
     // Discovery routes are tried in order of precision and stop as soon as one
-    // identifies the practice. Falling through to the name route matters: a
-    // homepage that publishes a branch or nearby postcode used to end here
-    // even when its heading named the practice unambiguously.
+    // identifies the practice. The page's own address is searched first, then
+    // other postcodes, then the name. Falling through matters: a homepage
+    // that publishes a branch, hub or car-park postcode must still reach the
+    // route that names the practice.
     const searchRoutes = [
-      ...(page?.postcodes || []).slice(0, 2).map((postcode) => ({ postcode })),
-      ...(inferredName.length >= 4 ? [{ name: inferredName }] : []),
+      ...pagePostcodes(page).slice(0, MAX_POSTCODE_SEARCHES).map((postcode) => ({ postcode })),
+      ...nameQueries.map((name) => ({ name })),
     ];
     for (const route of searchRoutes) {
+      if (lookups >= MAX_CANDIDATE_LOOKUPS) break;
       const candidates = (await odsClient.search({ ...route, signal }))
         .filter((candidate) => candidate.odsCode && !seenCandidates.has(candidate.odsCode));
       if (!candidates.length) continue;
@@ -480,14 +590,16 @@ export async function validatePractice({ page, websiteUrl, odsCode, odsClient, s
       candidates.forEach((candidate) => seenCandidates.add(candidate.odsCode));
 
       const rankedSummaries = [...candidates].sort((left, right) => {
-        const leftPostcode = (page?.postcodes || []).map(postcodeKey).includes(postcodeKey(left.postcode)) ? 2 : 0;
-        const rightPostcode = (page?.postcodes || []).map(postcodeKey).includes(postcodeKey(right.postcode)) ? 2 : 0;
+        const leftPostcode = publishedPostcodeKeys.includes(postcodeKey(left.postcode)) ? 2 : 0;
+        const rightPostcode = publishedPostcodeKeys.includes(postcodeKey(right.postcode)) ? 2 : 0;
         return (rightPostcode + nameSimilarity(inferredName, right.name))
           - (leftPostcode + nameSimilarity(inferredName, left.name));
       });
 
       let routeMatched = false;
       for (const summary of rankedSummaries.slice(0, 3)) {
+        if (lookups >= MAX_CANDIDATE_LOOKUPS) break;
+        lookups += 1;
         let organisation = await odsClient.getOrganisation(summary.odsCode, { signal });
         if (!organisation) continue;
         organisation = await verifyBranchParent(organisation, odsClient, signal);
@@ -496,7 +608,11 @@ export async function validatePractice({ page, websiteUrl, odsCode, odsClient, s
         });
         evaluated.push(validation);
         if (validation.state === 'verified') return validation;
-        if (validation.state === 'likely') routeMatched = true;
+        // A match the page's own name does not support (a telephone or
+        // own-address match under an ODS legal name) is kept, but later
+        // routes may still find the practice the page names, which then
+        // outscores it.
+        if (validation.state === 'likely' && namesAgree(page, websiteUrl, organisation)) routeMatched = true;
       }
       if (routeMatched) break;
     }
