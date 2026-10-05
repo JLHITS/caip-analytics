@@ -1,10 +1,10 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import LZString from 'lz-string';
 import {
-  Upload, FileText, AlertCircle, CheckCircle, Calendar, Clock,
-  TrendingUp, BarChart3, PieChart, AlertTriangle, Info, PlayCircle,
+  Upload, FileText, AlertCircle, CheckCircle, Clock,
+  BarChart3, AlertTriangle, Info, PlayCircle,
   Loader2, X, ChevronUp, ChevronDown, Activity, Target, Save, Trash2,
-  History, ChevronRight, ChevronLeft, Inbox, ArrowUpRight, ArrowDownRight, Share2
+  History, Inbox, ArrowUpRight, ArrowDownRight, Share2, Zap, CalendarCheck, Users, Filter
 } from 'lucide-react';
 import { Line, Bar, Doughnut } from 'react-chartjs-2';
 import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../utils/localToolAnalytics';
@@ -25,10 +25,22 @@ import * as XLSX from 'xlsx';
 import Card from './ui/Card';
 import ShareModal from './modals/ShareModal';
 import Toast from './ui/Toast';
-import { restoreTriageSlotsFromExcel, validateExcelFile } from '../utils/excelUtils';
 import { createFirebaseShare, loadFirebaseShare } from '../utils/shareUtils';
 import { parseSystmConnectData, analyzeSystmConnectData } from '../utils/systmConnectParser';
+import {
+  ALL_URGENCIES, DAYS_ORDER, PROCESSING_BUCKETS, URGENCY_LEVELS, WEEKDAYS,
+  analyzeTriageData, calculateCapacityNeeded, combineParsedFiles, parseRapidHealthWorkbook,
+} from '../utils/rapidHealthParser';
 import SystmConnectAnalysis from './SystmConnectAnalysis';
+import AutomationTab from './triage/AutomationTab';
+import AppointmentsTab from './triage/AppointmentsTab';
+import AccessTab from './triage/AccessTab';
+import {
+  DayHourHeatmap, InfoNote, InsightList, SectionTitle, StatTile,
+} from './triage/triageUi';
+import {
+  ORDINAL_BLUES, URGENCY_COLORS, baseChartOptions, formatCount, formatMinutes, formatPct, share, stackedChartOptions,
+} from './triage/triageTheme';
 
 // Sample data import
 import sampleTriageData from '../assets/Rapid Health December Data Example  - 20260106.xlsx?url';
@@ -59,68 +71,13 @@ ChartJS.register(
   Filler
 );
 
-// Expected headers for validation
-const EXPECTED_HEADERS = [
-  'Tenant', 'Request date', 'Request year', 'Request month-year', 'Request month',
-  'Request day', 'Request time', 'Request type', 'Admin type', 'Pathway',
-  'Urgency', 'Automated', 'Guideline used', 'Slot type', 'Appointment date',
-  'Appointment day', 'Appointment status', 'Patient age', 'A&E override',
-  'Age between created - invited', 'Age between created - booking',
-  'Age between created - scheduled', 'Age between created - processed',
-  'Patient selected preferred practitioner'
-];
-
-// Day order for consistent display
-const DAYS_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-
-// Urgency colors
-const URGENCY_COLORS = {
-  GREEN: { bg: 'bg-green-100', text: 'text-green-700', border: 'border-green-500', chart: '#22c55e' },
-  YELLOW: { bg: 'bg-yellow-100', text: 'text-yellow-700', border: 'border-yellow-500', chart: '#eab308' },
-  AMBER: { bg: 'bg-amber-100', text: 'text-amber-700', border: 'border-amber-500', chart: '#f59e0b' },
-  RED: { bg: 'bg-red-100', text: 'text-red-700', border: 'border-red-500', chart: '#ef4444' },
+const FORMAT_LABELS = {
+  'rapidhealth-2026': '2026 extract',
+  'rapidhealth-legacy': 'Legacy extract',
+  'rapidhealth-mixed': 'Mixed extract formats',
 };
 
-// Helper to convert Excel serial date to JS Date
-const excelDateToJS = (serial) => {
-  if (typeof serial !== 'number') return null;
-  const utc_days = Math.floor(serial - 25569);
-  const utc_value = utc_days * 86400;
-  return new Date(utc_value * 1000);
-};
-
-// Helper to convert Excel serial date or value to month name
-const excelValueToMonthName = (value) => {
-  if (value === null || value === undefined || value === '') return '';
-
-  // If it's a number, treat as Excel serial date
-  if (typeof value === 'number') {
-    const date = excelDateToJS(value);
-    if (date) {
-      return date.toLocaleString('en-GB', { month: 'long', year: 'numeric' });
-    }
-  }
-
-  // Otherwise return as string
-  return String(value);
-};
-
-// Helper to convert Excel time fraction to hours/minutes
-const excelTimeToHour = (timeFraction) => {
-  if (typeof timeFraction !== 'number') return null;
-  return Math.floor(timeFraction * 24);
-};
-
-// Parse time string like "0 hour(s) 12 minute(s)" to minutes
-const parseTimeToMinutes = (timeStr) => {
-  if (!timeStr || timeStr === '-') return null;
-  const hourMatch = timeStr.match(/(\d+)\s*hour/);
-  const minMatch = timeStr.match(/(\d+)\s*minute/);
-  const hours = hourMatch ? parseInt(hourMatch[1]) : 0;
-  const minutes = minMatch ? parseInt(minMatch[1]) : 0;
-  return hours * 60 + minutes;
-};
+const monthKeyOf = (date) => date.toISOString().slice(0, 7);
 
 // Helper to restore Date objects from serialized shared data
 const restoreDatesInData = (data) => {
@@ -140,685 +97,16 @@ const restoreDatesInData = (data) => {
   return restored;
 };
 
-// Validate file headers match expected format
-const validateHeaders = (headers) => {
-  const normalizedHeaders = headers.map(h => String(h || '').trim().toLowerCase());
-  const expectedNormalized = EXPECTED_HEADERS.map(h => h.toLowerCase());
-
-  // Check if at least 80% of expected headers are present
-  let matchCount = 0;
-  for (const expected of expectedNormalized) {
-    if (normalizedHeaders.some(h => h.includes(expected) || expected.includes(h))) {
-      matchCount++;
-    }
-  }
-  return matchCount / expectedNormalized.length >= 0.8;
-};
-
-// Parse uploaded data
-const parseTriageData = (workbook) => {
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const data = XLSX.utils.sheet_to_json(sheet, { header: 1 });
-
-  if (data.length < 2) {
-    throw new Error('File contains no data rows');
-  }
-
-  const headers = data[0];
-  if (!validateHeaders(headers)) {
-    throw new Error('File format does not match Rapid Health Smart Triage extract. Please ensure you are uploading the correct file.');
-  }
-
-  // Find column indices
-  const findCol = (name) => headers.findIndex(h =>
-    String(h || '').toLowerCase().includes(name.toLowerCase())
-  );
-
-  const cols = {
-    tenant: findCol('tenant'),
-    requestDate: findCol('request date'),
-    requestMonth: findCol('request month'),
-    requestDay: findCol('request day'),
-    requestTime: findCol('request time'),
-    requestType: findCol('request type'),
-    pathway: findCol('pathway'),
-    urgency: findCol('urgency'),
-    automated: findCol('automated'),
-    guideline: findCol('guideline'),
-    slotType: findCol('slot type'),
-    appointmentStatus: findCol('appointment status'),
-    patientAge: findCol('patient age'),
-    timeToProcessed: findCol('created - processed'),
-  };
-
-  const rows = [];
-  for (let i = 1; i < data.length; i++) {
-    const row = data[i];
-    if (!row || row.length === 0) continue;
-
-    const requestDate = excelDateToJS(row[cols.requestDate]);
-    const requestHour = excelTimeToHour(row[cols.requestTime]);
-    const patientAge = parseInt(row[cols.patientAge]) || 0;
-    const urgency = String(row[cols.urgency] || '-').toUpperCase().trim();
-    const automated = row[cols.automated] === true || String(row[cols.automated]).toLowerCase() === 'true';
-    const requestDay = String(row[cols.requestDay] || '').trim();
-
-    rows.push({
-      tenant: String(row[cols.tenant] || ''),
-      requestDate,
-      requestMonth: excelValueToMonthName(row[cols.requestMonth]),
-      requestDay: requestDay.replace(/\s+/g, ''),
-      requestHour,
-      requestType: String(row[cols.requestType] || ''),
-      pathway: String(row[cols.pathway] || '-'),
-      urgency: urgency === '-' ? null : urgency,
-      automated,
-      guideline: String(row[cols.guideline] || ''),
-      slotType: String(row[cols.slotType] || '-'),
-      appointmentStatus: String(row[cols.appointmentStatus] || '-'),
-      patientAge,
-      isAdult: patientAge >= 18,
-      timeToProcessedMins: parseTimeToMinutes(row[cols.timeToProcessed]),
-    });
-  }
-
-  return rows;
-};
-
-// Analyze data and compute all metrics
-const analyzeData = (rows) => {
-  // Get unique months and date range
-  const months = [...new Set(rows.map(r => r.requestMonth).filter(Boolean))];
-  const dates = rows.map(r => r.requestDate).filter(Boolean);
-  const minDate = dates.length > 0 ? new Date(Math.min(...dates)) : null;
-  const maxDate = dates.length > 0 ? new Date(Math.max(...dates)) : null;
-
-  // Get tenant (practice) names
-  const tenants = [...new Set(rows.map(r => r.tenant).filter(Boolean))];
-
-  // Medical requests only for most analyses
-  const medicalRows = rows.filter(r => r.requestType === 'Medical');
-  const adultMedicalRows = medicalRows.filter(r => r.isAdult);
-
-  // === SUBMISSIONS BY DAY OF WEEK ===
-  const byDayOfWeek = {};
-  DAYS_ORDER.forEach(day => byDayOfWeek[day] = 0);
-  rows.forEach(r => {
-    const day = DAYS_ORDER.find(d => r.requestDay.toLowerCase().includes(d.toLowerCase()));
-    if (day) byDayOfWeek[day]++;
-  });
-
-  // === SUBMISSIONS BY HOUR ===
-  const byHour = {};
-  for (let h = 0; h < 24; h++) byHour[h] = 0;
-  rows.forEach(r => {
-    if (r.requestHour !== null) byHour[r.requestHour]++;
-  });
-
-  // === HEATMAP DATA (Day x Hour) ===
-  const heatmapData = {};
-  DAYS_ORDER.forEach(day => {
-    heatmapData[day] = {};
-    for (let h = 0; h < 24; h++) heatmapData[day][h] = 0;
-  });
-  rows.forEach(r => {
-    const day = DAYS_ORDER.find(d => r.requestDay.toLowerCase().includes(d.toLowerCase()));
-    if (day && r.requestHour !== null) {
-      heatmapData[day][r.requestHour]++;
-    }
-  });
-
-  // === ROLLING 7-DAY AVERAGES ===
-  const byDate = {};
-  rows.forEach(r => {
-    if (r.requestDate) {
-      const dateKey = r.requestDate.toISOString().split('T')[0];
-      byDate[dateKey] = (byDate[dateKey] || 0) + 1;
-    }
-  });
-  const sortedDates = Object.keys(byDate).sort();
-  const rolling7Day = [];
-  for (let i = 6; i < sortedDates.length; i++) {
-    const window = sortedDates.slice(i - 6, i + 1);
-    const avg = window.reduce((sum, d) => sum + byDate[d], 0) / 7;
-    rolling7Day.push({ date: sortedDates[i], value: Math.round(avg * 10) / 10 });
-  }
-
-  // === PATHWAY ANALYSIS ===
-  const pathwayCounts = {};
-  medicalRows.forEach(r => {
-    const pathway = r.pathway || '-';
-    pathwayCounts[pathway] = (pathwayCounts[pathway] || 0) + 1;
-  });
-
-  // Group by symptom (extract from pathway like "Triage.Headache" -> "Headache")
-  const symptomCounts = {};
-  Object.entries(pathwayCounts).forEach(([pathway, count]) => {
-    let symptom = pathway;
-    if (pathway.includes('.')) {
-      const parts = pathway.split('.');
-      symptom = parts[parts.length - 1].replace(/_/g, ' ');
-    }
-    symptomCounts[symptom] = (symptomCounts[symptom] || 0) + count;
-  });
-
-  // Pareto - sort by count and calculate cumulative %
-  const sortedSymptoms = Object.entries(symptomCounts)
-    .sort((a, b) => b[1] - a[1]);
-  const totalSymptoms = sortedSymptoms.reduce((sum, [, count]) => sum + count, 0);
-  let cumulative = 0;
-  const paretoData = sortedSymptoms.slice(0, 15).map(([symptom, count]) => {
-    cumulative += count;
-    return {
-      symptom,
-      count,
-      percentage: (count / totalSymptoms) * 100,
-      cumulative: (cumulative / totalSymptoms) * 100,
-    };
-  });
-
-  // Seasonal comparison by month
-  const byMonthSymptom = {};
-  months.forEach(m => byMonthSymptom[m] = {});
-  medicalRows.forEach(r => {
-    if (r.requestMonth && r.pathway) {
-      let symptom = r.pathway;
-      if (symptom.includes('.')) {
-        const parts = symptom.split('.');
-        symptom = parts[parts.length - 1].replace(/_/g, ' ');
-      }
-      byMonthSymptom[r.requestMonth][symptom] = (byMonthSymptom[r.requestMonth][symptom] || 0) + 1;
-    }
-  });
-
-  // === URGENCY DISTRIBUTION ===
-  const urgencyCounts = { GREEN: 0, YELLOW: 0, AMBER: 0, RED: 0 };
-  medicalRows.forEach(r => {
-    if (r.urgency && urgencyCounts.hasOwnProperty(r.urgency)) {
-      urgencyCounts[r.urgency]++;
-    }
-  });
-  const totalUrgency = Object.values(urgencyCounts).reduce((a, b) => a + b, 0);
-
-  // Urgency by day of week
-  const urgencyByDay = {};
-  DAYS_ORDER.forEach(day => {
-    urgencyByDay[day] = { GREEN: 0, YELLOW: 0, AMBER: 0, RED: 0 };
-  });
-  medicalRows.forEach(r => {
-    const day = DAYS_ORDER.find(d => r.requestDay.toLowerCase().includes(d.toLowerCase()));
-    if (day && r.urgency && urgencyByDay[day].hasOwnProperty(r.urgency)) {
-      urgencyByDay[day][r.urgency]++;
-    }
-  });
-
-  // Urgency by hour
-  const urgencyByHour = {};
-  for (let h = 0; h < 24; h++) {
-    urgencyByHour[h] = { GREEN: 0, YELLOW: 0, AMBER: 0, RED: 0 };
-  }
-  medicalRows.forEach(r => {
-    if (r.requestHour !== null && r.urgency && urgencyByHour[r.requestHour].hasOwnProperty(r.urgency)) {
-      urgencyByHour[r.requestHour][r.urgency]++;
-    }
-  });
-
-  // Urgency by symptom
-  const urgencyBySymptom = {};
-  medicalRows.forEach(r => {
-    let symptom = r.pathway || '-';
-    if (symptom.includes('.')) {
-      const parts = symptom.split('.');
-      symptom = parts[parts.length - 1].replace(/_/g, ' ');
-    }
-    if (!urgencyBySymptom[symptom]) {
-      urgencyBySymptom[symptom] = { GREEN: 0, YELLOW: 0, AMBER: 0, RED: 0, total: 0 };
-    }
-    if (r.urgency && urgencyBySymptom[symptom].hasOwnProperty(r.urgency)) {
-      urgencyBySymptom[symptom][r.urgency]++;
-    }
-    urgencyBySymptom[symptom].total++;
-  });
-
-  // === SLOT CAPACITY NEEDED BY DAY (for slot analysis) ===
-  // Important: Urgency determines WHEN capacity is needed, not when request was made
-  // Practices are closed on weekends (Sat/Sun) - capacity moves to next open weekday
-  // RED = Same open day (if request on weekend, Monday)
-  // AMBER = Next open day after request
-  // YELLOW = 3rd open day after request
-  // GREEN = 5th open day after request
-
-  // Map day names to indices (Monday=0 ... Sunday=6)
-  const dayToIndex = {};
-  DAYS_ORDER.forEach((day, i) => dayToIndex[day] = i);
-  const indexToDay = DAYS_ORDER;
-
-  // Helper: Check if a day index is an open day (Mon-Fri = 0-4)
-  const isOpenDay = (dayIdx) => dayIdx >= 0 && dayIdx <= 4;
-
-  // Helper: Get the nth open day from a starting day index
-  // openDaysOut: 0 = same open day, 1 = next open day, etc.
-  const getTargetOpenDay = (requestDayIndex, openDaysOut) => {
-    if (openDaysOut === 0) {
-      // Same day - if open, use it; else next open (Monday)
-      return isOpenDay(requestDayIndex) ? requestDayIndex : 0;
-    }
-
-    // Count open days from the request day
-    let currentDay = requestDayIndex;
-    let openDaysCount = 0;
-
-    while (openDaysCount < openDaysOut) {
-      currentDay = (currentDay + 1) % 7;
-      if (isOpenDay(currentDay)) {
-        openDaysCount++;
-      }
-    }
-    return currentDay;
-  };
-
-  // Track where demand was submitted (for reference) and where capacity is needed
-  const demandByDayUrgency = {};  // Where requests were made
-  const capacityNeededByDay = {}; // Where slots are actually needed (weekdays only)
-
-  DAYS_ORDER.forEach(day => {
-    demandByDayUrgency[day] = { GREEN: 0, YELLOW: 0, AMBER: 0, RED: 0, total: 0 };
-    capacityNeededByDay[day] = { GREEN: 0, YELLOW: 0, AMBER: 0, RED: 0, total: 0 };
-  });
-
-  // Count weeks for averaging
-  const weekSet = new Set();
-  rows.forEach(r => {
-    if (r.requestDate) {
-      const weekStart = new Date(r.requestDate);
-      weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-      weekSet.add(weekStart.toISOString().split('T')[0]);
-    }
-  });
-  const numWeeks = weekSet.size || 1;
-
-  // Process each medical request and determine when capacity is needed
-  medicalRows.forEach(r => {
-    const requestDay = DAYS_ORDER.find(d => r.requestDay.toLowerCase().includes(d.toLowerCase()));
-    if (!requestDay) return;
-
-    const requestDayIndex = dayToIndex[requestDay];
-
-    // Track where demand was submitted
-    demandByDayUrgency[requestDay].total++;
-    if (r.urgency && demandByDayUrgency[requestDay].hasOwnProperty(r.urgency)) {
-      demandByDayUrgency[requestDay][r.urgency]++;
-    }
-
-    // Calculate which OPEN day needs the capacity based on urgency
-    // Weekends are skipped - capacity moves to next weekday
-    let capacityDayIndex;
-    switch (r.urgency) {
-      case 'RED':
-        // Same open day - if weekend request, moves to Monday
-        capacityDayIndex = getTargetOpenDay(requestDayIndex, 0);
-        break;
-      case 'AMBER':
-        // Next open day after request
-        capacityDayIndex = getTargetOpenDay(requestDayIndex, 1);
-        break;
-      case 'YELLOW':
-        // 3rd open day after request
-        capacityDayIndex = getTargetOpenDay(requestDayIndex, 3);
-        break;
-      case 'GREEN':
-        // 5th open day after request
-        capacityDayIndex = getTargetOpenDay(requestDayIndex, 5);
-        break;
-      default:
-        return; // Skip requests without valid urgency
-    }
-
-    const capacityDay = indexToDay[capacityDayIndex];
-    if (capacityDay && r.urgency) {
-      capacityNeededByDay[capacityDay][r.urgency]++;
-      capacityNeededByDay[capacityDay].total++;
-    }
-  });
-
-  // Average per day for both demand and capacity
-  Object.keys(demandByDayUrgency).forEach(day => {
-    demandByDayUrgency[day].avgTotal = Math.round(demandByDayUrgency[day].total / numWeeks);
-    demandByDayUrgency[day].avgGREEN = Math.round(demandByDayUrgency[day].GREEN / numWeeks);
-    demandByDayUrgency[day].avgYELLOW = Math.round(demandByDayUrgency[day].YELLOW / numWeeks);
-    demandByDayUrgency[day].avgAMBER = Math.round(demandByDayUrgency[day].AMBER / numWeeks);
-    demandByDayUrgency[day].avgRED = Math.round(demandByDayUrgency[day].RED / numWeeks);
-  });
-
-  Object.keys(capacityNeededByDay).forEach(day => {
-    capacityNeededByDay[day].avgTotal = Math.round(capacityNeededByDay[day].total / numWeeks);
-    capacityNeededByDay[day].avgGREEN = Math.round(capacityNeededByDay[day].GREEN / numWeeks);
-    capacityNeededByDay[day].avgYELLOW = Math.round(capacityNeededByDay[day].YELLOW / numWeeks);
-    capacityNeededByDay[day].avgAMBER = Math.round(capacityNeededByDay[day].AMBER / numWeeks);
-    capacityNeededByDay[day].avgRED = Math.round(capacityNeededByDay[day].RED / numWeeks);
-  });
-
-  // === NON-AUTOMATED PATHWAYS ANALYSIS (Adults only) ===
-  const nonAutomatedPathways = {};
-  adultMedicalRows.filter(r => !r.automated).forEach(r => {
-    const pathway = r.pathway || '-';
-    if (!nonAutomatedPathways[pathway]) {
-      nonAutomatedPathways[pathway] = {
-        total: 0,
-        withAppointment: 0,
-        appointmentStatuses: {},
-      };
-    }
-    nonAutomatedPathways[pathway].total++;
-
-    const status = r.appointmentStatus;
-    if (status && status !== '-') {
-      nonAutomatedPathways[pathway].appointmentStatuses[status] =
-        (nonAutomatedPathways[pathway].appointmentStatuses[status] || 0) + 1;
-      // Count as "given appointment" if status indicates booking/scheduled
-      if (status.toLowerCase().includes('booking') ||
-          status.toLowerCase().includes('scheduled') ||
-          status.toLowerCase().includes('confirmed')) {
-        nonAutomatedPathways[pathway].withAppointment++;
-      }
-    }
-  });
-
-  // Calculate appointment rate for each pathway
-  const pathwayOpportunities = Object.entries(nonAutomatedPathways)
-    .map(([pathway, data]) => ({
-      pathway,
-      total: data.total,
-      withAppointment: data.withAppointment,
-      appointmentRate: data.total > 0 ? (data.withAppointment / data.total) * 100 : 0,
-      statuses: data.appointmentStatuses,
-    }))
-    .filter(p => p.total >= 5) // Only show pathways with sufficient data
-    .sort((a, b) => b.appointmentRate - a.appointmentRate);
-
-  // === ALL PATHWAYS NON-AUTOMATED ANALYSIS ===
-  // Shows all pathways with their total requests and non-automated counts
-  // Also includes breakdown by urgency for expandable rows
-  const allPathwayAutomation = {};
-  medicalRows.forEach(r => {
-    const pathway = r.pathway || '-';
-    const urgency = r.urgency || 'UNKNOWN';
-    if (!allPathwayAutomation[pathway]) {
-      allPathwayAutomation[pathway] = {
-        total: 0,
-        automated: 0,
-        notAutomated: 0,
-        byUrgency: {
-          GREEN: { total: 0, automated: 0, notAutomated: 0 },
-          YELLOW: { total: 0, automated: 0, notAutomated: 0 },
-          AMBER: { total: 0, automated: 0, notAutomated: 0 },
-          RED: { total: 0, automated: 0, notAutomated: 0 },
-        },
-      };
-    }
-    allPathwayAutomation[pathway].total++;
-    if (r.automated) {
-      allPathwayAutomation[pathway].automated++;
-    } else {
-      allPathwayAutomation[pathway].notAutomated++;
-    }
-    // Track by urgency
-    if (allPathwayAutomation[pathway].byUrgency[urgency]) {
-      allPathwayAutomation[pathway].byUrgency[urgency].total++;
-      if (r.automated) {
-        allPathwayAutomation[pathway].byUrgency[urgency].automated++;
-      } else {
-        allPathwayAutomation[pathway].byUrgency[urgency].notAutomated++;
-      }
-    }
-  });
-
-  // Convert to array and calculate percentages, sorted by notAutomated descending
-  const pathwayAutomationList = Object.entries(allPathwayAutomation)
-    .map(([pathway, counts]) => ({
-      pathway,
-      total: counts.total,
-      automated: counts.automated,
-      notAutomated: counts.notAutomated,
-      notAutomatedPct: counts.total > 0 ? (counts.notAutomated / counts.total * 100) : 0,
-      automatedPct: counts.total > 0 ? (counts.automated / counts.total * 100) : 0,
-      byUrgency: ['GREEN', 'YELLOW', 'AMBER', 'RED'].map(urg => ({
-        urgency: urg,
-        total: counts.byUrgency[urg].total,
-        automated: counts.byUrgency[urg].automated,
-        notAutomated: counts.byUrgency[urg].notAutomated,
-        notAutomatedPct: counts.byUrgency[urg].total > 0
-          ? (counts.byUrgency[urg].notAutomated / counts.byUrgency[urg].total * 100)
-          : 0,
-      })).filter(u => u.total > 0), // Only include urgencies with data
-    }))
-    .sort((a, b) => b.notAutomated - a.notAutomated);
-
-  // === TIME TO RESOLUTION (Medical only) ===
-  const resolutionTimes = medicalRows
-    .map(r => r.timeToProcessedMins)
-    .filter(t => t !== null && t >= 0 && t < 10000); // Filter out outliers
-
-  const avgResolutionMins = resolutionTimes.length > 0
-    ? Math.round(resolutionTimes.reduce((a, b) => a + b, 0) / resolutionTimes.length)
-    : null;
-
-  const medianResolutionMins = resolutionTimes.length > 0
-    ? resolutionTimes.sort((a, b) => a - b)[Math.floor(resolutionTimes.length / 2)]
-    : null;
-
-  // === AUTOMATION % BY URGENCY (Medical only) ===
-  const automationByUrgency = { GREEN: { total: 0, automated: 0 }, YELLOW: { total: 0, automated: 0 }, AMBER: { total: 0, automated: 0 }, RED: { total: 0, automated: 0 } };
-  medicalRows.forEach(r => {
-    if (r.urgency && automationByUrgency[r.urgency]) {
-      automationByUrgency[r.urgency].total++;
-      if (r.automated) {
-        automationByUrgency[r.urgency].automated++;
-      }
-    }
-  });
-  // Calculate percentages
-  Object.keys(automationByUrgency).forEach(urg => {
-    const data = automationByUrgency[urg];
-    data.percentage = data.total > 0 ? (data.automated / data.total * 100) : 0;
-  });
-
-  // === SLOT TYPE DISTRIBUTION ===
-  const slotTypeCounts = {};
-  rows.forEach(r => {
-    const slotType = r.slotType || '-';
-    slotTypeCounts[slotType] = (slotTypeCounts[slotType] || 0) + 1;
-  });
-
-  // === REQUEST TYPES ===
-  const requestTypes = [...new Set(rows.map(r => r.requestType).filter(Boolean))];
-
-  // === SUBMISSIONS BY REQUEST TYPE ===
-  const byRequestType = {};
-  requestTypes.forEach(type => {
-    byRequestType[type] = {
-      total: 0,
-      byDay: {},
-      byHour: {},
-      slotTypes: {},
-    };
-    DAYS_ORDER.forEach(day => byRequestType[type].byDay[day] = 0);
-    for (let h = 0; h < 24; h++) byRequestType[type].byHour[h] = 0;
-  });
-  rows.forEach(r => {
-    if (r.requestType && byRequestType[r.requestType]) {
-      byRequestType[r.requestType].total++;
-      const day = DAYS_ORDER.find(d => r.requestDay.toLowerCase().includes(d.toLowerCase()));
-      if (day) byRequestType[r.requestType].byDay[day]++;
-      if (r.requestHour !== null) byRequestType[r.requestType].byHour[r.requestHour]++;
-      const slotType = r.slotType || '-';
-      byRequestType[r.requestType].slotTypes[slotType] = (byRequestType[r.requestType].slotTypes[slotType] || 0) + 1;
-    }
-  });
-
-  // === NON-AUTOMATED INBOX ANALYSIS ===
-  // Analyze what slot types clinicians assign to non-automated requests
-  const nonAutomatedRows = medicalRows.filter(r => !r.automated && r.slotType && r.slotType !== '-');
-
-  // 1. Urgency → Slot Type breakdown (what slot types do clinicians assign for each urgency?)
-  const urgencyToSlotType = {};
-  ['GREEN', 'YELLOW', 'AMBER', 'RED'].forEach(urg => {
-    urgencyToSlotType[urg] = { total: 0, slotTypes: {} };
-  });
-  nonAutomatedRows.forEach(r => {
-    if (r.urgency && urgencyToSlotType[r.urgency]) {
-      urgencyToSlotType[r.urgency].total++;
-      urgencyToSlotType[r.urgency].slotTypes[r.slotType] = (urgencyToSlotType[r.urgency].slotTypes[r.slotType] || 0) + 1;
-    }
-  });
-  // Calculate percentages for each urgency → slot type
-  Object.keys(urgencyToSlotType).forEach(urg => {
-    const total = urgencyToSlotType[urg].total;
-    urgencyToSlotType[urg].slotTypeList = Object.entries(urgencyToSlotType[urg].slotTypes)
-      .map(([slotType, count]) => ({
-        slotType,
-        count,
-        percentage: total > 0 ? (count / total * 100) : 0,
-      }))
-      .sort((a, b) => b.count - a.count);
-  });
-
-  // 2. Pathway + Urgency → Slot Type breakdown
-  const pathwayUrgencySlotType = {};
-  nonAutomatedRows.forEach(r => {
-    if (!r.urgency || !r.pathway) return;
-    const key = `${r.pathway}|||${r.urgency}`;
-    if (!pathwayUrgencySlotType[key]) {
-      pathwayUrgencySlotType[key] = { pathway: r.pathway, urgency: r.urgency, total: 0, slotTypes: {} };
-    }
-    pathwayUrgencySlotType[key].total++;
-    pathwayUrgencySlotType[key].slotTypes[r.slotType] = (pathwayUrgencySlotType[key].slotTypes[r.slotType] || 0) + 1;
-  });
-  // Convert to array and calculate percentages
-  const pathwayUrgencySlotTypeList = Object.values(pathwayUrgencySlotType)
-    .map(item => {
-      const slotTypeList = Object.entries(item.slotTypes)
-        .map(([slotType, count]) => ({
-          slotType,
-          count,
-          percentage: item.total > 0 ? (count / item.total * 100) : 0,
-        }))
-        .sort((a, b) => b.count - a.count);
-      // Determine if there's variation (multiple slot types assigned)
-      const hasVariation = slotTypeList.length > 1;
-      const topSlotType = slotTypeList[0] || {};
-      return {
-        ...item,
-        slotTypeList,
-        hasVariation,
-        topSlotType: topSlotType.slotType,
-        topSlotTypePct: topSlotType.percentage || 0,
-        variationScore: hasVariation ? (100 - topSlotType.percentage) : 0, // Higher = more variation
-      };
-    })
-    .filter(item => item.total >= 3) // Only show items with enough data
-    .sort((a, b) => b.variationScore - a.variationScore || b.total - a.total);
-
-  // 3. Identify outliers - where urgency doesn't match slot type naming convention
-  // e.g., AMBER urgency but clinician assigned RED slot type
-  const outlierAnalysis = [];
-  nonAutomatedRows.forEach(r => {
-    if (!r.urgency || !r.slotType) return;
-    const slotTypeLower = r.slotType.toLowerCase();
-    // Check if slot type contains a different urgency than recommended
-    let assignedUrgency = null;
-    if (slotTypeLower.includes('red') || slotTypeLower.includes('same day') || slotTypeLower.includes('same-day')) {
-      assignedUrgency = 'RED';
-    } else if (slotTypeLower.includes('amber') || slotTypeLower.includes('next day') || slotTypeLower.includes('next-day')) {
-      assignedUrgency = 'AMBER';
-    } else if (slotTypeLower.includes('yellow')) {
-      assignedUrgency = 'YELLOW';
-    } else if (slotTypeLower.includes('green') || slotTypeLower.includes('routine')) {
-      assignedUrgency = 'GREEN';
-    }
-    if (assignedUrgency && assignedUrgency !== r.urgency) {
-      outlierAnalysis.push({
-        pathway: r.pathway,
-        recommendedUrgency: r.urgency,
-        assignedSlotType: r.slotType,
-        inferredUrgency: assignedUrgency,
-      });
-    }
-  });
-
-  // Aggregate outliers by pathway + recommended vs assigned
-  const outlierSummary = {};
-  outlierAnalysis.forEach(o => {
-    const key = `${o.pathway}|||${o.recommendedUrgency}|||${o.inferredUrgency}`;
-    if (!outlierSummary[key]) {
-      outlierSummary[key] = {
-        pathway: o.pathway,
-        recommendedUrgency: o.recommendedUrgency,
-        assignedUrgency: o.inferredUrgency,
-        count: 0,
-        slotTypes: {},
-      };
-    }
-    outlierSummary[key].count++;
-    outlierSummary[key].slotTypes[o.assignedSlotType] = (outlierSummary[key].slotTypes[o.assignedSlotType] || 0) + 1;
-  });
-  const outlierList = Object.values(outlierSummary)
-    .map(item => ({
-      ...item,
-      slotTypeList: Object.entries(item.slotTypes)
-        .map(([st, count]) => ({ slotType: st, count }))
-        .sort((a, b) => b.count - a.count),
-      direction: ['RED', 'AMBER', 'YELLOW', 'GREEN'].indexOf(item.assignedUrgency) < ['RED', 'AMBER', 'YELLOW', 'GREEN'].indexOf(item.recommendedUrgency)
-        ? 'upgraded' : 'downgraded',
-    }))
-    .sort((a, b) => b.count - a.count);
-
-  const nonAutomatedInboxData = {
-    totalNonAutomated: nonAutomatedRows.length,
-    urgencyToSlotType,
-    pathwayUrgencySlotTypeList,
-    outlierList,
-    outlierCount: outlierAnalysis.length,
-  };
-
-  return {
-    totalSubmissions: rows.length,
-    medicalSubmissions: medicalRows.length,
-    adultMedicalSubmissions: adultMedicalRows.length,
-    tenants,
-    months,
-    dateRange: { min: minDate, max: maxDate },
-    numWeeks,
-    byDayOfWeek,
-    byHour,
-    heatmapData,
-    rolling7Day,
-    symptomCounts,
-    paretoData,
-    byMonthSymptom,
-    urgencyCounts,
-    totalUrgency,
-    urgencyByDay,
-    urgencyByHour,
-    urgencyBySymptom,
-    demandByDayUrgency,
-    capacityNeededByDay,
-    pathwayOpportunities,
-    pathwayAutomationList,
-    avgResolutionMins,
-    medianResolutionMins,
-    resolutionTimes,
-    automationByUrgency,
-    slotTypeCounts,
-    requestTypes,
-    byRequestType,
-    nonAutomatedInboxData,
-  };
-};
+// Parse every uploaded workbook and merge them, dropping rows repeated across overlapping extracts
+const parseRapidHealthFiles = (workbooks) => combineParsedFiles(workbooks.map(parseRapidHealthWorkbook));
 
 export default function TriageSlotAnalysis() {
   const [files, setFiles] = useState([]);
-  const [data, setData] = useState(null);
+  // Parsed Rapid Health upload ({ rows, capabilities, format, duplicatesRemoved }) - kept in memory only
+  const [upload, setUpload] = useState(null);
+  // Pre-computed analysis restored from a share link (no rows available)
+  const [sharedData, setSharedData] = useState(null);
+  const [filters, setFilters] = useState({ tenant: 'All', month: 'All' });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
@@ -866,9 +154,9 @@ export default function TriageSlotAnalysis() {
         const shareData = await loadFirebaseShare(shareId);
 
         if (shareData.type === 'triage-slots') {
-          setData(restoreDatesInData(shareData.data));
+          setSharedData(restoreDatesInData(shareData.data));
           setFiles(shareData.files || ['Shared Dashboard']);
-          setSlotCapacity(shareData.slotCapacity || slotCapacity);
+          if (shareData.slotCapacity) setSlotCapacity(shareData.slotCapacity);
           setAcceptWeekendRequests(shareData.acceptWeekendRequests || false);
           setActiveTab('overview');
           window.history.replaceState({}, '', '/slots');
@@ -908,9 +196,9 @@ export default function TriageSlotAnalysis() {
         const shareData = JSON.parse(decompressed);
 
         if (shareData.data) {
-          setData(restoreDatesInData(shareData.data));
+          setSharedData(restoreDatesInData(shareData.data));
           setFiles(shareData.files || ['Shared Dashboard']);
-          setSlotCapacity(shareData.slotCapacity || slotCapacity);
+          if (shareData.slotCapacity) setSlotCapacity(shareData.slotCapacity);
           setAcceptWeekendRequests(shareData.acceptWeekendRequests || false);
           setActiveTab('overview');
         }
@@ -999,22 +287,21 @@ export default function TriageSlotAnalysis() {
           },
         });
       } else {
-        // Parse Rapid Health data
-        let allRows = [];
-
+        // Parse Rapid Health data (2026 and legacy extract layouts)
+        const workbooks = [];
         for (const file of uploadedFiles) {
           const arrayBuffer = await file.arrayBuffer();
-          const workbook = XLSX.read(arrayBuffer);
-          const rows = parseTriageData(workbook);
-          allRows = allRows.concat(rows);
+          workbooks.push(XLSX.read(arrayBuffer));
         }
+        const parsed = parseRapidHealthFiles(workbooks);
 
-        if (allRows.length === 0) {
+        if (parsed.rows.length === 0) {
           throw new Error('No valid data found in uploaded files');
         }
 
-        const analysis = analyzeData(allRows);
-        setData(analysis);
+        setUpload(parsed);
+        setSharedData(null);
+        setFilters({ tenant: 'All', month: 'All' });
         setFiles(uploadedFiles.map(f => f.name));
         setActiveTab('overview');
         trackLocalToolEvent({
@@ -1023,12 +310,17 @@ export default function TriageSlotAnalysis() {
           eventName: 'triage_data_uploaded',
           source: 'upload',
           system: 'rapid_health',
-          params: { file_count: uploadedFiles.length, row_count: allRows.length },
+          params: {
+            file_count: uploadedFiles.length,
+            row_count: parsed.rows.length,
+            duplicates_removed: parsed.duplicatesRemoved,
+            extract_format: parsed.format,
+          },
         });
       }
     } catch (err) {
       setError(err.message);
-      setData(null);
+      setUpload(null);
       setSystmConnectData(null);
       setFiles([]);
     } finally {
@@ -1044,10 +336,10 @@ export default function TriageSlotAnalysis() {
     try {
       const response = await fetch(sampleTriageData);
       const arrayBuffer = await response.arrayBuffer();
-      const workbook = XLSX.read(arrayBuffer);
-      const rows = parseTriageData(workbook);
-      const analysis = analyzeData(rows);
-      setData(analysis);
+      const parsed = parseRapidHealthFiles([XLSX.read(arrayBuffer)]);
+      setUpload(parsed);
+      setSharedData(null);
+      setFilters({ tenant: 'All', month: 'All' });
       setFiles(['Rapid Health December Data Example - 20260106.xlsx (Sample)']);
       setActiveTab('overview');
       trackLocalToolEvent({
@@ -1066,7 +358,9 @@ export default function TriageSlotAnalysis() {
 
   // Reset data
   const handleReset = useCallback(() => {
-    setData(null);
+    setUpload(null);
+    setSharedData(null);
+    setFilters({ tenant: 'All', month: 'All' });
     setSystmConnectData(null);
     setSystmConnectDataQuality(null);
     setFiles([]);
@@ -1074,12 +368,36 @@ export default function TriageSlotAnalysis() {
     setActiveTab('overview');
   }, []);
 
+  // Practice and month options for the filter bar (uploads only - shared dashboards have no rows)
+  const filterOptions = useMemo(() => {
+    if (!upload) return null;
+    const tenants = [...new Set(upload.rows.map(r => r.tenant))].sort();
+    const months = [...new Set(upload.rows.filter(r => r.requestDate).map(r => monthKeyOf(r.requestDate)))].sort();
+    return {
+      tenants,
+      months: months.map(key => ({
+        key,
+        label: new Date(`${key}-01T00:00:00Z`).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+      })),
+    };
+  }, [upload]);
+
+  // The analysis everything renders from: recomputed from rows when filters change
+  const data = useMemo(() => {
+    if (!upload) return sharedData;
+    const rows = upload.rows.filter(r =>
+      (filters.tenant === 'All' || r.tenant === filters.tenant) &&
+      (filters.month === 'All' || (r.requestDate && monthKeyOf(r.requestDate) === filters.month))
+    );
+    return analyzeTriageData(rows, upload);
+  }, [upload, sharedData, filters]);
+
   // Generate Firebase share link
   const handleGenerateShareLink = useCallback(async () => {
     try {
       setShareLoading(true);
 
-      if (!data || data.length === 0) {
+      if (!data || data.totalSubmissions === 0) {
         setToast({ type: 'error', message: 'No data to share. Please upload and process your files first.' });
         return;
       }
@@ -1135,10 +453,12 @@ export default function TriageSlotAnalysis() {
   const TABS = [
     { id: 'overview', label: 'Overview', icon: <BarChart3 size={16} /> },
     { id: 'slots', label: 'Slot Analysis', icon: <Target size={16} /> },
+    { id: 'automation', label: 'Automation', icon: <Zap size={16} /> },
+    { id: 'appointments', label: 'Appointments', icon: <CalendarCheck size={16} /> },
+    { id: 'access', label: 'Access & Admin', icon: <Users size={16} /> },
     { id: 'timing', label: 'Timing', icon: <Clock size={16} /> },
     { id: 'pathways', label: 'Pathways', icon: <Activity size={16} /> },
     { id: 'urgency', label: 'Urgency', icon: <AlertTriangle size={16} /> },
-    { id: 'opportunities', label: 'Automation', icon: <CheckCircle size={16} /> },
     { id: 'nonauto-inbox', label: 'Non-automated Inbox', icon: <Inbox size={16} /> },
   ];
 
@@ -1149,105 +469,11 @@ export default function TriageSlotAnalysis() {
     return `${data.dateRange.min.toLocaleDateString('en-GB', options)} - ${data.dateRange.max.toLocaleDateString('en-GB', options)}`;
   }, [data]);
 
-  // Recalculate capacity needed based on acceptWeekendRequests toggle
-  // This fixes AMBER logic: if next calendar day is closed, capacity is needed same day
-  const adjustedCapacityNeededByDay = useMemo(() => {
-    if (!data) return null;
-
-    // Initialize capacity needed for weekdays only
-    const capacityNeeded = {};
-    WEEKDAYS.forEach(day => {
-      capacityNeeded[day] = { GREEN: 0, YELLOW: 0, AMBER: 0, RED: 0, total: 0 };
-    });
-
-    // Day indices: Mon=0, Tue=1, Wed=2, Thu=3, Fri=4, Sat=5, Sun=6
-    const dayToIndex = {};
-    DAYS_ORDER.forEach((day, i) => dayToIndex[day] = i);
-    const indexToDay = DAYS_ORDER;
-
-    const isOpenDay = (dayIdx) => dayIdx >= 0 && dayIdx <= 4;
-
-    // Helper to get nth open day from a starting day
-    const getNthOpenDay = (startDayIndex, n) => {
-      if (n === 0) {
-        return isOpenDay(startDayIndex) ? startDayIndex : 0;
-      }
-      let current = startDayIndex;
-      let count = 0;
-      while (count < n) {
-        current = (current + 1) % 7;
-        if (isOpenDay(current)) count++;
-      }
-      return current;
-    };
-
-    // Process each day's demand and distribute to capacity days
-    DAYS_ORDER.forEach(requestDay => {
-      const dayIndex = dayToIndex[requestDay];
-
-      // Skip weekend requests if toggle is OFF
-      if (!acceptWeekendRequests && !isOpenDay(dayIndex)) {
-        return;
-      }
-
-      const demand = data.demandByDayUrgency[requestDay];
-
-      // Calculate target days for each urgency
-      ['RED', 'AMBER', 'YELLOW', 'GREEN'].forEach(urgency => {
-        let targetDayIndex;
-        let effectiveUrgency = urgency; // Track if urgency gets upgraded
-
-        switch (urgency) {
-          case 'RED':
-            // Same open day - if request on weekend, moves to Monday
-            targetDayIndex = isOpenDay(dayIndex) ? dayIndex : 0;
-            break;
-          case 'AMBER':
-            // AMBER = next CALENDAR day appointment
-            // If next calendar day is closed, patient needs same-day capacity instead
-            const nextCalendarDay = (dayIndex + 1) % 7;
-            if (isOpenDay(nextCalendarDay)) {
-              // Next day is open - capacity needed there
-              targetDayIndex = nextCalendarDay;
-            } else {
-              // Next day is closed (weekend) - need same-day RED capacity
-              // This upgrades AMBER to RED since they need same-day appointment
-              targetDayIndex = isOpenDay(dayIndex) ? dayIndex : 0;
-              effectiveUrgency = 'RED'; // Count as RED capacity needed
-            }
-            break;
-          case 'YELLOW':
-            // 3rd open day from request
-            targetDayIndex = getNthOpenDay(dayIndex, 3);
-            break;
-          case 'GREEN':
-            // 5th open day from request
-            targetDayIndex = getNthOpenDay(dayIndex, 5);
-            break;
-          default:
-            return;
-        }
-
-        const targetDay = indexToDay[targetDayIndex];
-        if (isOpenDay(targetDayIndex) && capacityNeeded[targetDay]) {
-          capacityNeeded[targetDay][effectiveUrgency] += demand[urgency];
-          capacityNeeded[targetDay].total += demand[urgency];
-        }
-      });
-    });
-
-    // Calculate averages using numWeeks
-    const numWeeks = data.numWeeks || 1;
-    Object.keys(capacityNeeded).forEach(day => {
-      capacityNeeded[day].avgGREEN = Math.round(capacityNeeded[day].GREEN / numWeeks);
-      capacityNeeded[day].avgYELLOW = Math.round(capacityNeeded[day].YELLOW / numWeeks);
-      capacityNeeded[day].avgAMBER = Math.round(capacityNeeded[day].AMBER / numWeeks);
-      capacityNeeded[day].avgRED = Math.round(capacityNeeded[day].RED / numWeeks);
-      capacityNeeded[day].avgTotal = Math.round(capacityNeeded[day].total / numWeeks);
-    });
-
-    return capacityNeeded;
-  }, [data, acceptWeekendRequests]);
+  // Average slots needed per weekday, given when requests arrive and how soon each urgency must be seen
+  const adjustedCapacityNeededByDay = useMemo(
+    () => (data ? calculateCapacityNeeded(data, acceptWeekendRequests) : null),
+    [data, acceptWeekendRequests]
+  );
 
   // Slot gap analysis - uses adjustedCapacityNeededByDay (where slots are actually needed)
   // Only shows weekdays since practices are closed on weekends
@@ -1381,7 +607,7 @@ export default function TriageSlotAnalysis() {
                     : 'XLSX or XLS files (single or multiple)'}
                 </p>
                 <p className="text-xs text-purple-500 mt-2">
-                  {selectedSystem === 'rapidhealth' && 'Rapid Health Smart Triage extract format'}
+                  {selectedSystem === 'rapidhealth' && 'Rapid Health Smart Triage extract - 2026 and earlier formats. Upload several months together; overlapping rows are removed.'}
                   {selectedSystem === 'systmconnect' && 'TPP SystmOne SystmConnect extract format'}
                 </p>
               </label>
@@ -1475,9 +701,15 @@ export default function TriageSlotAnalysis() {
         <div className="text-center py-4">
           <Activity className="mx-auto text-purple-600 mb-3" size={48} />
           <h2 className="text-2xl font-bold text-slate-800">Triage Analysis</h2>
-          <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
+          <p className="text-sm text-slate-600 mt-2 max-w-2xl mx-auto">
             {data.tenants.join(', ')} | {dateRangeText} | {data.totalSubmissions.toLocaleString()} total submissions
           </p>
+          {data.format && (
+            <p className="text-xs text-slate-500 mt-2">
+              Rapid Health {FORMAT_LABELS[data.format] || 'extract'}
+              {data.duplicatesRemoved > 0 && ` · ${data.duplicatesRemoved.toLocaleString()} duplicate rows removed across files`}
+            </p>
+          )}
         </div>
       </Card>
 
@@ -1505,6 +737,53 @@ export default function TriageSlotAnalysis() {
           </button>
         </div>
       </div>
+
+      {/* Practice / month filters (uploaded data only) */}
+      {filterOptions && (filterOptions.tenants.length > 1 || filterOptions.months.length > 1) && (
+        <Card className="mb-4 !p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex items-center gap-2 text-sm font-medium text-slate-700"><Filter size={16} /> Filter</span>
+            {filterOptions.tenants.length > 1 && (
+              <label className="flex items-center gap-2 text-sm text-slate-600">
+                Practice
+                <select
+                  value={filters.tenant}
+                  onChange={(e) => setFilters(f => ({ ...f, tenant: e.target.value }))}
+                  className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                >
+                  <option value="All">All practices</option>
+                  {filterOptions.tenants.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </label>
+            )}
+            {filterOptions.months.length > 1 && (
+              <label className="flex items-center gap-2 text-sm text-slate-600">
+                Month
+                <select
+                  value={filters.month}
+                  onChange={(e) => setFilters(f => ({ ...f, month: e.target.value }))}
+                  className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                >
+                  <option value="All">All months</option>
+                  {filterOptions.months.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+                </select>
+              </label>
+            )}
+            {(filters.tenant !== 'All' || filters.month !== 'All') && (
+              <button
+                onClick={() => setFilters({ tenant: 'All', month: 'All' })}
+                className="text-sm text-purple-600 hover:text-purple-800"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {data.totalSubmissions === 0 && (
+        <Card className="mb-4 text-center text-slate-500">No requests match the selected filters.</Card>
+      )}
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 mb-6">
@@ -1560,8 +839,16 @@ export default function TriageSlotAnalysis() {
         <UrgencyTab data={data} />
       )}
 
-      {activeTab === 'opportunities' && (
-        <OpportunitiesTab data={data} />
+      {activeTab === 'automation' && (
+        <AutomationTab data={data} />
+      )}
+
+      {activeTab === 'appointments' && (
+        <AppointmentsTab data={data} />
+      )}
+
+      {activeTab === 'access' && (
+        <AccessTab data={data} />
       )}
 
       {activeTab === 'nonauto-inbox' && (
@@ -1592,21 +879,110 @@ export default function TriageSlotAnalysis() {
 }
 
 // === OVERVIEW TAB ===
+const REQUEST_TYPE_COLORS = ['#8b5cf6', '#0ea5e9', '#f59e0b', '#14b8a6', '#ec4899', '#64748b'];
+
 function OverviewTab({ data, requestTypeFilter, setRequestTypeFilter }) {
   // Get filtered data based on request type
-  const filteredByDay = requestTypeFilter === 'All' ? data.byDayOfWeek : data.byRequestType[requestTypeFilter]?.byDay || {};
-  const filteredByHour = requestTypeFilter === 'All' ? data.byHour : data.byRequestType[requestTypeFilter]?.byHour || {};
-  const filteredSlotTypes = requestTypeFilter === 'All' ? data.slotTypeCounts : data.byRequestType[requestTypeFilter]?.slotTypes || {};
-  const filteredTotal = requestTypeFilter === 'All' ? data.totalSubmissions : data.byRequestType[requestTypeFilter]?.total || 0;
+  const typeData = requestTypeFilter === 'All' ? null : data.byRequestType[requestTypeFilter];
+  const filteredByDay = typeData ? typeData.byDay : data.byDayOfWeek;
+  const filteredByHour = typeData ? typeData.byHour : data.byHour;
+  const filteredSlotTypes = typeData ? typeData.slotTypes : data.slotTypeCounts;
+  const filteredTotal = typeData ? typeData.total : data.totalSubmissions;
+  const occurrences = data.weekdayOccurrences;
+  const funnel = data.automationFunnel;
+  const red = data.leadTimeByUrgency?.RED;
+  const workingDays = data.monthSummaries?.reduce((sum, m) => sum + m.workingDays, 0);
+  const slotTotal = Object.entries(filteredSlotTypes).filter(([k]) => k !== '-').reduce((sum, [, v]) => sum + v, 0);
+  const urgencies = ALL_URGENCIES.filter(u => data.urgencyCounts[u] !== undefined);
 
   return (
     <div className="space-y-6">
+      {/* Headline numbers */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+        <StatTile
+          label="Total requests"
+          value={formatCount(data.totalSubmissions)}
+          sub={workingDays ? `${formatCount(data.totalSubmissions / workingDays)} per working day` : `${data.numWeeks} weeks of data`}
+          accent="purple"
+        />
+        <StatTile
+          label="Clinical requests"
+          value={formatCount(data.clinicalSubmissions ?? data.medicalSubmissions)}
+          sub={data.clinicalSubmissions !== undefined ? 'Medical + Under 16' : 'Medical'}
+        />
+        <StatTile
+          label="Medical auto-booked"
+          value={funnel ? formatPct(funnel.automationRate) : formatCount(data.medicalSubmissions)}
+          sub={funnel && data.capabilities?.inboxReason ? `Could be ${formatPct(funnel.potentialRate)}` : funnel ? 'of medical requests' : 'Medical requests'}
+          accent="blue"
+        />
+        <StatTile
+          label="Median time to process"
+          value={formatMinutes(data.medianResolutionMins)}
+          sub={`Medical · mean ${formatMinutes(data.avgResolutionMins)}`}
+        />
+        {red?.total > 0 && (
+          <StatTile
+            label="RED seen same day"
+            value={formatPct(red.pctSameDay)}
+            sub={`${formatCount(red.total)} booked RED requests`}
+            accent={red.pctSameDay >= 90 ? 'green' : red.pctSameDay >= 75 ? 'slate' : 'amber'}
+          />
+        )}
+        {data.capabilities?.channel && data.access && (
+          <StatTile label="Submitted online by patients" value={formatPct(data.access.selfServiceRate)} sub={`${formatCount(data.access.staffEntered)} entered by staff`} />
+        )}
+      </div>
+
+      {data.insights?.length > 0 && (
+        <Card>
+          <SectionTitle title="Key findings" description="Generated from this extract. Each finding points to the tab with the detail." />
+          <InsightList insights={data.insights} />
+        </Card>
+      )}
+
+      {data.requestTypeMix && (
+        <Card>
+          <SectionTitle title="Request types" />
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {data.requestTypeMix.map((t, i) => (
+              <div key={t.type} className="p-4 rounded-lg bg-slate-50 border border-slate-200">
+                <div className="flex items-center gap-2">
+                  <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: REQUEST_TYPE_COLORS[i % REQUEST_TYPE_COLORS.length] }} aria-hidden="true" />
+                  <p className="text-sm font-medium text-slate-700">{t.type === 'U16' ? 'Under 16' : t.type}</p>
+                </div>
+                <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">{formatCount(t.count)}</p>
+                <p className="text-xs text-slate-500">{formatPct(t.pct, 1)} of requests</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {/* Urgency Distribution */}
+      <Card>
+        <h3 className="text-lg font-semibold text-slate-900 mb-4">Urgency Distribution (Medical Requests)</h3>
+        <div className={`grid grid-cols-2 ${urgencies.length > 4 ? 'md:grid-cols-5' : 'md:grid-cols-4'} gap-4`}>
+          {urgencies.map(urgency => {
+            const count = data.urgencyCounts[urgency];
+            const pct = data.totalUrgency > 0 ? (count / data.totalUrgency * 100).toFixed(1) : 0;
+            const colors = URGENCY_COLORS[urgency];
+            return (
+              <div key={urgency} className={`p-4 rounded-lg ${colors.bg} border-l-4 ${colors.border}`}>
+                <p className={`text-2xl font-bold ${colors.text}`}>{count.toLocaleString()}</p>
+                <p className={`text-sm ${colors.text}`}>{urgency === 'BLACK' ? 'BLACK (emergency)' : urgency} ({pct}%)</p>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
       {/* Request Type Filter */}
       <Card>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>
-            <h3 className="text-lg font-semibold text-slate-900">Filter by Request Type</h3>
-            <p className="text-sm text-slate-500">View metrics for specific request types</p>
+            <h3 className="text-lg font-semibold text-slate-900">Demand patterns</h3>
+            <p className="text-sm text-slate-500">Filter the charts below by request type</p>
           </div>
           <select
             value={requestTypeFilter}
@@ -1615,100 +991,33 @@ function OverviewTab({ data, requestTypeFilter, setRequestTypeFilter }) {
           >
             <option value="All">All Request Types</option>
             {data.requestTypes.map(type => (
-              <option key={type} value={type}>{type}</option>
+              <option key={type} value={type}>{type === 'U16' ? 'Under 16' : type}</option>
             ))}
           </select>
         </div>
       </Card>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="text-center">
-          <p className="text-3xl font-bold text-slate-900">{filteredTotal.toLocaleString()}</p>
-          <p className="text-sm text-slate-500">{requestTypeFilter === 'All' ? 'Total Submissions' : `${requestTypeFilter} Submissions`}</p>
-        </Card>
-        <Card className="text-center">
-          <p className="text-3xl font-bold text-slate-900">{data.medicalSubmissions.toLocaleString()}</p>
-          <p className="text-sm text-slate-500">Medical Requests</p>
-        </Card>
-        <Card className="text-center">
-          <p className="text-3xl font-bold text-slate-900">{data.numWeeks}</p>
-          <p className="text-sm text-slate-500">Weeks of Data</p>
-        </Card>
-        <Card className="text-center">
-          <p className="text-3xl font-bold text-slate-900">
-            {data.avgResolutionMins !== null ? `${Math.floor(data.avgResolutionMins / 60)}h ${data.avgResolutionMins % 60}m` : 'N/A'}
-          </p>
-          <p className="text-sm text-slate-500">Avg Resolution Time</p>
-        </Card>
-      </div>
-
-      {/* Slot Type Distribution */}
-      <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">
-          Slot Type Distribution {requestTypeFilter !== 'All' && `(${requestTypeFilter})`}
-        </h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {Object.entries(filteredSlotTypes)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 8)
-            .map(([slotType, count]) => {
-              const total = Object.values(filteredSlotTypes).reduce((a, b) => a + b, 0);
-              const pct = total > 0 ? (count / total * 100).toFixed(1) : 0;
-              return (
-                <div key={slotType} className="p-4 rounded-lg bg-slate-50 border border-slate-200">
-                  <p className="text-2xl font-bold text-slate-900">{count.toLocaleString()}</p>
-                  <p className="text-sm text-slate-600">{slotType === '-' ? 'Not Specified' : slotType}</p>
-                  <p className="text-xs text-slate-400">{pct}%</p>
-                </div>
-              );
-            })}
-        </div>
-      </Card>
-
-      {/* Urgency Distribution */}
-      <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">Urgency Distribution (Medical Requests)</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {['GREEN', 'YELLOW', 'AMBER', 'RED'].map(urgency => {
-            const count = data.urgencyCounts[urgency];
-            const pct = data.totalUrgency > 0 ? (count / data.totalUrgency * 100).toFixed(1) : 0;
-            const colors = URGENCY_COLORS[urgency];
-            return (
-              <div key={urgency} className={`p-4 rounded-lg ${colors.bg} border-l-4 ${colors.border}`}>
-                <p className={`text-2xl font-bold ${colors.text}`}>{count.toLocaleString()}</p>
-                <p className={`text-sm ${colors.text}`}>{urgency} ({pct}%)</p>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
-
       {/* Submissions by Day */}
       <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">
-          Submissions by Day of Week {requestTypeFilter !== 'All' && `(${requestTypeFilter})`}
+        <h3 className="text-lg font-semibold text-slate-900 mb-1">
+          {occurrences ? 'Average Submissions per Day' : 'Submissions by Day of Week'} {requestTypeFilter !== 'All' && `(${requestTypeFilter})`}
         </h3>
+        <p className="text-sm text-slate-500 mb-4">
+          {occurrences ? 'Total for each weekday divided by how many of that weekday the extract covers (closed weekdays excluded). ' : ''}
+          {formatCount(filteredTotal)} submissions in total.
+        </p>
         <div className="h-64">
           <Bar
             data={{
               labels: DAYS_ORDER,
               datasets: [{
-                label: 'Submissions',
-                data: DAYS_ORDER.map(d => filteredByDay[d] || 0),
+                label: occurrences ? 'Average per day' : 'Submissions',
+                data: DAYS_ORDER.map(d => (occurrences ? Math.round(((filteredByDay[d] || 0) / occurrences[d]) * 10) / 10 : filteredByDay[d] || 0)),
                 backgroundColor: '#8b5cf6',
                 borderRadius: 4,
               }],
             }}
-            options={{
-              responsive: true,
-              maintainAspectRatio: false,
-              plugins: { legend: { display: false } },
-              scales: {
-                y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
-                x: { grid: { display: false } },
-              },
-            }}
+            options={baseChartOptions}
           />
         </div>
       </Card>
@@ -1729,17 +1038,31 @@ function OverviewTab({ data, requestTypeFilter, setRequestTypeFilter }) {
                 borderRadius: 4,
               }],
             }}
-            options={{
-              responsive: true,
-              maintainAspectRatio: false,
-              plugins: { legend: { display: false } },
-              scales: {
-                y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
-                x: { grid: { display: false } },
-              },
-            }}
+            options={baseChartOptions}
           />
         </div>
+      </Card>
+
+      {/* Slot Type Distribution */}
+      <Card>
+        <h3 className="text-lg font-semibold text-slate-900 mb-1">
+          Slot Types Booked {requestTypeFilter !== 'All' && `(${requestTypeFilter})`}
+        </h3>
+        <p className="text-sm text-slate-500 mb-4">Numbered variants (e.g. &quot;5. RH ACP F2F RED&quot;) are combined with the matching un-numbered slot type.</p>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {Object.entries(filteredSlotTypes)
+            .filter(([slotType]) => slotType !== '-')
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 8)
+            .map(([slotType, count]) => (
+              <div key={slotType} className="p-4 rounded-lg bg-slate-50 border border-slate-200">
+                <p className="text-2xl font-bold text-slate-900">{count.toLocaleString()}</p>
+                <p className="text-sm text-slate-600">{slotType}</p>
+                <p className="text-xs text-slate-400">{formatPct(share(count, slotTotal), 1)} of bookings</p>
+              </div>
+            ))}
+        </div>
+        {slotTotal === 0 && <p className="text-sm text-slate-400 italic">No slot types recorded.</p>}
       </Card>
     </div>
   );
@@ -1751,21 +1074,18 @@ const CONFIG_STORAGE_KEY = 'triage-slot-configs';
 // === SLOT ANALYSIS TAB ===
 function SlotAnalysisTab({ data, slotCapacity, setSlotCapacity, updateSlotCapacity, slotGapAnalysis, showSlotSettings, setShowSlotSettings, acceptWeekendRequests, setAcceptWeekendRequests, adjustedCapacityNeededByDay }) {
   const [showSavedConfigs, setShowSavedConfigs] = useState(false);
-  const [savedConfigs, setSavedConfigs] = useState([]);
-  const [newConfigName, setNewConfigName] = useState('');
-  const [showSaveDialog, setShowSaveDialog] = useState(false);
-
-  // Load saved configurations from localStorage on mount
-  useEffect(() => {
+  // Saved configurations live in localStorage; read once when the tab mounts
+  const [savedConfigs, setSavedConfigs] = useState(() => {
     try {
       const stored = localStorage.getItem(CONFIG_STORAGE_KEY);
-      if (stored) {
-        setSavedConfigs(JSON.parse(stored));
-      }
+      return stored ? JSON.parse(stored) : [];
     } catch (e) {
       console.error('Failed to load saved configurations:', e);
+      return [];
     }
-  }, []);
+  });
+  const [newConfigName, setNewConfigName] = useState('');
+  const [showSaveDialog, setShowSaveDialog] = useState(false);
 
   // Save configuration to localStorage
   const saveConfiguration = () => {
@@ -1795,6 +1115,24 @@ function SlotAnalysisTab({ data, slotCapacity, setSlotCapacity, updateSlotCapaci
     const updatedConfigs = savedConfigs.filter(c => c.id !== configId);
     setSavedConfigs(updatedConfigs);
     localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(updatedConfigs));
+  };
+
+  // Recommended slots: average need plus a 10% buffer, rounded up from the unrounded averages
+  const recommendedFor = (day) => {
+    const needed = adjustedCapacityNeededByDay?.[day];
+    if (!needed) return { GREEN: 0, YELLOW: 0, AMBER: 0, RED: 0 };
+    return Object.fromEntries(URGENCY_LEVELS.map(u => [u, Math.ceil((needed[`raw${u}`] ?? needed[`avg${u}`]) * 1.1)]));
+  };
+
+  const bookedPerDay = data.appointmentMix?.bookedPerDay;
+  const bookedFor = (day) => Object.fromEntries(URGENCY_LEVELS.map(u => [u, Math.round(bookedPerDay?.[day]?.[u] || 0)]));
+
+  const applyCapacity = (getter) => {
+    setSlotCapacity(prev => {
+      const next = { ...prev };
+      WEEKDAYS.forEach(day => { next[day] = getter(day); });
+      return next;
+    });
   };
 
   // Format timestamp for display
@@ -1907,7 +1245,26 @@ function SlotAnalysisTab({ data, slotCapacity, setSlotCapacity, updateSlotCapaci
 
               {/* Slot Capacity Table */}
               <div>
-                <h4 className="font-medium text-slate-700 mb-3">Slot Capacity per Day</h4>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+                  <h4 className="font-medium text-slate-700">Slot Capacity per Day</h4>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => applyCapacity(recommendedFor)}
+                      className="px-3 py-1.5 text-xs font-medium text-purple-700 bg-purple-50 border border-purple-200 rounded-lg hover:bg-purple-100 transition-colors"
+                    >
+                      Fill with recommended
+                    </button>
+                    {bookedPerDay && (
+                      <button
+                        onClick={() => applyCapacity(bookedFor)}
+                        className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                        title="Average Rapid Health bookings per day by slot colour"
+                      >
+                        Fill from Rapid Health bookings
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
@@ -1951,6 +1308,8 @@ function SlotAnalysisTab({ data, slotCapacity, setSlotCapacity, updateSlotCapaci
           Capacity needed is calculated based on when appointments are required, not when requests are submitted.
           Amber urgency means the patient needs to be seen the next calendar day - if that day is closed (e.g., Saturday),
           same-day capacity is needed instead.
+          {data.weekdayOccurrences && ' Averages divide each weekday\'s demand by the number of those weekdays in the extract, skipping closed days.'}
+          {data.urgencyCounts?.BLACK > 0 && ` ${data.urgencyCounts.BLACK} BLACK (emergency) requests are excluded.`}
           {!acceptWeekendRequests && ' Weekend requests are excluded since your practice doesn\'t accept them.'}
         </p>
 
@@ -2048,14 +1407,7 @@ function SlotAnalysisTab({ data, slotCapacity, setSlotCapacity, updateSlotCapaci
             </thead>
             <tbody>
               {adjustedCapacityNeededByDay && WEEKDAYS.map(day => {
-                const needed = adjustedCapacityNeededByDay[day];
-                // Add 10% buffer to recommendations
-                const recommended = {
-                  GREEN: Math.ceil(needed.avgGREEN * 1.1),
-                  YELLOW: Math.ceil(needed.avgYELLOW * 1.1),
-                  AMBER: Math.ceil(needed.avgAMBER * 1.1),
-                  RED: Math.ceil(needed.avgRED * 1.1),
-                };
+                const recommended = recommendedFor(day);
                 const total = recommended.GREEN + recommended.YELLOW + recommended.AMBER + recommended.RED;
 
                 return (
@@ -2079,6 +1431,94 @@ function SlotAnalysisTab({ data, slotCapacity, setSlotCapacity, updateSlotCapaci
           {!acceptWeekendRequests && ' Weekend requests excluded.'}
         </p>
       </Card>
+
+      {bookedPerDay && (
+        <Card>
+          <SectionTitle
+            title="What Rapid Health actually booked"
+            description="Average appointments booked through Rapid Health on each day, by slot colour. A floor for your real capacity - appointments booked outside Rapid Health are not in the extract."
+          />
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200">
+                  <th className="text-left py-2 px-3 font-medium text-slate-600">Day</th>
+                  <th className="text-center py-2 px-3 font-medium text-green-600">Green</th>
+                  <th className="text-center py-2 px-3 font-medium text-yellow-600">Yellow</th>
+                  <th className="text-center py-2 px-3 font-medium text-amber-600">Amber</th>
+                  <th className="text-center py-2 px-3 font-medium text-red-600">Red</th>
+                  <th className="text-center py-2 px-3 font-medium text-slate-500">No colour</th>
+                  <th className="text-center py-2 px-3 font-medium text-slate-600">Total</th>
+                  <th className="text-center py-2 px-3 font-medium text-slate-600">Modelled need</th>
+                </tr>
+              </thead>
+              <tbody>
+                {DAYS_ORDER.filter(day => WEEKDAYS.includes(day) || bookedPerDay[day].total > 0).map(day => (
+                  <tr key={day} className="border-b border-slate-100">
+                    <td className="py-2 px-3 font-medium text-slate-700">{day}</td>
+                    {['GREEN', 'YELLOW', 'AMBER', 'RED', 'Other'].map(colour => (
+                      <td key={colour} className="text-center py-2 px-3 tabular-nums text-slate-600">{bookedPerDay[day][colour] ? bookedPerDay[day][colour].toFixed(1) : '–'}</td>
+                    ))}
+                    <td className="text-center py-2 px-3 tabular-nums font-semibold text-slate-800">{bookedPerDay[day].total.toFixed(1)}</td>
+                    <td className="text-center py-2 px-3 tabular-nums text-purple-700">
+                      {adjustedCapacityNeededByDay?.[day] ? adjustedCapacityNeededByDay[day].avgTotal : '–'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <InfoNote>
+            Bookings include every request type (Medical, Under 16, Patient Direct Booking and Admin), while modelled need covers medical
+            requests only. Use &quot;Fill from Rapid Health bookings&quot; in Practice Configuration to start from what you currently offer.
+          </InfoNote>
+        </Card>
+      )}
+
+      {data.capabilities?.inboxReason && data.noAppointmentsByDayUrgency && data.automationFunnel?.outcomes.noAppointments > 0 && (
+        <Card>
+          <SectionTitle
+            title="Requests that found no free slot"
+            description="Average per day of medical requests that were set to auto-book but found no matching appointment, by the weekday they were submitted."
+          />
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200">
+                  <th className="text-left py-2 px-3 font-medium text-slate-600">Submitted</th>
+                  <th className="text-center py-2 px-3 font-medium text-yellow-600">Yellow</th>
+                  <th className="text-center py-2 px-3 font-medium text-amber-600">Amber</th>
+                  <th className="text-center py-2 px-3 font-medium text-red-600">Red</th>
+                  <th className="text-center py-2 px-3 font-medium text-slate-600">Total per day</th>
+                  <th className="text-center py-2 px-3 font-medium text-slate-600">Share of auto-bookable</th>
+                </tr>
+              </thead>
+              <tbody>
+                {DAYS_ORDER.filter(day => WEEKDAYS.includes(day) || data.noAppointmentsByDayUrgency[day].total > 0).map(day => {
+                  const row = data.noAppointmentsByDayUrgency[day];
+                  const weekday = data.automationByWeekday?.[day];
+                  const eligible = weekday ? weekday.automated + weekday.noAppointments + weekday.noValidEmail : 0;
+                  return (
+                    <tr key={day} className="border-b border-slate-100">
+                      <td className="py-2 px-3 font-medium text-slate-700">{day}</td>
+                      {['avgYELLOW', 'avgAMBER', 'avgRED'].map(key => (
+                        <td key={key} className="text-center py-2 px-3 tabular-nums">{row[key] ? row[key].toFixed(1) : '–'}</td>
+                      ))}
+                      <td className="text-center py-2 px-3 tabular-nums font-semibold text-slate-800">{row.avgTotal.toFixed(1)}</td>
+                      <td className="text-center py-2 px-3 tabular-nums text-slate-600">{eligible ? formatPct(share(row.total, eligible)) : '–'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <InfoNote tone="warning">
+            These patients still reached a clinician, but had to wait for manual review instead of booking themselves.
+            Adding roughly this many bookable slots of the matching colour within each urgency&apos;s target, or releasing held slots
+            earlier in the day, would let them self-book.
+          </InfoNote>
+        </Card>
+      )}
       </div>
 
       {/* Saved Configurations Sidebar */}
@@ -2155,91 +1595,48 @@ function SlotAnalysisTab({ data, slotCapacity, setSlotCapacity, updateSlotCapaci
 
 // === TIMING TAB ===
 function TimingTab({ data }) {
-  // Calculate max value for heatmap scaling
-  const maxHeatmapValue = useMemo(() => {
-    let max = 0;
-    DAYS_ORDER.forEach(day => {
-      for (let h = 0; h < 24; h++) {
-        if (data.heatmapData[day][h] > max) {
-          max = data.heatmapData[day][h];
-        }
-      }
-    });
-    return max;
-  }, [data]);
-
-  const getHeatmapColor = (value) => {
-    if (value === 0) return 'bg-slate-100';
-    const intensity = value / maxHeatmapValue;
-    if (intensity < 0.25) return 'bg-purple-100';
-    if (intensity < 0.5) return 'bg-purple-200';
-    if (intensity < 0.75) return 'bg-purple-400';
-    return 'bg-purple-600';
-  };
+  const [heatmapMode, setHeatmapMode] = useState(data.avgHeatmap ? 'average' : 'total');
+  const grid = heatmapMode === 'average' && data.avgHeatmap ? data.avgHeatmap : data.heatmapData;
+  const processingTypes = data.processingByRequestType
+    ? Object.entries(data.processingByRequestType).filter(([, p]) => p.count > 0)
+    : [];
+  const processingUrgencies = data.processingByUrgency
+    ? ALL_URGENCIES.filter(u => data.processingByUrgency[u]?.count >= 5)
+    : [];
 
   return (
     <div className="space-y-6">
       {/* Heatmap */}
       <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">Submissions Heatmap (Day × Hour)</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr>
-                <th className="text-left py-2 px-1 font-medium text-slate-600">Day</th>
-                {Array.from({ length: 24 }, (_, i) => (
-                  <th key={i} className="text-center py-2 px-0.5 font-medium text-slate-500" style={{ minWidth: '24px' }}>
-                    {i}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {DAYS_ORDER.map(day => (
-                <tr key={day}>
-                  <td className="py-1 px-1 font-medium text-slate-700">{day.slice(0, 3)}</td>
-                  {Array.from({ length: 24 }, (_, h) => {
-                    const value = data.heatmapData[day][h];
-                    return (
-                      <td
-                        key={h}
-                        className={`py-1 px-0.5 text-center ${getHeatmapColor(value)} ${value > maxHeatmapValue * 0.5 ? 'text-white' : 'text-slate-600'}`}
-                        title={`${day} ${h}:00 - ${value} submissions`}
-                      >
-                        {value > 0 ? value : ''}
-                      </td>
-                    );
-                  })}
-                </tr>
+        <SectionTitle
+          title="Submissions Heatmap (Day × Hour)"
+          description={heatmapMode === 'average'
+            ? 'Average requests per day in each hour, so weekdays with more occurrences in the extract are not over-weighted.'
+            : 'Total requests in each hour across the whole extract.'}
+        >
+          {data.avgHeatmap && (
+            <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden text-sm" role="group" aria-label="Heatmap values">
+              {[['average', 'Average per day'], ['total', 'Total']].map(([mode, label]) => (
+                <button
+                  key={mode}
+                  onClick={() => setHeatmapMode(mode)}
+                  aria-pressed={heatmapMode === mode}
+                  className={`px-3 py-1.5 ${heatmapMode === mode ? 'bg-purple-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                >
+                  {label}
+                </button>
               ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex items-center gap-4 mt-4 text-xs text-slate-500">
-          <span>Intensity:</span>
-          <div className="flex items-center gap-1">
-            <div className="w-4 h-4 bg-slate-100 rounded"></div>
-            <span>0</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <div className="w-4 h-4 bg-purple-100 rounded"></div>
-            <span>Low</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <div className="w-4 h-4 bg-purple-300 rounded"></div>
-            <span>Medium</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <div className="w-4 h-4 bg-purple-600 rounded"></div>
-            <span>High</span>
-          </div>
-        </div>
+            </div>
+          )}
+        </SectionTitle>
+        <DayHourHeatmap grid={grid} decimals={heatmapMode === 'average' ? 1 : 0} unit={heatmapMode === 'average' ? 'requests per day' : 'requests'} />
       </Card>
 
       {/* Rolling 7-day Average */}
       {data.rolling7Day.length > 0 && (
         <Card>
-          <h3 className="text-lg font-semibold text-slate-900 mb-4">Rolling 7-Day Average</h3>
+          <h3 className="text-lg font-semibold text-slate-900 mb-1">Rolling 7-Day Average</h3>
+          <p className="text-sm text-slate-500 mb-4">Average requests per calendar day over the previous 7 days, including weekends.</p>
           <div className="h-64">
             <Line
               data={{
@@ -2252,19 +1649,14 @@ function TimingTab({ data }) {
                   data: data.rolling7Day.map(d => d.value),
                   borderColor: '#8b5cf6',
                   backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                  borderWidth: 2,
+                  pointRadius: 0,
+                  pointHoverRadius: 5,
                   fill: true,
                   tension: 0.4,
                 }],
               }}
-              options={{
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
-                scales: {
-                  y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
-                  x: { grid: { display: false } },
-                },
-              }}
+              options={{ ...baseChartOptions, interaction: { mode: 'index', intersect: false } }}
             />
           </div>
         </Card>
@@ -2272,25 +1664,82 @@ function TimingTab({ data }) {
 
       {/* Resolution Time */}
       <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">Time to Resolution (Medical Requests)</h3>
+        <h3 className="text-lg font-semibold text-slate-900 mb-1">Time to Process (Medical Requests)</h3>
+        <p className="text-sm text-slate-500 mb-4">From the request arriving to it being processed. The median is the better guide - a few requests left open over a weekend pull the mean up.</p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-4 bg-slate-50 rounded-lg text-center">
-            <p className="text-3xl font-bold text-slate-900">
-              {data.avgResolutionMins !== null
-                ? `${Math.floor(data.avgResolutionMins / 60)}h ${data.avgResolutionMins % 60}m`
-                : 'N/A'}
-            </p>
-            <p className="text-sm text-slate-500">Average Resolution Time</p>
-          </div>
-          <div className="p-4 bg-slate-50 rounded-lg text-center">
-            <p className="text-3xl font-bold text-slate-900">
-              {data.medianResolutionMins !== null
-                ? `${Math.floor(data.medianResolutionMins / 60)}h ${data.medianResolutionMins % 60}m`
-                : 'N/A'}
-            </p>
-            <p className="text-sm text-slate-500">Median Resolution Time</p>
-          </div>
+          <StatTile label="Median time to process" value={formatMinutes(data.medianResolutionMins)} accent="purple" />
+          <StatTile label="Mean time to process" value={formatMinutes(data.avgResolutionMins)} />
         </div>
+
+        {processingTypes.length > 0 && (
+          <>
+            <h4 className="text-sm font-semibold text-slate-700 mt-6 mb-2">How quickly requests are processed</h4>
+            <div className="h-56">
+              <Bar
+                data={{
+                  labels: processingTypes.map(([type]) => (type === 'U16' ? 'Under 16' : type)),
+                  datasets: PROCESSING_BUCKETS.map((bucket, i) => ({
+                    label: bucket,
+                    data: processingTypes.map(([, p]) => share(p.buckets[bucket], p.count)),
+                    counts: processingTypes.map(([, p]) => p.buckets[bucket]),
+                    backgroundColor: ORDINAL_BLUES[[0, 2, 3, 5, 6][i]],
+                    borderColor: '#ffffff',
+                    borderWidth: 1,
+                  })),
+                }}
+                options={stackedChartOptions({
+                  indexAxis: 'y',
+                  scales: {
+                    x: { stacked: true, max: 100, grid: { color: '#f1f5f9' }, ticks: { callback: v => `${v}%` } },
+                    y: { stacked: true, grid: { display: false } },
+                  },
+                  plugins: {
+                    legend: { position: 'top', labels: { boxWidth: 12, boxHeight: 12 } },
+                    tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${formatCount(ctx.dataset.counts[ctx.dataIndex])} (${ctx.parsed.x.toFixed(1)}%)` } },
+                  },
+                })}
+              />
+            </div>
+          </>
+        )}
+
+        {processingUrgencies.length > 0 && (
+          <div className="overflow-x-auto mt-6">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200">
+                  <th className="text-left py-2 px-3 font-medium text-slate-600">Medical urgency</th>
+                  <th className="text-right py-2 px-3 font-medium text-slate-600">With a processed time</th>
+                  <th className="text-right py-2 px-3 font-medium text-slate-600">Median</th>
+                  <th className="text-right py-2 px-3 font-medium text-slate-600">90th percentile</th>
+                  <th className="text-right py-2 px-3 font-medium text-slate-600">Within 1 hour</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...processingUrgencies].reverse().map(u => {
+                  const p = data.processingByUrgency[u];
+                  const withinHour = p.buckets[PROCESSING_BUCKETS[0]] + p.buckets[PROCESSING_BUCKETS[1]];
+                  return (
+                    <tr key={u} className="border-b border-slate-100">
+                      <td className="py-2 px-3"><span className={`px-2 py-0.5 rounded text-xs font-bold ${URGENCY_COLORS[u].bg} ${URGENCY_COLORS[u].text}`}>{u}</span></td>
+                      <td className="text-right py-2 px-3 tabular-nums">{formatCount(p.count)}</td>
+                      <td className="text-right py-2 px-3 tabular-nums">{formatMinutes(p.median)}</td>
+                      <td className="text-right py-2 px-3 tabular-nums">{formatMinutes(p.p90)}</td>
+                      <td className="text-right py-2 px-3 tabular-nums">{formatPct(share(withinHour, p.count))}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {data.clinicianReviewProcessing?.count > 0 && (
+          <InfoNote>
+            Requests a clinician had to review were processed in a median of {formatMinutes(data.clinicianReviewProcessing.median)}
+            {' '}(90% within {formatMinutes(data.clinicianReviewProcessing.p90)}).
+          </InfoNote>
+        )}
       </Card>
     </div>
   );
@@ -2298,66 +1747,56 @@ function TimingTab({ data }) {
 
 // === PATHWAYS TAB ===
 function PathwaysTab({ data }) {
+  const monthSummaries = data.monthSummaries || data.months.map(label => ({ key: label, label, workingDays: null, partial: false }));
+  // Compare like with like: requests per working day, skipping months with too few days to be reliable
+  const comparable = monthSummaries.filter(m => m.workingDays === null || m.workingDays >= 10);
+  const firstMonth = comparable[0];
+  const lastMonth = comparable[comparable.length - 1];
+  const perDay = (month, symptom) => {
+    const count = data.byMonthSymptom[month.label]?.[symptom] || 0;
+    return month.workingDays ? count / month.workingDays : count;
+  };
+  const totalSymptoms = Object.values(data.symptomCounts).reduce((a, b) => a + b, 0);
+  const top10Share = data.paretoData.length >= 10 ? data.paretoData[9].cumulative : null;
+
   return (
     <div className="space-y-6">
       {/* Pareto Analysis */}
       <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-2">Pareto Analysis (Top Symptoms)</h3>
-        <p className="text-sm text-slate-500 mb-4">Top symptoms account for the majority of demand</p>
+        <h3 className="text-lg font-semibold text-slate-900 mb-1">Top Pathways by Volume</h3>
+        <p className="text-sm text-slate-500 mb-4">
+          {data.clinicalSubmissions !== undefined ? 'Clinical requests (Medical and Under 16 forms).' : 'Medical requests.'} Hover a bar for its running total.
+        </p>
 
-        <div className="h-80">
+        <div className="h-[28rem]">
           <Bar
             data={{
               labels: data.paretoData.map(d => d.symptom),
-              datasets: [
-                {
-                  type: 'bar',
-                  label: 'Count',
-                  data: data.paretoData.map(d => d.count),
-                  backgroundColor: '#8b5cf6',
-                  borderRadius: 4,
-                  yAxisID: 'y',
-                },
-                {
-                  type: 'line',
-                  label: 'Cumulative %',
-                  data: data.paretoData.map(d => d.cumulative),
-                  borderColor: '#f59e0b',
-                  backgroundColor: 'transparent',
-                  yAxisID: 'y1',
-                  tension: 0.4,
-                  pointRadius: 4,
-                },
-              ],
+              datasets: [{
+                label: 'Requests',
+                data: data.paretoData.map(d => d.count),
+                backgroundColor: '#8b5cf6',
+                borderRadius: 4,
+              }],
             }}
             options={{
               responsive: true,
               maintainAspectRatio: false,
+              indexAxis: 'y',
               plugins: {
-                legend: { position: 'top' },
+                legend: { display: false },
+                tooltip: {
+                  callbacks: {
+                    label: (ctx) => {
+                      const d = data.paretoData[ctx.dataIndex];
+                      return `${formatCount(d.count)} requests (${d.percentage.toFixed(1)}%) · top ${ctx.dataIndex + 1} = ${d.cumulative.toFixed(0)}% of demand`;
+                    },
+                  },
+                },
               },
               scales: {
-                y: {
-                  beginAtZero: true,
-                  position: 'left',
-                  grid: { color: '#f1f5f9' },
-                },
-                y1: {
-                  beginAtZero: true,
-                  position: 'right',
-                  max: 100,
-                  grid: { display: false },
-                  ticks: {
-                    callback: (value) => `${value}%`,
-                  },
-                },
-                x: {
-                  grid: { display: false },
-                  ticks: {
-                    maxRotation: 45,
-                    minRotation: 45,
-                  },
-                },
+                x: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+                y: { grid: { display: false } },
               },
             }}
           />
@@ -2365,47 +1804,55 @@ function PathwaysTab({ data }) {
 
         <div className="mt-4 p-3 bg-purple-50 border border-purple-200 rounded-lg">
           <p className="text-sm text-purple-700">
-            <strong>Top 10 symptoms account for {data.paretoData.length >= 10 ? data.paretoData[9].cumulative.toFixed(0) : 'N/A'}%</strong> of all medical requests.
-            Focus optimization efforts on these high-volume pathways.
+            {top10Share !== null
+              ? <><strong>Top 10 pathways account for {top10Share.toFixed(0)}%</strong> of {data.clinicalSubmissions !== undefined ? 'clinical' : 'medical'} requests. </>
+              : null}
+            Focus pathway reviews and automation work on these high-volume pathways.
           </p>
         </div>
       </Card>
 
-      {/* Seasonal Comparison */}
-      {data.months.length > 1 && (
+      {/* Month-by-month comparison */}
+      {monthSummaries.length > 1 && (
         <Card>
-          <h3 className="text-lg font-semibold text-slate-900 mb-4">Seasonal Comparison ({data.months.join(' vs ')})</h3>
+          <h3 className="text-lg font-semibold text-slate-900 mb-1">Month by Month</h3>
+          <p className="text-sm text-slate-500 mb-4">
+            {monthSummaries[0].workingDays !== null
+              ? 'Requests per working day, so part-months compare fairly. Change compares the first and last months with at least 10 working days.'
+              : 'Requests per month.'}
+          </p>
 
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200">
-                  <th className="text-left py-2 px-3 font-medium text-slate-600">Symptom</th>
-                  {data.months.map(m => (
-                    <th key={m} className="text-center py-2 px-3 font-medium text-slate-600">{m}</th>
+                  <th className="text-left py-2 px-3 font-medium text-slate-600">Pathway</th>
+                  {monthSummaries.map(m => (
+                    <th key={m.key} className="text-center py-2 px-3 font-medium text-slate-600">
+                      {m.label}
+                      {m.partial && <span className="block text-xs font-normal text-slate-400">part month · {m.workingDays} days</span>}
+                    </th>
                   ))}
                   <th className="text-center py-2 px-3 font-medium text-slate-600">Change</th>
                 </tr>
               </thead>
               <tbody>
                 {data.paretoData.slice(0, 10).map(({ symptom }) => {
-                  const counts = data.months.map(m => data.byMonthSymptom[m][symptom] || 0);
-                  const change = counts.length >= 2 && counts[0] > 0
-                    ? ((counts[counts.length - 1] - counts[0]) / counts[0] * 100).toFixed(0)
-                    : null;
-
+                  const first = firstMonth ? perDay(firstMonth, symptom) : 0;
+                  const last = lastMonth ? perDay(lastMonth, symptom) : 0;
+                  const change = comparable.length >= 2 && first > 0 ? ((last - first) / first) * 100 : null;
                   return (
                     <tr key={symptom} className="border-b border-slate-100">
                       <td className="py-2 px-3 font-medium text-slate-700">{symptom}</td>
-                      {counts.map((count, i) => (
-                        <td key={i} className="text-center py-2 px-3 text-slate-600">{count.toLocaleString()}</td>
+                      {monthSummaries.map(m => (
+                        <td key={m.key} className={`text-center py-2 px-3 tabular-nums ${m.partial ? 'text-slate-400' : 'text-slate-600'}`}>
+                          {m.workingDays !== null ? perDay(m, symptom).toFixed(1) : (data.byMonthSymptom[m.label]?.[symptom] || 0).toLocaleString()}
+                        </td>
                       ))}
                       <td className={`text-center py-2 px-3 font-medium ${
-                        change === null ? 'text-slate-400' :
-                        parseFloat(change) > 0 ? 'text-red-600' :
-                        parseFloat(change) < 0 ? 'text-green-600' : 'text-slate-600'
+                        change === null ? 'text-slate-400' : change > 0 ? 'text-red-600' : change < 0 ? 'text-green-600' : 'text-slate-600'
                       }`}>
-                        {change === null ? '-' : `${change > 0 ? '+' : ''}${change}%`}
+                        {change === null ? '-' : `${change > 0 ? '+' : ''}${change.toFixed(0)}%`}
                       </td>
                     </tr>
                   );
@@ -2416,15 +1863,16 @@ function PathwaysTab({ data }) {
         </Card>
       )}
 
-      {/* All Symptoms Table */}
+      {/* All Pathways Table */}
       <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">All Symptoms by Volume</h3>
+        <h3 className="text-lg font-semibold text-slate-900 mb-4">All Pathways by Volume</h3>
         <div className="overflow-x-auto max-h-96">
           <table className="w-full text-sm">
             <thead className="sticky top-0 bg-white">
               <tr className="border-b border-slate-200">
                 <th className="text-left py-2 px-3 font-medium text-slate-600">#</th>
-                <th className="text-left py-2 px-3 font-medium text-slate-600">Symptom</th>
+                <th className="text-left py-2 px-3 font-medium text-slate-600">Pathway</th>
+                {data.topGuidelineByPathway && <th className="text-left py-2 px-3 font-medium text-slate-600">Guideline</th>}
                 <th className="text-right py-2 px-3 font-medium text-slate-600">Count</th>
                 <th className="text-right py-2 px-3 font-medium text-slate-600">% of Total</th>
               </tr>
@@ -2432,17 +1880,15 @@ function PathwaysTab({ data }) {
             <tbody>
               {Object.entries(data.symptomCounts)
                 .sort((a, b) => b[1] - a[1])
-                .map(([symptom, count], i) => {
-                  const total = Object.values(data.symptomCounts).reduce((a, b) => a + b, 0);
-                  return (
-                    <tr key={symptom} className="border-b border-slate-100">
-                      <td className="py-2 px-3 text-slate-400">{i + 1}</td>
-                      <td className="py-2 px-3 font-medium text-slate-700">{symptom}</td>
-                      <td className="text-right py-2 px-3 text-slate-600">{count.toLocaleString()}</td>
-                      <td className="text-right py-2 px-3 text-slate-600">{(count / total * 100).toFixed(1)}%</td>
-                    </tr>
-                  );
-                })}
+                .map(([symptom, count], i) => (
+                  <tr key={symptom} className="border-b border-slate-100">
+                    <td className="py-2 px-3 text-slate-400">{i + 1}</td>
+                    <td className="py-2 px-3 font-medium text-slate-700">{symptom}</td>
+                    {data.topGuidelineByPathway && <td className="py-2 px-3 text-slate-500">{data.topGuidelineByPathway[symptom] || '–'}</td>}
+                    <td className="text-right py-2 px-3 text-slate-600">{count.toLocaleString()}</td>
+                    <td className="text-right py-2 px-3 text-slate-600">{(count / totalSymptoms * 100).toFixed(1)}%</td>
+                  </tr>
+                ))}
             </tbody>
           </table>
         </div>
@@ -2452,7 +1898,21 @@ function PathwaysTab({ data }) {
 }
 
 // === URGENCY TAB ===
+const urgencyLabel = (u) => (u === 'BLACK' ? 'Black' : u.charAt(0) + u.slice(1).toLowerCase());
+
 function UrgencyTab({ data }) {
+  // Shared dashboards from before BLACK was tracked only carry the four slot urgencies
+  const urgencies = ALL_URGENCIES.filter(u => data.urgencyCounts[u] !== undefined && (u !== 'BLACK' || data.urgencyCounts[u] > 0));
+  const ae = data.aeOverride;
+  const stackedByUrgency = (source, labels) => urgencies.map(u => ({
+    label: urgencyLabel(u),
+    data: labels.map(key => source[key]?.[u] || 0),
+    backgroundColor: URGENCY_COLORS[u].chart,
+    borderColor: '#ffffff',
+    borderWidth: 1,
+    stack: 'stack1',
+  }));
+
   return (
     <div className="space-y-6">
       {/* Urgency Donut */}
@@ -2462,20 +1922,12 @@ function UrgencyTab({ data }) {
           <div className="h-64">
             <Doughnut
               data={{
-                labels: ['Green', 'Yellow', 'Amber', 'Red'],
+                labels: urgencies.map(urgencyLabel),
                 datasets: [{
-                  data: [
-                    data.urgencyCounts.GREEN,
-                    data.urgencyCounts.YELLOW,
-                    data.urgencyCounts.AMBER,
-                    data.urgencyCounts.RED,
-                  ],
-                  backgroundColor: [
-                    URGENCY_COLORS.GREEN.chart,
-                    URGENCY_COLORS.YELLOW.chart,
-                    URGENCY_COLORS.AMBER.chart,
-                    URGENCY_COLORS.RED.chart,
-                  ],
+                  data: urgencies.map(u => data.urgencyCounts[u]),
+                  backgroundColor: urgencies.map(u => URGENCY_COLORS[u].chart),
+                  borderColor: '#ffffff',
+                  borderWidth: 2,
                 }],
               }}
               options={{
@@ -2488,14 +1940,14 @@ function UrgencyTab({ data }) {
             />
           </div>
           <div className="space-y-3">
-            {['GREEN', 'YELLOW', 'AMBER', 'RED'].map(urgency => {
+            {urgencies.map(urgency => {
               const count = data.urgencyCounts[urgency];
               const pct = data.totalUrgency > 0 ? (count / data.totalUrgency * 100).toFixed(1) : 0;
               const colors = URGENCY_COLORS[urgency];
               return (
                 <div key={urgency} className={`p-3 rounded-lg ${colors.bg} border-l-4 ${colors.border}`}>
                   <div className="flex justify-between items-center">
-                    <span className={`font-medium ${colors.text}`}>{urgency}</span>
+                    <span className={`font-medium ${colors.text}`}>{urgency === 'BLACK' ? 'BLACK - signposted to emergency care' : urgency}</span>
                     <span className={`font-bold ${colors.text}`}>{count.toLocaleString()} ({pct}%)</span>
                   </div>
                 </div>
@@ -2509,11 +1961,13 @@ function UrgencyTab({ data }) {
       <Card>
         <h3 className="text-lg font-semibold text-slate-900 mb-4">Automation Rate by Urgency (Medical Requests)</h3>
         <p className="text-sm text-slate-500 mb-4">
-          Percentage of medical requests that were automatically processed by the triage system for each urgency level.
+          Percentage of medical requests that were automatically booked by the triage system for each urgency level.
+          The Automation tab explains why the rest went to the inbox.
         </p>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {['GREEN', 'YELLOW', 'AMBER', 'RED'].map(urgency => {
+          {URGENCY_LEVELS.map(urgency => {
             const autoData = data.automationByUrgency[urgency];
+            if (!autoData) return null;
             const colors = URGENCY_COLORS[urgency];
             return (
               <div key={urgency} className={`p-4 rounded-lg ${colors.bg} border-l-4 ${colors.border}`}>
@@ -2526,60 +1980,45 @@ function UrgencyTab({ data }) {
             );
           })}
         </div>
-        <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
-          <p className="text-sm text-blue-700 flex items-start gap-2">
-            <Info size={16} className="flex-shrink-0 mt-0.5" />
-            <span>
-              Higher automation rates indicate pathways that can be processed without manual clinician review.
-              Consider reviewing pathways with low automation rates for potential optimization.
-            </span>
-          </p>
-        </div>
       </Card>
+
+      {/* A&E override */}
+      {data.capabilities?.aeOverride && ae?.count > 0 && (
+        <Card>
+          <SectionTitle
+            title="A&E override"
+            description="Medical requests carrying Rapid Health's A&E override flag. Review these with your Rapid Health configuration to confirm how the flag is set for your practice."
+          />
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <StatTile label="Requests flagged" value={formatCount(ae.count)} sub={`${formatPct(ae.pctOfMedical)} of medical requests`} accent="red" />
+            <StatTile label="Share of RED requests" value={formatPct(ae.pctOfRed)} sub={`${formatCount(ae.redTotal)} RED requests`} />
+            <StatTile label="Auto-booked" value={formatCount(ae.automated)} sub={`${formatPct(share(ae.automated, ae.count))} of flagged requests`} />
+            <StatTile
+              label="Missed auto-booking"
+              value={formatCount((ae.outcomes?.noAppointments || 0) + (ae.outcomes?.noValidEmail || 0))}
+              sub="No slots free or no valid email"
+              accent="amber"
+            />
+          </div>
+          <h4 className="text-sm font-semibold text-slate-700 mb-2">Most common pathways</h4>
+          <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2">
+            {ae.topPathways.map(p => (
+              <li key={p.label} className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-sm">
+                <p className="font-medium text-slate-700">{p.label}</p>
+                <p className="text-slate-500 tabular-nums">{formatCount(p.count)} ({formatPct(share(p.count, ae.count))})</p>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {/* Urgency by Day */}
       <Card>
         <h3 className="text-lg font-semibold text-slate-900 mb-4">Urgency by Day of Week</h3>
         <div className="h-64">
           <Bar
-            data={{
-              labels: DAYS_ORDER,
-              datasets: [
-                {
-                  label: 'Green',
-                  data: DAYS_ORDER.map(d => data.urgencyByDay[d].GREEN),
-                  backgroundColor: URGENCY_COLORS.GREEN.chart,
-                  stack: 'stack1',
-                },
-                {
-                  label: 'Yellow',
-                  data: DAYS_ORDER.map(d => data.urgencyByDay[d].YELLOW),
-                  backgroundColor: URGENCY_COLORS.YELLOW.chart,
-                  stack: 'stack1',
-                },
-                {
-                  label: 'Amber',
-                  data: DAYS_ORDER.map(d => data.urgencyByDay[d].AMBER),
-                  backgroundColor: URGENCY_COLORS.AMBER.chart,
-                  stack: 'stack1',
-                },
-                {
-                  label: 'Red',
-                  data: DAYS_ORDER.map(d => data.urgencyByDay[d].RED),
-                  backgroundColor: URGENCY_COLORS.RED.chart,
-                  stack: 'stack1',
-                },
-              ],
-            }}
-            options={{
-              responsive: true,
-              maintainAspectRatio: false,
-              plugins: { legend: { position: 'top' } },
-              scales: {
-                y: { beginAtZero: true, stacked: true, grid: { color: '#f1f5f9' } },
-                x: { stacked: true, grid: { display: false } },
-              },
-            }}
+            data={{ labels: DAYS_ORDER, datasets: stackedByUrgency(data.urgencyByDay, DAYS_ORDER) }}
+            options={stackedChartOptions()}
           />
         </div>
       </Card>
@@ -2591,58 +2030,24 @@ function UrgencyTab({ data }) {
           <Bar
             data={{
               labels: Array.from({ length: 24 }, (_, i) => `${i}:00`),
-              datasets: [
-                {
-                  label: 'Green',
-                  data: Array.from({ length: 24 }, (_, i) => data.urgencyByHour[i].GREEN),
-                  backgroundColor: URGENCY_COLORS.GREEN.chart,
-                  stack: 'stack1',
-                },
-                {
-                  label: 'Yellow',
-                  data: Array.from({ length: 24 }, (_, i) => data.urgencyByHour[i].YELLOW),
-                  backgroundColor: URGENCY_COLORS.YELLOW.chart,
-                  stack: 'stack1',
-                },
-                {
-                  label: 'Amber',
-                  data: Array.from({ length: 24 }, (_, i) => data.urgencyByHour[i].AMBER),
-                  backgroundColor: URGENCY_COLORS.AMBER.chart,
-                  stack: 'stack1',
-                },
-                {
-                  label: 'Red',
-                  data: Array.from({ length: 24 }, (_, i) => data.urgencyByHour[i].RED),
-                  backgroundColor: URGENCY_COLORS.RED.chart,
-                  stack: 'stack1',
-                },
-              ],
+              datasets: stackedByUrgency(data.urgencyByHour, Array.from({ length: 24 }, (_, i) => i)),
             }}
-            options={{
-              responsive: true,
-              maintainAspectRatio: false,
-              plugins: { legend: { position: 'top' } },
-              scales: {
-                y: { beginAtZero: true, stacked: true, grid: { color: '#f1f5f9' } },
-                x: { stacked: true, grid: { display: false } },
-              },
-            }}
+            options={stackedChartOptions()}
           />
         </div>
       </Card>
 
       {/* Urgency by Symptom */}
       <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">Urgency by Symptom (Top 15)</h3>
+        <h3 className="text-lg font-semibold text-slate-900 mb-4">Urgency by Pathway (Top 15)</h3>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-200">
-                <th className="text-left py-2 px-3 font-medium text-slate-600">Symptom</th>
-                <th className="text-center py-2 px-3 font-medium text-green-600">Green</th>
-                <th className="text-center py-2 px-3 font-medium text-yellow-600">Yellow</th>
-                <th className="text-center py-2 px-3 font-medium text-amber-600">Amber</th>
-                <th className="text-center py-2 px-3 font-medium text-red-600">Red</th>
+                <th className="text-left py-2 px-3 font-medium text-slate-600">Pathway</th>
+                {urgencies.map(u => (
+                  <th key={u} className={`text-center py-2 px-3 font-medium ${URGENCY_COLORS[u].text}`}>{urgencyLabel(u)}</th>
+                ))}
                 <th className="text-right py-2 px-3 font-medium text-slate-600">Total</th>
               </tr>
             </thead>
@@ -2650,215 +2055,17 @@ function UrgencyTab({ data }) {
               {Object.entries(data.urgencyBySymptom)
                 .sort((a, b) => b[1].total - a[1].total)
                 .slice(0, 15)
-                .map(([symptom, urgencies]) => (
+                .map(([symptom, counts]) => (
                   <tr key={symptom} className="border-b border-slate-100">
                     <td className="py-2 px-3 font-medium text-slate-700">{symptom}</td>
-                    <td className="text-center py-2 px-3 text-green-600">{urgencies.GREEN}</td>
-                    <td className="text-center py-2 px-3 text-yellow-600">{urgencies.YELLOW}</td>
-                    <td className="text-center py-2 px-3 text-amber-600">{urgencies.AMBER}</td>
-                    <td className="text-center py-2 px-3 text-red-600">{urgencies.RED}</td>
-                    <td className="text-right py-2 px-3 font-bold text-slate-700">{urgencies.total.toLocaleString()}</td>
+                    {urgencies.map(u => (
+                      <td key={u} className={`text-center py-2 px-3 tabular-nums ${URGENCY_COLORS[u].text}`}>{counts[u] || 0}</td>
+                    ))}
+                    <td className="text-right py-2 px-3 font-bold text-slate-700">{counts.total.toLocaleString()}</td>
                   </tr>
                 ))}
             </tbody>
           </table>
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-// === AUTOMATION OPPORTUNITIES TAB ===
-function OpportunitiesTab({ data }) {
-  const [expandedPathways, setExpandedPathways] = useState(new Set());
-
-  const togglePathway = (pathway) => {
-    setExpandedPathways(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(pathway)) {
-        newSet.delete(pathway);
-      } else {
-        newSet.add(pathway);
-      }
-      return newSet;
-    });
-  };
-
-  return (
-    <div className="space-y-6">
-      {/* All Pathways - Non-Automated Requests */}
-      <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-2">All Pathways - Non-Automated Requests</h3>
-        <p className="text-sm text-slate-500 mb-4">
-          All medical pathways showing the number of requests that were not automatically processed.
-          Click on a row to see the breakdown by urgency level.
-        </p>
-
-        <div className="overflow-x-auto max-h-[32rem]">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-white z-10">
-              <tr className="border-b border-slate-200">
-                <th className="text-left py-2 px-3 font-medium text-slate-600 w-8"></th>
-                <th className="text-left py-2 px-3 font-medium text-slate-600">Pathway</th>
-                <th className="text-center py-2 px-3 font-medium text-slate-600">Total Requests</th>
-                <th className="text-center py-2 px-3 font-medium text-slate-600">Not Automated</th>
-                <th className="text-center py-2 px-3 font-medium text-slate-600">% Not Automated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.pathwayAutomationList.map((pathway) => {
-                const isExpanded = expandedPathways.has(pathway.pathway);
-                return (
-                  <React.Fragment key={pathway.pathway}>
-                    <tr
-                      className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer"
-                      onClick={() => togglePathway(pathway.pathway)}
-                    >
-                      <td className="py-2 px-3 text-slate-400">
-                        {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                      </td>
-                      <td className="py-2 px-3 font-medium text-slate-700">{pathway.pathway}</td>
-                      <td className="text-center py-2 px-3 text-slate-600">{pathway.total.toLocaleString()}</td>
-                      <td className="text-center py-2 px-3 font-medium text-red-600">{pathway.notAutomated.toLocaleString()}</td>
-                      <td className="text-center py-2 px-3">
-                        <span className={`font-medium ${pathway.notAutomatedPct >= 50 ? 'text-red-600' : pathway.notAutomatedPct >= 25 ? 'text-amber-600' : 'text-green-600'}`}>
-                          {pathway.notAutomatedPct.toFixed(1)}%
-                        </span>
-                      </td>
-                    </tr>
-                    {isExpanded && pathway.byUrgency.length > 0 && (
-                      <tr className="bg-slate-50">
-                        <td colSpan="5" className="py-2 px-3">
-                          <div className="ml-6 border-l-2 border-slate-200 pl-4">
-                            <p className="text-xs font-medium text-slate-500 mb-2">Breakdown by Urgency:</p>
-                            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                              {pathway.byUrgency.map(urg => {
-                                const colors = URGENCY_COLORS[urg.urgency];
-                                return (
-                                  <div key={urg.urgency} className={`p-2 rounded ${colors.bg} border-l-2 ${colors.border}`}>
-                                    <p className={`text-xs font-medium ${colors.text}`}>{urg.urgency}</p>
-                                    <p className="text-sm text-slate-700">
-                                      <span className="font-medium">{urg.notAutomated}</span>
-                                      <span className="text-slate-400"> / {urg.total}</span>
-                                    </p>
-                                    <p className={`text-xs ${urg.notAutomatedPct >= 50 ? 'text-red-600' : urg.notAutomatedPct >= 25 ? 'text-amber-600' : 'text-green-600'}`}>
-                                      {urg.notAutomatedPct.toFixed(1)}% not automated
-                                    </p>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
-          <p className="text-sm text-blue-700 flex items-start gap-2">
-            <Info size={16} className="flex-shrink-0 mt-0.5" />
-            <span>
-              Click on any pathway to expand and see the breakdown by urgency level.
-              Pathways with high volumes of non-automated requests may benefit from review.
-            </span>
-          </p>
-        </div>
-      </Card>
-
-      {/* Existing Non-Automated Pathways Analysis */}
-      <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-2">Non-Automated Pathways with Appointments</h3>
-        <p className="text-sm text-slate-500 mb-4">
-          Adult medical requests where the pathway is not automated but patients often receive appointments anyway.
-          These are opportunities to update pathways for automatic appointment booking.
-        </p>
-
-        {data.pathwayOpportunities.length === 0 ? (
-          <div className="text-center py-8 text-slate-500">
-            <CheckCircle size={48} className="mx-auto mb-2 text-green-500" />
-            <p>No significant automation opportunities found.</p>
-            <p className="text-sm">All high-volume pathways appear to be well-optimized.</p>
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200">
-                    <th className="text-left py-2 px-3 font-medium text-slate-600">Pathway</th>
-                    <th className="text-center py-2 px-3 font-medium text-slate-600">Total Requests</th>
-                    <th className="text-center py-2 px-3 font-medium text-slate-600">Given Appointment</th>
-                    <th className="text-center py-2 px-3 font-medium text-slate-600">Appointment Rate</th>
-                    <th className="text-center py-2 px-3 font-medium text-slate-600">Priority</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.pathwayOpportunities.slice(0, 20).map((pathway) => {
-                    const priority = pathway.appointmentRate >= 70 ? 'High' :
-                                    pathway.appointmentRate >= 40 ? 'Medium' : 'Low';
-                    const priorityColor = priority === 'High' ? 'text-red-600 bg-red-50' :
-                                         priority === 'Medium' ? 'text-amber-600 bg-amber-50' :
-                                         'text-green-600 bg-green-50';
-
-                    return (
-                      <tr key={pathway.pathway} className="border-b border-slate-100">
-                        <td className="py-2 px-3 font-medium text-slate-700">{pathway.pathway}</td>
-                        <td className="text-center py-2 px-3 text-slate-600">{pathway.total}</td>
-                        <td className="text-center py-2 px-3 text-slate-600">{pathway.withAppointment}</td>
-                        <td className="text-center py-2 px-3 font-medium text-purple-600">
-                          {pathway.appointmentRate.toFixed(0)}%
-                        </td>
-                        <td className="text-center py-2 px-3">
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${priorityColor}`}>
-                            {priority}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-              <p className="text-sm text-amber-700 flex items-start gap-2">
-                <AlertTriangle size={16} className="flex-shrink-0 mt-0.5" />
-                <span>
-                  <strong>High priority pathways</strong> have appointment rates of 70% or higher.
-                  Consider updating these in your triage system to enable automatic appointment booking,
-                  reducing clinician review time for routine requests.
-                </span>
-              </p>
-            </div>
-          </>
-        )}
-      </Card>
-
-      {/* Summary Stats */}
-      <Card>
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">Automation Summary</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-4 bg-slate-50 rounded-lg text-center">
-            <p className="text-3xl font-bold text-slate-900">{data.pathwayOpportunities.length}</p>
-            <p className="text-sm text-slate-500">Non-Automated Pathways</p>
-          </div>
-          <div className="p-4 bg-red-50 rounded-lg text-center">
-            <p className="text-3xl font-bold text-red-600">
-              {data.pathwayOpportunities.filter(p => p.appointmentRate >= 70).length}
-            </p>
-            <p className="text-sm text-slate-500">High Priority</p>
-          </div>
-          <div className="p-4 bg-amber-50 rounded-lg text-center">
-            <p className="text-3xl font-bold text-amber-600">
-              {data.pathwayOpportunities.filter(p => p.appointmentRate >= 40 && p.appointmentRate < 70).length}
-            </p>
-            <p className="text-sm text-slate-500">Medium Priority</p>
-          </div>
         </div>
       </Card>
     </div>
@@ -2894,7 +2101,7 @@ function NonAutomatedInboxTab({ data }) {
       <Card>
         <h3 className="text-lg font-semibold text-slate-900 mb-4">Non-Automated Request Analysis</h3>
         <p className="text-sm text-slate-500 mb-4">
-          Analyse how clinicians manually triage requests - which slot types they assign compared to the automated urgency recommendation.
+          Analyse how clinicians manually triage requests - which slot types they assign compared to the urgency Rapid Health recommended. Slot colours are read from slot type names (RED, AMBER, YELLOW, GREEN).
         </p>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="p-4 bg-slate-50 rounded-lg text-center">
@@ -3002,7 +2209,7 @@ function NonAutomatedInboxTab({ data }) {
                       <td className="py-2 px-3 text-slate-400">
                         {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                       </td>
-                      <td className="py-2 px-3 font-medium text-slate-700">{item.pathway}</td>
+                      <td className="py-2 px-3 font-medium text-slate-700">{item.label || item.pathway}</td>
                       <td className="text-center py-2 px-3">
                         <span className={`px-2 py-1 rounded text-xs font-bold ${colors.bg} ${colors.text}`}>
                           {item.urgency}
@@ -3105,7 +2312,7 @@ function NonAutomatedInboxTab({ data }) {
                     const isUpgrade = item.direction === 'upgraded';
                     return (
                       <tr key={idx} className={`border-b border-slate-100 ${isUpgrade ? 'bg-red-50/50' : 'bg-green-50/50'}`}>
-                        <td className="py-2 px-3 font-medium text-slate-700">{item.pathway}</td>
+                        <td className="py-2 px-3 font-medium text-slate-700">{item.label || item.pathway}</td>
                         <td className="text-center py-2 px-3">
                           <span className={`px-2 py-1 rounded text-xs font-bold ${recColors.bg} ${recColors.text}`}>
                             {item.recommendedUrgency}
