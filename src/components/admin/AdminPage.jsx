@@ -1,12 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback } from 'react';
 import {
   X, Lock, Users, RefreshCw, Download, Shield, AlertTriangle,
   Sparkles, Trash2, Search, AlertCircle, CheckCircle, Megaphone,
   Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar, LayoutDashboard, Star, Gamepad2,
-  BarChart3, Settings, ArrowLeft, LogOut, Newspaper, PenLine
+  BarChart3, Settings, ArrowLeft, LogOut, Newspaper, PenLine, FlaskConical, FileCode2
 } from 'lucide-react';
 import AdminDashboard from './AdminDashboard';
 import GameAnalytics from './GameAnalytics';
+const SystmOneTemplateCreator = lazy(() => import('./SystmOneTemplateCreator.jsx'));
 import logo from '../../assets/logo.png';
 import {
   listAllAnalyses,
@@ -52,12 +53,12 @@ const TAB_GROUPS = [
     id: 'management',
     label: 'Management',
     icon: Settings,
-    description: 'News, subscribers, broadcasts and testimonials',
+    description: 'News, subscribers, broadcasts, testimonials and testing',
     tabs: [
       { id: 'news', label: 'News', icon: Megaphone },
       { id: 'subscribers', label: 'Subscribers', icon: Mail },
       { id: 'testimonials', label: 'Testimonials', icon: Star },
-      { id: 'testing', label: 'Email Testing', icon: Send },
+      { id: 'testing', label: 'Testing', icon: FlaskConical },
     ],
   },
 ];
@@ -81,6 +82,9 @@ const AdminPage = () => {
   const [authError, setAuthError] = useState('');
   const [activeGroup, setActiveGroup] = useState('analytics');
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [templateCreatorLoaded, setTemplateCreatorLoaded] = useState(false);
+  const [showTemplateCreator, setShowTemplateCreator] = useState(false);
+  const closeTemplateCreator = useCallback(() => setShowTemplateCreator(false), []);
 
   // Practice usage state
   const [practices, setPractices] = useState([]);
@@ -1303,6 +1307,19 @@ const AdminPage = () => {
             {/* Testing Tab */}
             {activeTab === 'testing' && (
               <div className="space-y-5">
+                <div className="rounded-xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <div className="rounded-xl bg-white p-3 text-[#005eb8] shadow-sm"><FileCode2 size={24} /></div>
+                      <div>
+                        <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-blue-600">Experimental local tool</div>
+                        <h3 className="text-sm font-bold text-slate-900">TPP SystmOne Auto Template Creator</h3>
+                        <p className="mt-1 max-w-xl text-xs leading-5 text-slate-600">Describe a template, review its layout and download a SystmOne XML starting point.</p>
+                      </div>
+                    </div>
+                    <button onClick={() => { setTemplateCreatorLoaded(true); setShowTemplateCreator(true); }} className="flex items-center gap-2 rounded-lg bg-[#005eb8] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-800"><Sparkles size={15} /> Open template creator</button>
+                  </div>
+                </div>
                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
                   <p className="text-sm font-semibold text-slate-900">Email testing</p>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600">
@@ -1898,6 +1915,12 @@ const AdminPage = () => {
           </>
         )}
       </main>
+
+      {authed && templateCreatorLoaded && (
+        <Suspense fallback={showTemplateCreator ? <div role="status" className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/70 text-white">Loading template creator…</div> : null}>
+          <SystmOneTemplateCreator isOpen={showTemplateCreator} onClose={closeTemplateCreator} />
+        </Suspense>
+      )}
 
       {/* Email preview modal */}
       {(previewHtml || previewError) && (
