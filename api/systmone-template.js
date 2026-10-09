@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { requireAdmin } from './_lib/requireAdmin.js';
 import { compileTemplate, TEMPLATE_SCHEMA, templateInstructions } from './_lib/systmOneTemplate.js';
+import { getQofContext, qofInstructions } from './_lib/qofCatalogue.js';
 
 export function createTemplateHandler({ authenticate = requireAdmin, fetchImpl = fetch, env = process.env, logger = console } = {}) {
   return async function handler(req, res) {
@@ -17,13 +18,14 @@ export function createTemplateHandler({ authenticate = requireAdmin, fetchImpl =
     const apiKey = env.OPENAI_KEY || env.OPENAI_API_KEY;
     if (!apiKey) return res.status(503).json({ error: 'The existing CAIP OpenAI connection is not configured on this server.' });
     try {
+      const qofContext = getQofContext(prompt);
       const response = await fetchImpl('https://api.openai.com/v1/responses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
         signal: AbortSignal.timeout(260_000),
         body: JSON.stringify({
           model: env.SYSTMONE_TEMPLATE_MODEL || env.OPENAI_MODEL || 'gpt-5.4',
-          instructions: templateInstructions(), input: prompt.trim(), store: false,
+          instructions: templateInstructions() + qofInstructions(qofContext), input: prompt.trim(), store: false,
           reasoning: { effort: 'medium' }, max_output_tokens: 18000,
           text: { format: { type: 'json_schema', name: 'systmone_template_plan', strict: true, schema: TEMPLATE_SCHEMA } },
         }),
@@ -37,7 +39,7 @@ export function createTemplateHandler({ authenticate = requireAdmin, fetchImpl =
       if (data.status !== 'completed') return res.status(502).json({ error: 'Generation stopped before the template was complete. Try a shorter request or fewer sections.' });
       const text = data.output?.flatMap((item) => item.content || []).filter((part) => part.type === 'output_text').map((part) => part.text).join('');
       let template;
-      try { template = compileTemplate(JSON.parse(text), { prompt }); } catch {
+      try { template = compileTemplate(JSON.parse(text), { prompt, qofContext }); } catch {
         logger.error('SystmOne template plan failed validation.');
         return res.status(502).json({ error: 'The generated template did not pass validation. Please try again with a clearer or smaller request.' });
       }

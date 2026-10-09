@@ -63,6 +63,32 @@ describe('SystmOne template creator', () => {
     expect(screen.getByRole('heading', { name: 'Asthma review' })).toBeDefined();
   });
 
+  it('shows published SNOMED references, actual cluster bindings and unaddressed indicators without adding an editor', async () => {
+    const qof = {
+      source: { nation: 'England', year: '2026/27', release: 'QOF v51', codeSnapshotDate: '2026-09-24', snomedReleaseDate: '2026-06-03', rulesDate: '2026-07-17', outputMappingDate: '2026-07-17', areas: [{ name: 'Diabetes', version: '51.1' }], sourceUrls: ['https://digital.nhs.uk/rules', 'https://digital.nhs.uk/codes'] },
+      codingReferences: [{ label: 'Urine ACR', snomedCode: '1023491000000104', snomedTerm: 'Urine albumin:creatinine ratio (observable entity)', clusterId: 'APCR_COD', activeConceptCount: 12, binding: 'cluster selector', controlType: 'qofReadCode', systmOneClusterId: 'APCR', qofIndicators: ['DM037'] }],
+      clusters: { APCR_COD: { activeConcepts: [{ code: '1023491000000104', term: 'Urine albumin:creatinine ratio (observable entity)' }] } },
+      indicators: [{ id: 'DM037', area: 'Diabetes', description: 'Eight care processes', fields: ['Urine ACR'] }, { id: 'DM006', area: 'Diabetes', description: 'ACE or ARB requirement', fields: [] }],
+    };
+    mocks.adminFetch.mockResolvedValue({ ok: true, json: async () => ({ template: { ...template, qof } }) });
+    render(<SystmOneTemplateCreator isOpen onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Diabetes QOF' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create template' }));
+    await screen.findByRole('heading', { name: 'Asthma review' });
+    fireEvent.click(screen.getByRole('button', { name: 'Coding & QOF' }));
+    expect(screen.getByText('1023491000000104')).toBeDefined();
+    expect(screen.getByText('qofClusterId="APCR"')).toBeDefined();
+    expect(screen.getByText(/does not preselect this reference concept/)).toBeDefined();
+    expect(screen.getByText('No fields linked — review this requirement.')).toBeDefined();
+    expect(screen.getByRole('link', { name: 'NHS business rules' }).getAttribute('href')).toBe('https://digital.nhs.uk/rules');
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:codes') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Download coding reference' }));
+    expect(clicked.mock.instances[0].download).toContain('2026-27.json');
+  });
+
   it('shows generation failures and leaves a previous successful result available', async () => {
     mocks.adminFetch.mockResolvedValueOnce(success()).mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'AI connection busy' }) });
     render(<SystmOneTemplateCreator isOpen onClose={() => {}} />);
