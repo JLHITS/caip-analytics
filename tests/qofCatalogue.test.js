@@ -75,10 +75,12 @@ test('compiler produces real QOF cluster selectors, validates SNOMED references 
   assert.equal(result.qof.codingReferences[1].snomedCode, '1023491000000104');
   assert.equal(result.qof.codingReferences[1].snomedTerm, 'Urine albumin:creatinine ratio (observable entity)');
   assert.equal(result.qof.codingReferences[1].binding, 'cluster selector');
+  assert.equal(result.qof.codingReferences[1].label, result.pages[0].controls[2].label);
   assert.equal(result.qof.indicators.find((item) => item.id === 'DM037').fields.length, 3);
   assert.equal(result.qof.indicators.find((item) => item.id === 'DM006').fields.length, 0);
   assert.ok(result.qof.clusters.APCR_COD.activeConcepts.length > 1);
   assert.match(result.reviewNotes.join(), /require a SystmOne import test/);
+  assert.match(result.reviewNotes.join(), /No data entry fields were linked.*DM006/);
 });
 
 test('inactive, invented, wrong-cluster and drug SNOMED references are discarded; indicator IDs cannot become cluster IDs', () => {

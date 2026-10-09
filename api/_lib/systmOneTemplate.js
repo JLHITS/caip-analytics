@@ -142,6 +142,7 @@ export function compileTemplate(plan, { prompt = '', qofContext = null } = {}) {
     const snomedCode = clean(field.snomedCode ?? '', 40, 'SNOMED reference');
     const proposedIndicators = list(field.qofIndicators ?? [], 43, 'related QOF indicators').map((id) => clean(id, 20, 'indicator ID'));
     const indicatorIds = proposedIndicators.filter((id) => qofContext?.indicators.some((indicator) => indicator.id === id));
+    if (indicatorIds.length !== proposedIndicators.length) addIssue(label, 'Unrecognised QOF indicator links were discarded; only IDs from the selected release are retained.');
     const cluster = findQofCluster(qofContext, qofClusterId);
     const concept = cluster?.codes.find(([id, , active]) => id === snomedCode && active);
     const text = clean(field.text, 1800, 'display text');
@@ -212,6 +213,7 @@ export function compileTemplate(plan, { prompt = '', qofContext = null } = {}) {
       normalized.snomedCode = reference.snomedCode;
       normalized.snomedTerm = reference.snomedTerm;
       if (concept && cluster.kind !== 'Drug Refset' && normalized.type === 'qofReadCode') normalized.label = concept[1];
+      reference.label = normalized.label;
       if (cluster.kind === 'Drug Refset') addIssue(label, 'Review existing medication prescribing. This selector does not prescribe medication or establish the medication requirement for QOF.');
     }
     return normalized;
@@ -331,8 +333,10 @@ export function compileTemplate(plan, { prompt = '', qofContext = null } = {}) {
         description: qofContext.clusters[id].description, refsetId: qofContext.clusters[id].refsetId,
         activeConcepts: qofContext.clusters[id].codes.filter((row) => row[2]).map(([code, term]) => ({ code, term })),
       }])),
-      indicators: qofContext.indicators.map(({ id, area, description }) => ({ id, area, description, fields: allControls.filter((control) => control.qofIndicators?.includes(id)).map((control) => control.label) })),
+      indicators: qofContext.indicators.map(({ id, area, description }) => ({ id, area, description, fields: allControls.filter((control) => control.qofIndicators?.includes(id) && !['formattedText', 'hline', 'vline', 'hyperLink', 'pageLink', 'tabGroup', 'drawing'].includes(control.type)).map((control) => control.label) })),
     };
+    const unlinked = qof.indicators.filter((indicator) => !indicator.fields.length).map((indicator) => indicator.id);
+    if (unlinked.length) reviewNotes.push(`No data entry fields were linked to these retrieved indicators: ${unlinked.join(', ')}. Review the Coding & QOF view for requirements the generated plan may have omitted.`);
     const hasClinicalSourceField = codingReferences.length > 0;
     if (!hasClinicalSourceField) throw new Error('A condition template must include source-backed QOF coding fields.');
   }
