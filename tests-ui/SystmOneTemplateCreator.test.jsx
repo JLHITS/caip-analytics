@@ -69,6 +69,7 @@ describe('SystmOne template creator', () => {
       codingReferences: [{ label: 'Urine ACR', snomedCode: '1023491000000104', snomedTerm: 'Urine albumin:creatinine ratio (observable entity)', clusterId: 'APCR_COD', activeConceptCount: 12, binding: 'cluster selector', controlType: 'qofReadCode', systmOneClusterId: 'APCR', qofIndicators: ['DM037'] }],
       clusters: { APCR_COD: { activeConcepts: [{ code: '1023491000000104', term: 'Urine albumin:creatinine ratio (observable entity)' }] } },
       indicators: [{ id: 'DM037', area: 'Diabetes', description: 'Eight care processes', fields: ['Urine ACR'] }, { id: 'DM006', area: 'Diabetes', description: 'ACE or ARB requirement', fields: [] }],
+      coverage: { checklistVersion: 'England 2026/27 · Diabetes v51.1', requiredFieldIds: ['diabetes.foot.left', 'diabetes.foot.right'], addedFieldIds: ['diabetes.foot.right'], addedFields: [{ id: 'diabetes.foot.right', label: 'Right foot risk classification' }], publishedIndicatorIds: ['DM037'] },
     };
     mocks.adminFetch.mockResolvedValue({ ok: true, json: async () => ({ template: { ...template, qof } }) });
     render(<SystmOneTemplateCreator isOpen onClose={() => {}} />);
@@ -79,6 +80,9 @@ describe('SystmOne template creator', () => {
     expect(screen.getByText('1023491000000104')).toBeDefined();
     expect(screen.getByText('qofClusterId="APCR"')).toBeDefined();
     expect(screen.getByText(/does not preselect this reference concept/)).toBeDefined();
+    expect(screen.getByRole('region', { name: 'Structured coding checks' })).toBeDefined();
+    expect(screen.getByText('2 required diabetes data entries present.')).toBeDefined();
+    expect(screen.getByText(/CAIP added 1 entry omitted by the model: Right foot risk classification/)).toBeDefined();
     expect(screen.getByText('No fields linked — review this requirement.')).toBeDefined();
     expect(screen.getByRole('link', { name: 'NHS business rules' }).getAttribute('href')).toBe('https://digital.nhs.uk/rules');
     expect(screen.getAllByRole('textbox')).toHaveLength(1);

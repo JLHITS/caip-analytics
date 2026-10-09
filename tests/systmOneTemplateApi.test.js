@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createTemplateHandler, generationUsage } from '../api/systmone-template.js';
 import { validateExport } from '../api/_lib/systmOneTemplate.js';
 
-const plan = { name: 'Asthma review', description: 'Review', category: 'Respiratory', summary: 'Asthma review draft', assumptions: ['England'], reviewNotes: ['Verify applicable QOF specification'], pages: [{ name: 'Review', sections: [{ title: 'Review', fields: [{ type: 'qofReadCode', label: 'Asthma review', code: '', snomedCode: '', qofIndicators: ['AST015'], options: [], qualifiers: [], qualifierHeader: '', qofClusterId: 'REV_COD', text: '', url: '', targetPage: null, questions: [], children: [] }] }] }] };
+const plan = { name: 'Asthma review', description: 'Review', category: 'Respiratory', summary: 'Asthma review draft', assumptions: ['England'], reviewNotes: ['Verify applicable QOF specification'], pages: [{ name: 'Review', sections: [{ title: 'Review', fields: [{ type: 'catalogueField', fieldId: 'qof.REV_COD' }] }] }] };
 function response() { return { statusCode: 200, headers: {}, setHeader(name, value) { this.headers[name] = value; }, status(code) { this.statusCode = code; return this; }, json(data) { this.body = data; return this; } }; }
 const req = (body = { prompt: 'Create an asthma review template' }) => ({ method: 'POST', body, headers: {} });
 const completed = () => ({ ok: true, json: async () => ({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify(plan) }] }] }) });
@@ -102,6 +102,18 @@ test('usage includes cached input and reasoning once, with model-specific cost e
   assert.equal(sol.durationMs, 42000);
   assert.equal(generationUsage(data, 'unknown-model', 1).estimatedCostUsd, null);
   assert.equal(generationUsage({}, 'gpt-6-luna', 1), null);
+});
+
+test('a Luna diabetes plan is completed from verified server fields and includes source eligibility text in its export', async () => {
+  const sparsePlan = { ...plan, pages: [{ name: 'Review', sections: [{ title: 'Foot review', fields: [{ type: 'catalogueField', fieldId: 'diabetes.foot.left' }] }] }] };
+  const res = response();
+  await createTemplateHandler({ authenticate: async () => ({}), env: { OPENAI_KEY: 'test-secret' }, logger, fetchImpl: async () => ({ ok: true, json: async () => ({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify(sparsePlan) }] }] }) }) })(req({ prompt: 'Create all diabetes QOF requirements', model: 'gpt-6-luna' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.template.qof.coverage.requiredFieldIds.length, 14);
+  assert.ok(res.body.template.qof.coverage.addedFieldIds.includes('diabetes.foot.right'));
+  assert.match(res.body.template.xml, /text="Right foot risk classification"/);
+  assert.match(res.body.template.xml, /79 years and under without moderate or severe frailty/);
+  assert.equal(validateExport(res.body.template.xml), true);
 });
 
 test('a timeout, output limit and network failure have distinguishable errors without exposing secrets', async () => {

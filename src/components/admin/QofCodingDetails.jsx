@@ -18,6 +18,17 @@ export default function QofCodingDetails({ qof }) {
       <p className="mt-2 leading-5">{qof.source.areas.map((area) => `${area.name} v${area.version}`).join(' · ')}</p>
       <div className="mt-3 flex flex-wrap gap-4">{qof.source.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline">{index === 0 ? 'NHS business rules' : 'NHS expanded code lists'}<ExternalLink size={12} /></a>)}</div>
     </div>
+    {qof.coverage && <section aria-label="Structured coding checks" className="rounded-xl border border-slate-200 bg-white p-4">
+      <h4 className="font-semibold text-slate-900">Structured coding checks</h4>
+      <p className="mt-2 leading-5">CAIP supplies the source bindings from its field library. The model chooses field IDs and layout.</p>
+      {qof.coverage.requiredFieldIds.length > 0 && <>
+        <p className="mt-2 font-medium text-slate-900">{qof.coverage.requiredFieldIds.length} required diabetes data entries present.</p>
+        <p className="mt-1 text-slate-500">Checklist: {qof.coverage.checklistVersion}</p>
+        <p className="mt-2 leading-5">{qof.coverage.addedFieldIds.length ? `CAIP added ${qof.coverage.addedFieldIds.length} ${qof.coverage.addedFieldIds.length === 1 ? 'entry' : 'entries'} omitted by the model: ${qof.coverage.addedFields.map((field) => field.label).join('; ')}. Review their placement in the preview.` : 'The model included every entry in the selected checklist.'}</p>
+      </>}
+      {qof.coverage.publishedIndicatorIds.length > 0 && <p className="mt-2 leading-5">Published requirements included in the XML: {qof.coverage.publishedIndicatorIds.join(' · ')}.</p>}
+      <p className="mt-2 leading-5 text-slate-500">The required-field checklist currently covers diabetes. Field presence does not verify clinical completeness or QOF achievement.</p>
+    </section>}
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h4 className="font-semibold text-slate-900">Coding references</h4><p className="mt-1 max-w-xl leading-5">SNOMED concepts below are verified members of the selected source cluster. A cluster selector lets you choose a code in SystmOne; it does not preselect this reference concept. Direct SNOMED XML bindings still need a verified export example.</p></div>
       <button type="button" onClick={downloadCodes} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 font-medium text-blue-700 hover:bg-blue-50"><Download size={14} />Download coding reference</button>

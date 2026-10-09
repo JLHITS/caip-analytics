@@ -1,7 +1,8 @@
 import process from 'node:process';
 import { requireAdmin } from './_lib/requireAdmin.js';
-import { compileTemplate, expandTemplatePlan, TEMPLATE_GENERATION_SCHEMA, templateInstructions } from './_lib/systmOneTemplate.js';
+import { compileTemplate, expandTemplatePlan, templateInstructions } from './_lib/systmOneTemplate.js';
 import { getQofContext, qofInstructions } from './_lib/qofCatalogue.js';
+import { blueprintInstructions, getQofBlueprint, resolveBlueprintPlan, structuredTemplateSchema } from './_lib/qofTemplateBlueprint.js';
 
 const TEST_MODELS = ['gpt-6.1-sol', 'gpt-6-luna'];
 // Published standard USD prices per million tokens, checked 2026-10-09.
@@ -39,15 +40,16 @@ export function createTemplateHandler({ authenticate = requireAdmin, fetchImpl =
     const started = Date.now();
     try {
       const qofContext = getQofContext(prompt);
+      const blueprint = getQofBlueprint(qofContext, prompt);
       const response = await fetchImpl('https://api.openai.com/v1/responses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
         signal: AbortSignal.timeout(260_000),
         body: JSON.stringify({
           model,
-          instructions: templateInstructions() + qofInstructions(qofContext), input: prompt.trim(), store: false,
+          instructions: templateInstructions() + qofInstructions(qofContext, { structuredFields: true }) + blueprintInstructions(blueprint), input: prompt.trim(), store: false,
           reasoning: { effort: 'low' }, max_output_tokens: 18000,
-          text: { format: { type: 'json_schema', name: 'systmone_template_plan', strict: true, schema: TEMPLATE_GENERATION_SCHEMA } },
+          text: { format: { type: 'json_schema', name: 'systmone_template_plan', strict: true, schema: structuredTemplateSchema(blueprint, prompt) } },
         }),
       });
       if (!response.ok) {
@@ -65,7 +67,11 @@ export function createTemplateHandler({ authenticate = requireAdmin, fetchImpl =
       }
       const text = data.output?.flatMap((item) => item.content || []).filter((part) => part.type === 'output_text').map((part) => part.text).join('');
       let template;
-      try { template = compileTemplate(expandTemplatePlan(JSON.parse(text)), { prompt, qofContext }); } catch {
+      try {
+        const resolved = resolveBlueprintPlan(JSON.parse(text), blueprint);
+        template = compileTemplate(expandTemplatePlan(resolved.plan), { prompt, qofContext });
+        if (template.qof) template.qof.coverage = resolved.coverage;
+      } catch {
         logger.error('SystmOne template plan failed validation.');
         return res.status(502).json({ error: 'The generated template did not pass validation. Please try again with a clearer or smaller request.' });
       }
