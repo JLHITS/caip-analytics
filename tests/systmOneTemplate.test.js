@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
-import { CALCULATIONS, CONTROL_TYPES, compileTemplate, crc32, validateExport } from '../api/_lib/systmOneTemplate.js';
+import { CALCULATIONS, CONTROL_TYPES, compileTemplate, crc32, expandTemplatePlan, TEMPLATE_GENERATION_SCHEMA, validateExport } from '../api/_lib/systmOneTemplate.js';
 
 const field = (type, overrides = {}) => ({ type, label: type, code: '', options: [], qualifierHeader: '', qualifiers: [], qofClusterId: '', text: '', url: '', targetPage: null, questions: [], children: [], ...overrides });
 const plan = (fields, overrides = {}) => ({ name: 'CAIP test', description: 'Test template', category: 'CAIP', summary: 'Review template', assumptions: [], reviewNotes: [], pages: [{ name: 'Review', sections: [{ title: 'Review details', fields }] }], ...overrides });
@@ -18,6 +18,28 @@ test('source export establishes every supported control and the UTF-8 checksum c
   const demonstrated = new Set([...doc.querySelectorAll('[Cid]')].map((el) => el.tagName).filter((tag) => !['template', 'page'].includes(tag)));
   assert.deepEqual(new Set(CONTROL_TYPES), demonstrated);
   for (const [type, [, code]] of Object.entries(CALCULATIONS)) assert.equal(doc.querySelector(type).getAttribute('code'), code);
+});
+
+test('compact generated controls preserve all compiler behavior, including nested groups and coded selections', () => {
+  const full = CONTROL_TYPES.map((type) => field(type, {
+    snomedCode: '', qofIndicators: [], code: 'XabP5',
+    options: [{ code: 'Xa1IZ', label: 'First' }], qualifierHeader: 'X75OA', qualifiers: ['X793b'],
+    qofClusterId: 'ACE', url: 'https://www.tpp-uk.com', targetPage: 1, text: 'Information',
+    questions: [{ text: 'Question', mandatory: true, answers: [{ text: 'Answer', score: 1, code: '' }] }],
+    children: type === 'tabGroup' ? [field('bp', { snomedCode: '', qofIndicators: [] })] : [],
+  }));
+  const compact = (control) => {
+    const variant = TEMPLATE_GENERATION_SCHEMA.$defs.control.anyOf.find((schema) => schema.properties.type.enum.includes(control.type));
+    return Object.fromEntries(variant.required.map((key) => [key, key === 'children' ? control.children.map(compact) : control[key]]));
+  };
+  const compactPlan = plan(full.map(compact));
+  const expanded = expandTemplatePlan(compactPlan);
+  assert.equal(compileTemplate(expanded, { prompt: bindingPrompt }).xml, compileTemplate(plan(full), { prompt: bindingPrompt }).xml);
+  const result = compileTemplate(expanded, { prompt: bindingPrompt });
+  const doc = xmlDocument(result);
+  for (const type of CONTROL_TYPES) assert.ok(doc.querySelector(type), type);
+  assert.equal(validateExport(result.xml), true);
+  assert.ok(JSON.stringify(compactPlan).length < JSON.stringify(plan(full)).length * 0.6);
 });
 
 test('all demonstrated controls serialize as strict XML with unique IDs and valid page references', () => {

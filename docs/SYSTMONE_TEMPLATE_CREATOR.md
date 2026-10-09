@@ -5,7 +5,7 @@ An experimental CAIP local tool, available only in **Admin → Management → Te
 ## Generation and export
 
 1. An administrator describes the desired template (10–6,000 characters).
-2. `/api/systmone-template` reuses CAIP's server-side `OPENAI_KEY` and `OPENAI_MODEL` through the Responses API. `OPENAI_API_KEY` is accepted as a fallback. Optional `SYSTMONE_TEMPLATE_MODEL` selects a model specifically for this tool. No new credential is needed on the deployed app.
+2. `/api/systmone-template` reuses CAIP's server-side `OPENAI_KEY` and `OPENAI_MODEL` through the Responses API. `OPENAI_API_KEY` is accepted as a fallback. Optional `SYSTMONE_TEMPLATE_MODEL` selects a model specifically for this tool. The admin popup can trial `gpt-6.1-sol` or `gpt-6-luna` for a single request without changing CAIP's configured default. The server rejects other client-selected model IDs. No new credential is needed on the deployed app.
 3. The server selects relevant areas from a pinned official England 2026/27 QOF catalogue, including indicator descriptions, numerator/denominator rules, cluster identities and active SNOMED candidates. OpenAI produces a strict structured JSON plan. The server validates and compiles it into the demonstrated SystmOne XML grammar, allocates unique control IDs, lays out sections and paginates long templates. Model-authored XML is never imported or returned.
 4. The popup shows a read-only layout preview, XML, source SNOMED references, proposed indicator links, assumptions and configuration items, with XML download/copy and a separate JSON coding reference download. The generated result survives closing/reopening the popup within the current admin session. Nothing is saved to Firestore or browser storage; refresh discards it. Requests use `store: false`.
 
@@ -62,3 +62,11 @@ For final acceptance in SystmOne:
 4. Verify clinical content, the applicable QOF specification and local workflow, then test on an appropriate test patient before publishing.
 
 The AI request format follows the [official OpenAI Structured Outputs documentation](https://developers.openai.com/api/docs/guides/structured-outputs).
+
+## Generation time and cost
+
+The reported diabetes failure on 9 October 2026 was an OpenAI request timeout at 260 seconds, confirmed in Vercel production logs. Generation now uses low reasoning effort and a compact control-specific JSON schema; the compiler expands empty defaults before validating XML. Repeated source rule clauses are sent once in original rule order, preserving every substantive rule cell. Clinical candidate lists contain up to eight active concepts per cluster; drug products are excluded from clinical concept candidates. Full rule tables and memberships remain stored. This reduces diabetes request characters by about 26% and control output size by over 40% in the all-controls fixture. A timeout remains possible; its message now distinguishes it from a network error, output limit or invalid plan. Do not automatically retry paid requests.
+
+Successful responses expose actual input, cached input, output and reasoning token counts, model, duration and an estimated standard-rate USD cost in the admin popup. Vercel logs contain usage/status/model metadata, never prompts, template content or credentials. Output usage already includes reasoning tokens. Estimates exclude cache writes, retry attempts, tier premiums and taxes; these are not invoices.
+
+Published rates checked on 9 October 2026 (USD per million tokens): [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol) $2 input, $0.10 cached input, $10 output; [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) $0.10 input, $0.01 cached input, $0.50 output. With 30,000 uncached input tokens and 10,000 output tokens, estimates are $0.16 for Sol and $0.008 for Luna. Actual token counts vary with scope, generated fields and reasoning. Pricing constants should be reviewed when official prices change. Luna quality requires comparison of clinical coverage, correct source-cluster selection, SNOMED meaning, indicator links and SystmOne import behavior; schema validity alone is insufficient.

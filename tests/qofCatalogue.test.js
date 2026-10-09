@@ -47,6 +47,31 @@ test('diabetes retrieves all eight current indicators, their time windows and ei
   assert.match(qofInstructions(data), /NOT a fixed SNOMED concept/);
 });
 
+test('compact model context preserves every substantive rule cell in order for all 19 areas', () => {
+  const data = context('Create all QOF templates');
+  const compact = data.modelContext;
+  for (const area of compact.rulesets) {
+    const original = QOF_CATALOGUE.rulesets[area.name];
+    assert.deepEqual(area.registers, original.registers);
+    for (const indicator of area.indicators) {
+      const source = original.indicators.find((item) => item.id === indicator.id);
+      assert.equal(indicator.description, source.description);
+      assert.equal(indicator.population, source.population);
+      assert.deepEqual(indicator.clusters, source.clusters);
+      for (const part of indicator.logic) {
+        const rows = source.logic.find((item) => item.part === part.part).rows
+          .filter((row) => row[0] !== 'Rule number' && !/^End of /i.test(row[0])).map((row) => row.filter((cell) => cell.trim()));
+        assert.deepEqual(part.clauses.map((id) => compact.ruleClauses[id]), rows, `${indicator.id} ${part.part}`);
+      }
+    }
+  }
+  assert.ok(JSON.stringify(compact).length < 410000);
+  for (const cluster of Object.values(compact.clusters)) {
+    assert.ok(cluster.candidateConcepts.length <= 8);
+    if (cluster.kind === 'Drug Refset') assert.deepEqual(cluster.candidateConcepts, []);
+  }
+});
+
 test('condition/indicator retrieval avoids substring collisions, applies nation/year limits and reports a stale release', () => {
   assert.deepEqual(context('Create a non-diabetic hyperglycaemia QOF review').areas, ['Non-diabetic hyperglycaemia']);
   assert.deepEqual(context('Create an AF006 template').areas, ['Atrial fibrillation']);

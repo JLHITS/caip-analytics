@@ -112,4 +112,17 @@ describe('SystmOne template creator', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Create template' }).disabled).toBe(false));
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('lets an admin trial Luna and displays billed token usage including reasoning and estimated cost', async () => {
+    mocks.adminFetch.mockResolvedValue({ ok: true, json: async () => ({ template, usage: { model: 'gpt-6-luna', inputTokens: 30000, cachedInputTokens: 0, outputTokens: 10000, reasoningTokens: 2000, durationMs: 42000, estimatedCostUsd: 0.008, pricingDate: '2026-10-09', pricingBasis: 'Standard rates; excludes taxes.' } }) });
+    const user = userEvent.setup();
+    render(<SystmOneTemplateCreator isOpen onClose={() => {}} />);
+    await user.selectOptions(screen.getByLabelText('Generation model'), 'gpt-6-luna');
+    await user.click(screen.getByRole('button', { name: 'Diabetes QOF' }));
+    await user.click(screen.getByRole('button', { name: 'Create template' }));
+    await screen.findByRole('heading', { name: 'Asthma review' });
+    expect(JSON.parse(mocks.adminFetch.mock.calls[0][1].body).model).toBe('gpt-6-luna');
+    expect(screen.getByText(/Estimated API cost \$0.0080/)).toBeDefined();
+    expect(screen.getByText(/including 2,000 reasoning tokens/)).toBeDefined();
+  });
 });
