@@ -70,3 +70,12 @@ The reported diabetes failure on 9 October 2026 was an OpenAI request timeout at
 Successful responses expose actual input, cached input, output and reasoning token counts, model, duration and an estimated standard-rate USD cost in the admin popup. Vercel logs contain usage/status/model metadata, never prompts, template content or credentials. Output usage already includes reasoning tokens. Estimates exclude cache writes, retry attempts, tier premiums and taxes; these are not invoices.
 
 Published rates checked on 9 October 2026 (USD per million tokens): [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol) $2 input, $0.10 cached input, $10 output; [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) $0.10 input, $0.01 cached input, $0.50 output. With 30,000 uncached input tokens and 10,000 output tokens, estimates are $0.16 for Sol and $0.008 for Luna. Actual token counts vary with scope, generated fields and reasoning. Pricing constants should be reviewed when official prices change. Luna quality requires comparison of clinical coverage, correct source-cluster selection, SNOMED meaning, indicator links and SystmOne import behavior; schema validity alone is insufficient.
+
+Production smoke comparison on 9 October 2026 used the same 310-character Diabetes QOF example prompt and the same source context, once per model:
+
+| Model | Actual input / output tokens | Reasoning (included in output) | Duration | Estimated standard API cost | Generated fields / pages |
+| --- | --- | --- | --- | --- | --- |
+| GPT-6.1 Sol | 24,646 / 5,299 (no cache) | 62 | 101 s | $0.102282 | 55 / 6 |
+| GPT-6 Luna | 24,646 / 3,699 (no cache) | 200 | 26 s | $0.0043141 | 36 / 3 |
+
+Both returned checksum-valid XML, verified SNOMED references and proposed links to all eight diabetes indicators. This is a single-request smoke test, not an average latency, cost or clinical-quality benchmark. Sol included separate left/right foot selectors and more detailed eligibility/timing notes. Luna proposed only a left-foot low-risk reference and did not explicitly describe the DM036 frailty exclusion in its review notes. Its broad cluster selector can offer other source concepts, but the narrower field label still needs review. Keep the configured Sol default while trialling Luna; indicator links and source membership validation do not establish complete clinical coverage. Neither export has been imported into SystmOne.
