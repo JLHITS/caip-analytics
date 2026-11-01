@@ -22,14 +22,14 @@ describe('NHS England data notes strip', () => {
     render(<NhsDataNotes notes={getNhsDataNotes({ months: ['August 2026'], datasets: ['online-consultations'] })} />);
 
     const strip = screen.getByTestId('nhs-data-notes');
-    expect(strip.textContent).not.toMatch(/refreshed time series/);
+    expect(strip.textContent).not.toMatch(/refreshed the national time series/);
 
     await user.click(within(strip).getByRole('button', { name: 'More' }));
-    expect(strip.textContent).toMatch(/complete August submissions from EvergreenLife, iPlato and Silicon Practice/);
-    expect(strip.textContent).toMatch(/refreshed time series when September’s data is published/);
+    expect(strip.textContent).toMatch(/August now totals 8,177,451 submissions from 5,940 practices/);
+    expect(strip.textContent).toMatch(/August practice figures shown here remain those from the original August release/);
 
     await user.click(within(strip).getByRole('button', { name: 'Less' }));
-    expect(strip.textContent).not.toMatch(/refreshed time series/);
+    expect(strip.textContent).not.toMatch(/refreshed the national time series/);
   });
 
   it('renders nothing when the month has no notes', () => {

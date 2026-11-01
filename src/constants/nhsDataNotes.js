@@ -40,8 +40,31 @@ export const NHS_DATA_NOTES = Object.freeze([
     datasets: ['online-consultations'],
     title: 'Incomplete data submissions for August',
     summary: 'Incomplete data submissions for August 2026 were received from EConsult, EvergreenLife, iPlato, Rapid Health and Silicon Practice. Data for practices using these systems will be incomplete.',
-    detail: 'Since production of August’s data, NHSE has received complete August submissions from EvergreenLife, iPlato and Silicon Practice. These will be included in a refreshed time series when September’s data is published, along with any other August data received prior to production of September’s publication.',
+    detail: 'NHSE’s September 2026 publication refreshed the national time series with the late August submissions: August now totals 8,177,451 submissions from 5,940 practices (originally 7,250,521 from 5,176), with no supplier still marked incomplete. The refresh covers national totals only, so the August practice figures shown here remain those from the original August release.',
     affectedSuppliers: [/econsult/i, /evergreen/i, /iplato/i, /rapid health/i, /silicon practice/i],
+  },
+  {
+    id: '2026-09-registered-patients',
+    month: 'September 2026',
+    datasets: ['appointments', 'telephony', 'online-consultations', 'workforce'],
+    title: 'Reduction in total number of registered patients',
+    summary: 'The total number of registered patients in England has declined by 118,255 in September 2026 compared to the previous month as a result of ongoing work to address patient list inflation.',
+  },
+  {
+    id: '2026-09-oc-new-suppliers',
+    month: 'September 2026',
+    datasets: ['online-consultations'],
+    title: 'New suppliers',
+    summary: 'Archvale Ltd and GP Triage have supplied data for the first time in September 2026. GP Triage have provided data back to May 2026.',
+    detail: 'GP Triage’s earlier months are included only in NHSE’s refreshed national time series, so practice figures shown here for May to August 2026 do not include them.',
+  },
+  {
+    id: '2026-09-oc-incomplete',
+    month: 'September 2026',
+    datasets: ['online-consultations'],
+    title: 'Incomplete data for September',
+    summary: 'Partial submissions have been received from Rapid Health, GP Triage, Archvale Ltd and Silicon Practice for September 2026, so data for practices using these systems will be incomplete.',
+    affectedSuppliers: [/rapid health/i, /gp triage/i, /archvale/i, /silicon practice/i],
   },
 ]);
 

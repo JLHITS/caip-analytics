@@ -51,6 +51,17 @@ answered within two minutes for the whole day, core hours (8am-6:30pm) and
 Table 4b is optional (absent before June 2026) and is parsed by column heading in
 `src/utils/telephonyTimeOfDay.js`.
 
+From the September 2026 release the GPAD and online-consultation practice rows
+store the month column as an Excel date serial (for example `46266`) rather than
+text such as `Aug-2026`, and some OC Table 1 month headings are serials too. The
+producers take the data month from each table's title and never read that column
+or OC Table 1, so no parser change was needed.
+
+OC Table 1 is NHS England's revised national time series. Late or newly onboarded
+supplier submissions revise earlier months there, but Table 2 (practice level)
+only ever covers the publication month, so CAIP keeps each earlier month as
+originally published. Record significant revisions in that month's NHS data note.
+
 Useful NHS publication pages:
 
 - [Appointments in General Practice](https://digital.nhs.uk/data-and-information/publications/statistical/appointments-in-general-practice)
