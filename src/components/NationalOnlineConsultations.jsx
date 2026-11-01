@@ -20,7 +20,6 @@ import Card from './ui/Card';
 import PracticeCentricLeaderboard from './ui/PracticeCentricLeaderboard';
 import { commonOptions } from '../constants/chartConfigs';
 import {
-  getSupplierStats,
   calculateOCPCNAverages,
   calculateOCNationalRanking,
   calculateOCICBRanking,
@@ -33,6 +32,14 @@ import {
 import { loadOnlineConsultationsDataSet } from '../data/supplementalDataRepository';
 import { getCompetitionRank } from '../utils/rankingUtils';
 import { getAffectedSuppliers, getNhsDataNotes } from '../constants/nhsDataNotes';
+import {
+  formatOcSystems,
+  isOcPlaceholderSupplier,
+  ocSystemCompanyLabel,
+  practiceOcSystems,
+  practiceSupplierNames,
+} from '../constants/ocSuppliers';
+import OcSuppliersPanel, { OcSupplierLogo } from './ui/OcSuppliersPanel';
 
 // Register Chart.js components
 ChartJS.register(
@@ -50,15 +57,8 @@ ChartJS.register(
 
 const NHS_OC_SUPPORTING_INFO_URL = 'https://digital.nhs.uk/data-and-information/publications/statistical/submissions-via-online-consultation-systems-in-general-practice/submissions-via-online-consultation-systems-in-general-practice-supporting-information';
 
-// The collection records practices whose supplier sent nothing as "No Data".
-const isNoDataSupplier = (supplier) => /^no data$/i.test(String(supplier).trim());
-
-const supplierList = (practice) => {
-  const suppliers = Array.isArray(practice?.suppliers) && practice.suppliers.length > 0
-    ? practice.suppliers
-    : String(practice?.supplier || '').split(',');
-  return [...new Set(suppliers.map(s => String(s).trim()).filter(Boolean))].sort();
-};
+// Product names for a practice's systems, e.g. "Accurx, FootFall", or '-'.
+const systemNames = (practice) => practiceOcSystems(practice).map(system => system.product).join(', ') || '-';
 
 /**
  * Says which month the snapshot tiles describe. The embedded dashboard hides the
@@ -85,7 +85,8 @@ const MonthScopeNote = ({ month, comparisonMonth }) => (
  * differ — most often because only participating suppliers are counted.
  */
 const OcSourceNote = ({ month, practice, previousMonth, previousPractice }) => {
-  const suppliers = supplierList(practice);
+  const suppliers = practiceSupplierNames(practice);
+  const systems = practiceOcSystems(practice);
   // Months NHS England flagged as an incomplete collection. Practices using an
   // affected supplier are under-counted, which is the most common reason a
   // published figure is lower than a practice's own system.
@@ -96,7 +97,7 @@ const OcSourceNote = ({ month, practice, previousMonth, previousPractice }) => {
     dataset: 'online-consultations',
     suppliers,
   });
-  const noSupplierData = suppliers.length > 0 && suppliers.every(isNoDataSupplier);
+  const noSupplierData = suppliers.length > 0 && suppliers.every(isOcPlaceholderSupplier);
   // Participation is the collection's own flag for "this practice's submissions
   // are not (fully) in this month's figures", and it travels on the compact
   // history records as well as the full snapshot.
@@ -116,7 +117,10 @@ const OcSourceNote = ({ month, practice, previousMonth, previousPractice }) => {
           </p>
           <p>
             <span className="font-semibold text-slate-800">Reported by:</span>{' '}
-            {suppliers.length > 0 ? suppliers.join(', ') : 'No supplier recorded for this month'}
+            {systems.length > 0
+              // The company in brackets is the name NHS England publishes.
+              ? systems.map(system => (ocSystemCompanyLabel(system) ? `${system.product} (${system.company})` : system.product)).join(', ')
+              : 'No supplier recorded for this month'}
           </p>
 
           {!participating && (
@@ -144,7 +148,7 @@ const OcSourceNote = ({ month, practice, previousMonth, previousPractice }) => {
             <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
               <span className="font-semibold">{qualityNote.title}.</span>{' '}
               {affectedSuppliers.length > 0
-                ? `This practice's supplier (${affectedSuppliers.join(', ')}) sent NHS England incomplete data for ${month}, so these figures are likely to be understated.`
+                ? `This practice's system (${formatOcSystems(practiceOcSystems({ suppliers: affectedSuppliers }))}) sent NHS England incomplete data for ${month}, so these figures are likely to be understated.`
                 : qualityNote.summary}
             </p>
           )}
@@ -1020,11 +1024,12 @@ const NationalOnlineConsultations = ({
               <p className="text-sm text-slate-600">{selectedPractice.odsCode}</p>
               <p className="text-sm text-slate-500">{selectedPractice.pcnName}</p>
               <p className="text-xs text-slate-400">{selectedPractice.icbName}</p>
-              {selectedPractice.suppliers?.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {selectedPractice.suppliers.map((supplier, idx) => (
-                    <span key={idx} className="px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded text-xs">
-                      {supplier}
+              {practiceOcSystems(selectedPractice).length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {practiceOcSystems(selectedPractice).map(system => (
+                    <span key={system.id} className="inline-flex items-center gap-1.5 rounded-md border border-indigo-100 bg-white px-2 py-1 text-xs font-medium text-indigo-800">
+                      <OcSupplierLogo supplier={system} size="sm" />
+                      {system.product}
                     </span>
                   ))}
                 </div>
@@ -1333,57 +1338,9 @@ const NationalOnlineConsultations = ({
               </Card>
             )}
 
-            {/* System Supplier Market Share - moved to overview with themed colors */}
-            <Card>
-              <h3 className="text-lg font-bold text-slate-800 mb-4">Online Consultation System Suppliers</h3>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {(() => {
-                  const supplierStats = getSupplierStats(data.practices);
-                  // Supplier color themes
-                  const supplierColors = {
-                    'Accurx': { bg: 'bg-teal-50', border: 'border-teal-200', text: 'text-teal-700' },
-                    'eConsult': { bg: 'bg-orange-50', border: 'border-orange-200', text: 'text-orange-700' },
-                    'TPP': { bg: 'bg-blue-50', border: 'border-blue-200', text: 'text-blue-700' },
-                    'SystmOne': { bg: 'bg-blue-50', border: 'border-blue-200', text: 'text-blue-700' },
-                    'Anima': { bg: 'bg-purple-50', border: 'border-purple-200', text: 'text-purple-700' },
-                    'Continuum': { bg: 'bg-purple-50', border: 'border-purple-200', text: 'text-purple-700' },
-                    'Silicon Practice': { bg: 'bg-pink-50', border: 'border-pink-200', text: 'text-pink-700' },
-                    'FootFall': { bg: 'bg-pink-50', border: 'border-pink-200', text: 'text-pink-700' },
-                    'Patchs': { bg: 'bg-sky-50', border: 'border-sky-200', text: 'text-sky-700' },
-                    'Evergreen': { bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700' },
-                  };
-                  const getColors = (name) => {
-                    for (const key of Object.keys(supplierColors)) {
-                      if (name.toLowerCase().includes(key.toLowerCase())) {
-                        return supplierColors[key];
-                      }
-                    }
-                    return { bg: 'bg-slate-50', border: 'border-slate-200', text: 'text-slate-700' };
-                  };
-                  return supplierStats.slice(0, 8).map((supplier) => {
-                    const colors = getColors(supplier.name);
-                    // Count unique PCNs and ICBs
-                    const pcns = new Set();
-                    const icbs = new Set();
-                    data.practices.forEach(p => {
-                      const pSupplier = p.supplier || (p.suppliers && p.suppliers.length > 0 ? p.suppliers.join(', ') : '');
-                      if (pSupplier.toLowerCase().includes(supplier.name.toLowerCase())) {
-                        if (p.pcnCode) pcns.add(p.pcnCode);
-                        if (p.icbCode) icbs.add(p.icbCode);
-                      }
-                    });
-                    return (
-                      <div key={supplier.name} className={`text-center p-3 ${colors.bg} ${colors.border} border rounded-lg`}>
-                        <p className="text-xs text-slate-600 truncate font-medium">{supplier.name}</p>
-                        <p className={`text-xl font-bold ${colors.text}`}>{supplier.practiceCount.toLocaleString()}</p>
-                        <p className="text-xs text-slate-500">practices</p>
-                        <p className="text-[10px] text-slate-400 mt-1">{pcns.size} PCNs / {icbs.size} ICBs</p>
-                      </div>
-                    );
-                  });
-                })()}
-              </div>
-            </Card>
+            {/* Every online consultation system for the month, by product name,
+                with this practice's own system highlighted. */}
+            <OcSuppliersPanel practices={data.practices} month={selectedMonth} practice={selectedPractice} />
 
             {/* Rankings */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1428,7 +1385,7 @@ const NationalOnlineConsultations = ({
                         <tr>
                           <th className="text-left p-3 font-semibold text-slate-700">Rank</th>
                           <th className="text-left p-3 font-semibold text-slate-700">Practice</th>
-                          <th className="text-left p-3 font-semibold text-slate-700">Supplier</th>
+                          <th className="text-left p-3 font-semibold text-slate-700">System</th>
                           <th className="text-right p-3 font-semibold text-slate-700">Rate/1000</th>
                           <th className="text-right p-3 font-semibold text-slate-700">Submissions</th>
                         </tr>
@@ -1443,7 +1400,7 @@ const NationalOnlineConsultations = ({
                                 <div className="font-medium">{practice.gpName}</div>
                                 <div className="text-xs text-slate-500">{practice.odsCode}</div>
                               </td>
-                              <td className="p-3 text-xs text-slate-600">{practice.supplier || (practice.suppliers && practice.suppliers.length > 0 ? practice.suppliers.join(', ') : '-')}</td>
+                              <td className="p-3 text-xs text-slate-600">{systemNames(practice)}</td>
                               <td className="p-3 text-right text-indigo-600 font-medium">{practice.ratePer1000.toFixed(1)}</td>
                               <td className="p-3 text-right">{practice.submissions.toLocaleString()}</td>
                             </tr>
@@ -1761,7 +1718,7 @@ const NationalOnlineConsultations = ({
               columns={[
                 { key: 'practice', header: 'Practice', render: (p) => (<><div className="font-medium">{p.gpName}</div><div className="text-xs text-slate-500">{p.odsCode}</div></>), truncate: true },
                 { key: 'pcnName', header: 'PCN', render: (p) => <span className="text-xs text-slate-600">{p.pcnName}</span> },
-                { key: 'supplier', header: 'Supplier', render: (p) => <span className="text-xs text-slate-600">{p.supplier || (p.suppliers?.length > 0 ? p.suppliers.join(', ') : '-')}</span> },
+                { key: 'supplier', header: 'System', render: (p) => <span className="text-xs text-slate-600">{systemNames(p)}</span> },
                 { key: 'ratePer1000', header: 'Rate/1000', align: 'right', render: (p) => <span className="text-indigo-600 font-medium">{p.ratePer1000.toFixed(1)}</span> },
                 { key: 'submissions', header: 'Submissions', align: 'right', render: (p) => p.submissions.toLocaleString() },
               ]}

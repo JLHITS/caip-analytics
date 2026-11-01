@@ -93,7 +93,16 @@ The following calendar metadata is still maintained in code:
    datasets it affects; the national dashboard shows it in a compact strip at the
    top of those tabs for practices and PCNs. For incomplete online-consultation
    submissions, also list the named suppliers in `affectedSuppliers` so an
-   affected practice is told its own figures are understated.
+   affected practice is told its own figures are understated, and list any
+   first-time suppliers in `newSuppliers`. Both drive the badges on the
+   Online consultation systems panel.
+6. When a new online-consultation supplier appears, add it to
+   `src/constants/ocSuppliers.js` with its product name (practices know the
+   product, e.g. FootFall, not the company NHS England publishes, e.g. Silicon
+   Practice) and a logo in `public/oc-suppliers/`. Until then it still appears,
+   under a tidied company name with its initials. If NHS England renames a
+   supplier's company (PATCHS Health became OneAdvanced), widen that entry's
+   `match` so both names stay one system.
 
 Telephony, online-consultation and workforce selectors derive their available
 months from their v2 indexes. They do not need source imports or hard-coded month

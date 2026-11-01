@@ -255,7 +255,8 @@ describe('National online consultations panel', () => {
     const note = await screen.findByTestId('oc-source-note');
     expect(note.textContent).toMatch(/NHS England/);
     expect(note.textContent).toMatch(/Submissions via Online Consultation Systems in General Practice/);
-    expect(note.textContent).toMatch(/CONTINUUM HEALTH LIMITED/);
+    // Named by product, with the company NHS England publishes in brackets.
+    expect(note.textContent).toMatch(/Reported by: Anima \(Continuum Health\)/);
   });
 
   it('explains why the published figures can differ from the practice’s own system', async () => {
@@ -318,7 +319,7 @@ describe('National online consultations panel', () => {
 
     const note = await screen.findByTestId('oc-source-note');
     expect(note.textContent).toMatch(/Incomplete data submissions for August/);
-    expect(note.textContent).toMatch(/This practice's supplier \(ECONSULT HEALTH LIMITED\) sent NHS England incomplete data for August 2026/);
+    expect(note.textContent).toMatch(/This practice's system \(eConsult\) sent NHS England incomplete data for August 2026/);
   });
 
   it('explains a zero when the supplier sent no data for a participating practice', async () => {
@@ -335,5 +336,72 @@ describe('National online consultations panel', () => {
 
     const note = await screen.findByTestId('oc-source-note');
     expect(note.textContent).toMatch(/received no online consultation data from this practice's supplier for July 2026/);
+  });
+
+  describe('online consultation systems', () => {
+    const systemsMonth = (label, extra) => {
+      const set = dataSet(label);
+      set.dataByMonth[label] = month(label, 'snapshot', [practice(), neighbour, ...extra]);
+      set.months = [...new Set([...set.months, label])];
+      return set;
+    };
+    const others = [
+      practice({ odsCode: 'A00001', gpName: 'FOOTFALL PRACTICE', suppliers: ['SILICON PRACTICE LTD'] }),
+      practice({ odsCode: 'A00002', gpName: 'TWO SYSTEMS PRACTICE', suppliers: ['ACCURX LIMITED', 'OneAdvanced Limited'] }),
+      practice({ odsCode: 'A00003', gpName: 'NEW SUPPLIER PRACTICE', suppliers: ['ARCHVALE LTD'] }),
+      practice({ odsCode: 'A00004', gpName: 'NO DATA PRACTICE', suppliers: ['No Data'] }),
+    ];
+
+    it('lists every system for the month by product name and highlights the practice’s own', async () => {
+      loadOnlineConsultationsDataSet.mockImplementation(async () => systemsMonth('July 2026', others));
+      renderPanel();
+
+      const panel = await screen.findByTestId('oc-suppliers');
+      expect(panel.textContent).toMatch(/5 systems reported July 2026 submissions to NHS England for 5 practices/);
+      expect(panel.textContent).toMatch(/BROOK MEDICAL CENTRE uses\s*Anima/);
+      expect(within(panel).getByTestId('oc-supplier-anima').querySelector('img').getAttribute('src'))
+        .toBe('/oc-suppliers/anima.png');
+      expect(panel.textContent).toMatch(/1 practices had no supplier data for July 2026/);
+
+      // Every system, small and new ones included, and none by company name alone.
+      for (const id of ['accurx', 'anima', 'footfall', 'patchs', 'archvale']) {
+        expect(within(panel).getByTestId(`oc-supplier-${id}`)).toBeTruthy();
+      }
+      expect(panel.textContent).not.toMatch(/SILICON PRACTICE LTD|OneAdvanced Limited|CONTINUUM HEALTH/);
+      expect(within(panel).getByTestId('oc-supplier-footfall').textContent).toMatch(/FootFall\s*by Silicon Practice/);
+      expect(within(panel).getByTestId('oc-supplier-accurx').textContent).toMatch(/2\s*practices\s*40\.0%/);
+
+      const own = within(panel).getByTestId('oc-supplier-anima');
+      expect(own.getAttribute('aria-current')).toBe('true');
+      expect(own.textContent).toMatch(/Your practice/);
+      expect(within(panel).getByTestId('oc-supplier-accurx').getAttribute('aria-current')).toBeNull();
+      expect(within(panel).getAllByText('Your practice')).toHaveLength(1);
+    });
+
+    it('marks systems NHS England named as new or incomplete for the month', async () => {
+      loadOnlineConsultationsDataSet.mockImplementation(async () => systemsMonth('September 2026', others));
+      renderPanel({ parentSelectedMonth: 'September 2026', parentTimeRangeMonths: ['September 2026'] });
+
+      const panel = await screen.findByTestId('oc-suppliers');
+      const archvale = within(panel).getByTestId('oc-supplier-archvale');
+      expect(archvale.textContent).toMatch(/New this month/);
+      expect(archvale.textContent).toMatch(/Incomplete data/);
+      expect(within(panel).getByTestId('oc-supplier-footfall').textContent).toMatch(/Incomplete data/);
+      expect(within(panel).getByTestId('oc-supplier-accurx').textContent).not.toMatch(/New this month|Incomplete data/);
+    });
+
+    it('shows the practice’s systems by product name beside its name', async () => {
+      loadOnlineConsultationsDataSet.mockImplementation(async () => systemsMonth('July 2026', others));
+      renderPanel({ sharedPractice: { odsCode: 'A00002', gpName: 'TWO SYSTEMS PRACTICE' } });
+
+      const panel = await screen.findByTestId('oc-suppliers');
+      expect(panel.textContent).toMatch(/TWO SYSTEMS PRACTICE uses\s*Accurx Patient Triage\s*PATCHS/);
+      // The product name already says Accurx, so the card adds no "by Accurx".
+      expect(within(panel).getByTestId('oc-supplier-accurx').textContent).not.toMatch(/by Accurx/);
+      expect(within(panel).getByTestId('oc-supplier-accurx').getAttribute('aria-current')).toBe('true');
+      expect(within(panel).getByTestId('oc-supplier-patchs').getAttribute('aria-current')).toBe('true');
+      expect((await screen.findByTestId('oc-source-note')).textContent)
+        .toMatch(/Reported by: Accurx Patient Triage, PATCHS \(OneAdvanced\)/);
+    });
   });
 });

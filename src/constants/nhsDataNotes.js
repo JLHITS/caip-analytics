@@ -9,6 +9,8 @@
  * - summary: always shown. detail: optional, shown on request.
  * - affectedSuppliers: optional online consultation suppliers named by the note,
  *   matched against a practice's published supplier names.
+ * - newSuppliers: optional online consultation suppliers the note says supplied
+ *   data for the first time, matched the same way.
  */
 
 export const NHS_DATA_DATASETS = Object.freeze([
@@ -57,6 +59,7 @@ export const NHS_DATA_NOTES = Object.freeze([
     title: 'New suppliers',
     summary: 'Archvale Ltd and GP Triage have supplied data for the first time in September 2026. GP Triage have provided data back to May 2026.',
     detail: 'GP Triage’s earlier months are included only in NHSE’s refreshed national time series, so practice figures shown here for May to August 2026 do not include them.',
+    newSuppliers: [/archvale/i, /gp triage/i],
   },
   {
     id: '2026-09-oc-incomplete',
@@ -84,7 +87,19 @@ export function getNhsDataNotes({ months = [], datasets = NHS_DATA_DATASETS } = 
  * submitted incomplete data for `dataset`.
  */
 export function getAffectedSuppliers({ month, dataset, suppliers = [] }) {
+  return suppliersNamedBy('affectedSuppliers', { month, dataset, suppliers });
+}
+
+/**
+ * The supplier names (from `suppliers`) that a month's notes say supplied
+ * `dataset` data for the first time.
+ */
+export function getNewSuppliers({ month, dataset, suppliers = [] }) {
+  return suppliersNamedBy('newSuppliers', { month, dataset, suppliers });
+}
+
+function suppliersNamedBy(field, { month, dataset, suppliers }) {
   const patterns = getNhsDataNotes({ months: [month], datasets: [dataset] })
-    .flatMap(note => note.affectedSuppliers || []);
+    .flatMap(note => note[field] || []);
   return suppliers.filter(supplier => patterns.some(pattern => pattern.test(supplier)));
 }
