@@ -1,7 +1,9 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
-import { calculatePercentile } from './caipAnalysisPrompt';
+// The explicit extension lets api/_lib/analysisEmail.js import this module under
+// plain Node, so emailed reports are laid out by exactly the same rules.
+import { calculatePercentile } from './caipAnalysisPrompt.js';
 
 // Presentation only: the saved response, clinical prompt and metric calculations
 // remain the source of truth. Never infer a finding or a value from prose.
@@ -132,6 +134,22 @@ export function buildAnalysisEvidence(metrics, nationalArrays, workforceMetrics)
     const percentile = calculatePercentile(value, nationalArrays[definition.key]);
     if (!Number.isFinite(percentile)) return [];
     return [{ ...definition, value, percentile }];
+  });
+}
+
+// Rebuild evidence from bare { key, value, percentile } entries, as sent to the
+// email endpoint. Labels, units and matching rules always come from the
+// definitions above; unknown keys and non-numeric values are dropped.
+export function restoreAnalysisEvidence(entries) {
+  if (!Array.isArray(entries)) return [];
+  const byKey = new Map(entries
+    .filter(entry => typeof entry?.value === 'number' && Number.isFinite(entry.value)
+      && typeof entry?.percentile === 'number' && Number.isFinite(entry.percentile))
+    .map(entry => [entry.key, entry]));
+  return metricDefinitions.flatMap(definition => {
+    const entry = byKey.get(definition.key);
+    if (!entry) return [];
+    return [{ ...definition, value: entry.value, percentile: Math.max(0, Math.min(100, Math.round(entry.percentile))) }];
   });
 }
 

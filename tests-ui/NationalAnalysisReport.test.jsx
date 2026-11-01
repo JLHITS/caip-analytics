@@ -6,6 +6,7 @@ import {
   buildAnalysisEvidence,
   matchAnalysisEvidence,
   parseAnalysisSections,
+  restoreAnalysisEvidence,
 } from '../src/utils/nationalAnalysisPresentation';
 
 const metrics = {
@@ -181,5 +182,29 @@ Read the [source][nhs].
     rerender(<NationalAnalysisReport {...props} isMinimized />);
     expect(screen.getByRole('button', { name: 'Expand' }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  it('offers to email the analysis only when an email handler is supplied', () => {
+    const onEmail = vi.fn();
+    const props = { ...baseProps, text: 'Whats working well\nA finding.' };
+    const { rerender } = render(<NationalAnalysisReport {...props} />);
+    expect(screen.queryByRole('button', { name: 'Email analysis' })).toBeNull();
+    rerender(<NationalAnalysisReport {...props} onEmail={onEmail} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Email analysis' }));
+    expect(onEmail).toHaveBeenCalledOnce();
+  });
+
+  it('rebuilds emailed figures only from known metric definitions', () => {
+    const evidence = buildAnalysisEvidence(metrics, nationalArrays);
+    const sent = evidence.map(({ key, value, percentile }) => ({ key, value, percentile }));
+    const restored = restoreAnalysisEvidence([...sent, { key: 'injected', value: 1, percentile: 50 }]);
+    expect(restored.map(m => m.key)).toEqual(evidence.map(m => m.key));
+    expect(restored.find(m => m.key === 'dnaPct').label).toBe('Did not attend (DNA) rate');
+    expect(restoreAnalysisEvidence([
+      { key: 'dnaPct', value: '4', percentile: 50 },
+      { key: 'missedCallPct', value: 12, percentile: null },
+      { key: 'sameDayPct', value: 55, percentile: 140 },
+    ])).toEqual([expect.objectContaining({ key: 'sameDayPct', percentile: 100 })]);
+    expect(restoreAnalysisEvidence('not a list')).toEqual([]);
   });
 });

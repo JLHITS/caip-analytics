@@ -720,3 +720,6 @@ export function allDataReleaseEmail({ appUrl, dataset, month, unsubscribeToken, 
     text: `${month} ${datasetLabel} data has been released.\n\nExplore in CAIP Analytics: ${appUrl}\n\nUnsubscribe: ${appUrl}/?unsubscribe=${unsubscribeToken}&email=${encodeURIComponent(email)}`,
   };
 }
+
+// Shared with analysisEmail.js so every CAIP email uses one shell and palette.
+export { BRAND, FONT, button, escapeHtml, layout };

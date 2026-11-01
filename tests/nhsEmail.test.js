@@ -59,8 +59,51 @@ for (const [name, mod] of MODULES) {
   });
 }
 
+// Emailed analyses are narrower than the general rule: NHSmail or nhs.uk only.
+const ANALYSIS_RECIPIENTS_ACCEPTED = [
+  'george.gilby@nhs.net',
+  'george.gilby@stoke.nhs.uk',
+  'a.person@nhs.uk',
+  'a.person@cambridgeshire-and-peterborough.icb.nhs.uk',
+  "pat.o'brien@nhs.net",
+  'MIXED.Case@NHS.NET',
+  '  padded@nhs.net  ',
+];
+
+const ANALYSIS_RECIPIENTS_REJECTED = [
+  '',
+  null,
+  'someone@gmail.com',
+  'a.person@nhs.scot',
+  'a.person@belfasttrust.hscni.net',
+  'someone@nhsxnet',
+  'someone@nhsxuk',
+  'someone@sub.nhs.net',
+  'someone@nhs.uk.example.com',
+  'someone@nhs.net.example.com',
+  'someone@fakenhs.net',
+  'a,b@nhs.net',
+  'a;b@nhs.net',
+  '"quoted"@nhs.net',
+  'name <x@nhs.net>',
+  'x@nhs.net,y@gmail.com',
+  `${'a'.repeat(250)}@nhs.net`,
+];
+
+for (const [name, mod] of MODULES) {
+  test(`${name} accepts only NHSmail and nhs.uk addresses for emailed analyses`, () => {
+    for (const email of ANALYSIS_RECIPIENTS_ACCEPTED) {
+      assert.equal(mod.isNhsNetOrUkEmail(email), true, `${email} should be accepted`);
+    }
+    for (const email of ANALYSIS_RECIPIENTS_REJECTED) {
+      assert.equal(mod.isNhsNetOrUkEmail(email), false, `${String(email)} should be rejected`);
+    }
+  });
+}
+
 test('the browser and serverless copies stay in step', () => {
   assert.equal(browserModule.NHS_EMAIL_PATTERN.source, apiModule.NHS_EMAIL_PATTERN.source);
+  assert.equal(browserModule.NHS_NET_OR_UK_EMAIL_PATTERN.source, apiModule.NHS_NET_OR_UK_EMAIL_PATTERN.source);
   assert.equal(browserModule.NHS_EMAIL_ERROR, apiModule.NHS_EMAIL_ERROR);
   assert.equal(browserModule.NHS_EMAIL_HINT, apiModule.NHS_EMAIL_HINT);
   assert.equal(browserModule.MAX_EMAIL_LENGTH, apiModule.MAX_EMAIL_LENGTH);

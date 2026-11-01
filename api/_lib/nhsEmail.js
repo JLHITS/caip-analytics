@@ -40,4 +40,31 @@ export function isNhsEmail(value) {
   return NHS_EMAIL_PATTERN.test(email);
 }
 
-export default { NHS_EMAIL_PATTERN, NHS_EMAIL_ERROR, NHS_EMAIL_HINT, MAX_EMAIL_LENGTH, isNhsEmail };
+// Emailed CAIP analyses go only to NHSmail (@nhs.net) or an nhs.uk address,
+// including organisation sub-domains such as @stoke.nhs.uk. The local part is
+// limited to ordinary mailbox characters so one value can never name two
+// recipients.
+export const NHS_NET_OR_UK_EMAIL_PATTERN = new RegExp(
+  `^[a-z0-9._%+'-]+@(?:nhs\\.net|(?:${DNS_LABEL}\\.)*nhs\\.uk)$`,
+  'i',
+);
+
+export const NHS_NET_OR_UK_EMAIL_ERROR = 'Enter an @nhs.net or nhs.uk email address.';
+
+/** True when `value` is a single @nhs.net or nhs.uk address. */
+export function isNhsNetOrUkEmail(value) {
+  const email = String(value ?? '').trim();
+  if (!email || email.length > MAX_EMAIL_LENGTH) return false;
+  return NHS_NET_OR_UK_EMAIL_PATTERN.test(email);
+}
+
+export default {
+  NHS_EMAIL_PATTERN,
+  NHS_EMAIL_ERROR,
+  NHS_EMAIL_HINT,
+  MAX_EMAIL_LENGTH,
+  isNhsEmail,
+  NHS_NET_OR_UK_EMAIL_PATTERN,
+  NHS_NET_OR_UK_EMAIL_ERROR,
+  isNhsNetOrUkEmail,
+};

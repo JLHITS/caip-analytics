@@ -1,7 +1,7 @@
 import React, { useId, useMemo } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, Copy, Info, Lightbulb, Sparkles, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, Copy, Info, Lightbulb, Mail, Sparkles, TrendingUp } from 'lucide-react';
 import {
   buildAnalysisEvidence,
   matchAnalysisEvidence,
@@ -84,6 +84,7 @@ export default function NationalAnalysisReport({
   isMinimized = false,
   onToggleMinimized,
   onCopy,
+  onEmail,
 }) {
   const id = useId();
   const sections = useMemo(() => parseAnalysisSections(text), [text]);
@@ -123,6 +124,7 @@ export default function NationalAnalysisReport({
           </div>
         </div>
         <div className="analysis-report-tools">
+          {onEmail && <button type="button" onClick={onEmail}><Mail size={16} aria-hidden="true" />Email analysis</button>}
           {onCopy && <button type="button" onClick={onCopy}><Copy size={16} aria-hidden="true" />Copy analysis</button>}
           {onToggleMinimized && (
             <button type="button" onClick={onToggleMinimized} aria-expanded={!isMinimized} aria-controls={`${id}-body`}>

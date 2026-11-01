@@ -1,19 +1,47 @@
-import React from 'react';
-import { AlertTriangle, Sparkles, ExternalLink, BadgeCheck } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { AlertCircle, AlertTriangle, Sparkles, ExternalLink, BadgeCheck, Mail } from 'lucide-react';
 import { NHS_BLUE } from '../../constants/colors';
 import {
   CAIP_ANALYSIS_INFO_HEADING,
   CAIP_ANALYSIS_INFO_PARAGRAPHS,
 } from '../../constants/caipAnalysisInfo';
+import { NHS_NET_OR_UK_EMAIL_ERROR, isNhsNetOrUkEmail } from '../../utils/nhsEmail';
+import {
+  ANALYSIS_EMAIL_HINT,
+  loadRememberedAnalysisEmail,
+  rememberAnalysisEmail,
+} from '../../utils/caipAnalysisEmail';
 
 /**
  * CAIP Analysis Consent Modal
  *
  * Displays privacy notice before running AI analysis on national data.
- * Includes beta testing notice and link to feedback form.
+ * Includes beta testing notice and link to feedback form, plus an optional
+ * request to email the analysis automatically once it has been generated.
+ * `onProceed({ emailTo })` receives the NHS address, or null when not wanted.
+ * The dialog unmounts when closed, so every opening starts with the option off.
  */
-const CAIPConsentModal = ({ isOpen, onClose, onProceed, onOpenFeedback, practiceName }) => {
-  if (!isOpen) return null;
+const CAIPConsentModal = ({ isOpen, ...props }) => (isOpen ? <CAIPConsentDialog {...props} /> : null);
+
+const CAIPConsentDialog = ({ onClose, onProceed, onOpenFeedback, practiceName }) => {
+  const id = useId();
+  const [emailWhenReady, setEmailWhenReady] = useState(false);
+  const [email, setEmail] = useState(loadRememberedAnalysisEmail);
+  const [emailError, setEmailError] = useState(null);
+
+  const handleProceed = () => {
+    if (!emailWhenReady) {
+      onProceed({ emailTo: null });
+      return;
+    }
+    const recipient = email.trim();
+    if (!isNhsNetOrUkEmail(recipient)) {
+      setEmailError(NHS_NET_OR_UK_EMAIL_ERROR);
+      return;
+    }
+    rememberAnalysisEmail(recipient);
+    onProceed({ emailTo: recipient });
+  };
 
   return (
     <div
@@ -86,6 +114,55 @@ const CAIPConsentModal = ({ isOpen, onClose, onProceed, onOpenFeedback, practice
           </p>
         </div>
 
+        {/* Optional: email the analysis automatically once it is ready */}
+        <div className="rounded-lg border border-slate-200 p-3 mb-4">
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={emailWhenReady}
+              onChange={event => { setEmailWhenReady(event.target.checked); setEmailError(null); }}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span className="text-sm">
+              <span className="flex items-center gap-1.5 font-semibold text-slate-800">
+                <Mail size={15} className="text-indigo-500" aria-hidden="true" />
+                Email me the analysis when it’s ready
+              </span>
+              <span className="block mt-0.5 text-xs text-slate-500">
+                A formatted copy is sent automatically once it has been generated. Keep this page open until then.
+              </span>
+            </span>
+          </label>
+          {emailWhenReady && (
+            <div className="mt-3 pl-[26px]">
+              <label htmlFor={`${id}-email`} className="block text-xs font-semibold text-slate-700">
+                NHS email address
+              </label>
+              <input
+                id={`${id}-email`}
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                placeholder="name@nhs.net"
+                value={email}
+                onChange={event => { setEmail(event.target.value); setEmailError(null); }}
+                onKeyDown={event => { if (event.key === 'Enter') handleProceed(); }}
+                aria-invalid={Boolean(emailError)}
+                aria-describedby={`${id}-hint${emailError ? ` ${id}-error` : ''}`}
+                className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm text-slate-800 outline-none focus:ring-2
+                  ${emailError ? 'border-red-300 focus:ring-red-200' : 'border-slate-300 focus:border-indigo-400 focus:ring-indigo-100'}`}
+              />
+              <p id={`${id}-hint`} className="mt-1 text-xs text-slate-500">{ANALYSIS_EMAIL_HINT}</p>
+              {emailError && (
+                <p id={`${id}-error`} role="alert" className="mt-1.5 flex items-start gap-1.5 text-xs text-red-600">
+                  <AlertCircle size={14} className="mt-px shrink-0" aria-hidden="true" />
+                  {emailError}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Rate limiting notice */}
         <p className="text-xs text-slate-400 mb-4">
           Analysis results are saved and reused for 30 days to reduce API usage.
@@ -101,12 +178,12 @@ const CAIPConsentModal = ({ isOpen, onClose, onProceed, onOpenFeedback, practice
               Cancel
             </button>
             <button
-              onClick={onProceed}
+              onClick={handleProceed}
               className="px-5 py-2.5 text-white font-bold rounded-lg transition-all shadow-sm
                 bg-gradient-to-r from-purple-600 to-indigo-600
                 hover:from-purple-700 hover:to-indigo-700"
             >
-              I Understand, Proceed
+              {emailWhenReady ? 'I Understand, Generate & Email' : 'I Understand, Proceed'}
             </button>
           </div>
 

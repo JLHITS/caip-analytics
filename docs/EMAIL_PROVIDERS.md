@@ -92,6 +92,32 @@ the run.
 `isEmailConfigured()` reports whether any provider key is present — use it for
 "is email available?" checks instead of testing a specific key.
 
+## Emailed CAIP analyses
+
+Users can email a CAIP Analysis from the national dashboard, either with the
+**Email analysis** button on a saved report or by ticking **Email me the
+analysis when it's ready** before generating one. Both call
+[`api/email-analysis.js`](../api/email-analysis.js):
+
+- Recipients must be a single `@nhs.net` or `nhs.uk` address (including
+  organisation sub-domains such as `@stoke.nhs.uk`). This is narrower than the
+  general NHS rule: `nhs.scot` and `hscni.net` are not accepted.
+- The browser names the saved analysis (ODS code + cache key). The server reads
+  its text from the `caip-analyses` collection, so it needs
+  `FIREBASE_SERVICE_ACCOUNT` as well as an email provider key. The browser sends
+  only the figures charted beside the findings, and the server takes their
+  labels and units from its own metric definitions.
+- [`api/_lib/analysisEmail.js`](../api/_lib/analysisEmail.js) lays the email out
+  with the same section and figure-placement rules as the page
+  (`src/utils/nationalAnalysisPresentation.js`), inside the shared branded shell.
+  Model output is escaped, and only links to NHS, GOV.UK and CAIP pages stay
+  clickable.
+- Sends are rate limited in the server-only `analysisEmailRateLimits` collection:
+  5 per recipient per hour, 30 per network per hour and 500 per day overall.
+  Subjects are HMAC-hashed with `ANALYSIS_EMAIL_RATE_LIMIT_SALT` (falling back to
+  `PRACTICE_ACCESS_RATE_LIMIT_SALT`), so no raw address or IP is stored. Each
+  counter carries an `expiresAt` field for an optional Firestore TTL policy.
+
 ## Failure semantics
 
 - A `429`, `408` or `5xx` is treated as transient and retryable; other `4xx`

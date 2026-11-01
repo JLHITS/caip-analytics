@@ -27,6 +27,7 @@ import NationalWorkforce from './NationalWorkforce';
 import WorkforceComparisonTable from './workforce/WorkforceComparisonTable';
 import { PcnMemberBreakdown, PcnTelephonyPanel, PcnOnlineConsultationsPanel, PcnWorkforcePanel } from './PcnDataPanels';
 import CAIPConsentModal from './modals/CAIPConsentModal';
+import EmailAnalysisModal from './modals/EmailAnalysisModal';
 
 // Utility imports
 import { searchAppointmentPractices } from '../utils/parseNationalAppointments';
@@ -55,6 +56,7 @@ import {
   PROMPT_VERSION,
   ENTIRE_TIMEFRAME_ANALYSIS_KEY,
 } from '../utils/caipAnalysisStorage';
+import { buildAnalysisEmailEvidence, emailCaipAnalysis } from '../utils/caipAnalysisEmail';
 import {
   MONTHS_ORDERED,
   MONTHS_NEWEST_FIRST,
@@ -510,6 +512,9 @@ const NationalDemandCapacity = ({
   const [hasExistingAnalysis, setHasExistingAnalysis] = useState(false);
   const [isAnalysisStale, setIsAnalysisStale] = useState(false);
   const [isAiMinimized, setIsAiMinimized] = useState(false);
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  // NHS address to email once the running analysis is generated, if requested.
+  const [pendingAnalysisEmail, setPendingAnalysisEmail] = useState(null);
   const aiRequestGenerationRef = useRef(0);
   const aiRequestAbortRef = useRef(null);
 
@@ -1901,6 +1906,8 @@ const NationalDemandCapacity = ({
     setAiError(null);
     setShowAnalysisInfo(false);
     setShowAIConsent(false);
+    setShowEmailModal(false);
+    setPendingAnalysisEmail(null);
 
     return () => {
       aiRequestGenerationRef.current += 1;
@@ -1933,8 +1940,9 @@ const NationalDemandCapacity = ({
     handleCAIPAnalysisClick();
   }, [initialAutoAnalyze, selectedPractice, workforceLoading, practiceMetrics, handleCAIPAnalysisClick]);
 
-  // Run CAIP Analysis
-  const runCAIPAnalysis = useCallback(async () => {
+  // Run CAIP Analysis. `emailTo`, when given, receives the analysis automatically
+  // once it has been generated and saved.
+  const runCAIPAnalysis = useCallback(async ({ emailTo = null } = {}) => {
     if (!selectedPractice || !practiceMetrics) return;
 
     aiRequestAbortRef.current?.abort('A newer CAIP analysis was started');
@@ -1952,6 +1960,7 @@ const NationalDemandCapacity = ({
 
     setIsAiLoading(true);
     setAiError(null);
+    setPendingAnalysisEmail(emailTo);
 
     try {
       // CAIP needs only this practice's prior points, never national snapshots.
@@ -2032,6 +2041,30 @@ const NationalDemandCapacity = ({
         pcnName: analysisPractice.pcnName || '',
         icbName: analysisPractice.icbName || analysisPractice.subICBName || '',
       });
+
+      // The server emails the saved copy, so once it is saved the requested
+      // email goes out even if the selection changes in the meantime.
+      if (emailTo) {
+        const emailAnalysis = async () => {
+          if (!savedSuccessfully) {
+            throw new Error('It could not be saved for emailing. Please try again shortly.');
+          }
+          const evidence = await buildAnalysisEmailEvidence(analysisMetrics, nationalMetricArrays, workforceMetrics);
+          await emailCaipAnalysis({
+            to: emailTo,
+            odsCode: analysisPractice.odsCode,
+            cacheKey: ENTIRE_TIMEFRAME_ANALYSIS_KEY,
+            evidence,
+            evidenceMonth: analysisMonth,
+          });
+        };
+        emailAnalysis().then(() => {
+          trackEvent('caip_analysis_emailed', { ods_code: analysisPractice.odsCode, trigger: 'auto' });
+          setToast({ type: 'success', message: `CAIP Analysis generated and emailed to ${emailTo}` });
+        }, (emailError) => {
+          setToast({ type: 'error', message: `CAIP Analysis generated, but the email was not sent. ${emailError.message}` });
+        });
+      }
       if (!isCurrentRequest()) return;
 
       // Update state
@@ -2050,6 +2083,7 @@ const NationalDemandCapacity = ({
       });
       setActiveSubTab('analysis');
       setIsAiLoading(false);
+      setPendingAnalysisEmail(null);
 
       // Log if save failed (analysis still shown but may not persist)
       if (!savedSuccessfully) {
@@ -2058,7 +2092,8 @@ const NationalDemandCapacity = ({
 
       // Track analytics
       trackNationalAIAnalysis(analysisPractice.odsCode);
-      setToast({ type: 'success', message: 'CAIP Analysis generated successfully' });
+      // With an email requested, its outcome toast confirms both steps.
+      if (!emailTo) setToast({ type: 'success', message: 'CAIP Analysis generated successfully' });
 
     } catch (error) {
       if (error?.name === 'AbortError' || !isCurrentRequest()) return;
@@ -2069,6 +2104,7 @@ const NationalDemandCapacity = ({
       // wording rather than leaking a raw browser error.
       setAiError(error.userFacing ? error.message : AI_GENERATION_FALLBACK_ERROR);
       setIsAiLoading(false);
+      setPendingAnalysisEmail(null);
     } finally {
       if (aiRequestAbortRef.current === controller) {
         aiRequestAbortRef.current = null;
@@ -2085,6 +2121,26 @@ const NationalDemandCapacity = ({
     requestEntityAppointmentSeries,
     buildSeriesMetricPoint,
   ]);
+
+  // Email the saved analysis on screen. Its figures are included only when the
+  // selected month is the one it describes, matching the report's own rule.
+  const handleEmailAnalysis = useCallback(async (to) => {
+    if (!selectedPractice || !savedAnalysis) {
+      throw new Error('Open a practice’s analysis before emailing it.');
+    }
+    const evidenceMonth = savedAnalysis.month && savedAnalysis.month === selectedMonth ? selectedMonth : null;
+    const evidence = evidenceMonth
+      ? await buildAnalysisEmailEvidence(practiceMetrics, nationalMetricArrays, workforceMetrics)
+      : [];
+    await emailCaipAnalysis({
+      to,
+      odsCode: savedAnalysis.odsCode || selectedPractice.odsCode,
+      cacheKey: savedAnalysis.cacheKey || ENTIRE_TIMEFRAME_ANALYSIS_KEY,
+      evidence,
+      evidenceMonth,
+    });
+    trackEvent('caip_analysis_emailed', { ods_code: selectedPractice.odsCode, trigger: 'manual' });
+  }, [selectedPractice, savedAnalysis, selectedMonth, practiceMetrics, nationalMetricArrays, workforceMetrics]);
 
   // ========================================
   // APPOINTMENT SUB-TABS
@@ -2772,7 +2828,9 @@ const NationalDemandCapacity = ({
                 </div>
                 <div className={`text-xs sm:text-sm ${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-400' : 'text-white/85'}`}>
                   {isAiLoading
-                    ? 'This usually takes up to a minute. Please stay on this page — the button is locked until it finishes.'
+                    ? pendingAnalysisEmail
+                      ? `This usually takes up to a minute. It will be emailed to ${pendingAnalysisEmail} as soon as it’s ready — please keep this page open until then.`
+                      : 'This usually takes up to a minute. Please stay on this page — the button is locked until it finishes.'
                     : hasExistingAnalysis
                       ? 'View the AI-written summary of this practice’s demand & capacity across all data sources.'
                       : 'Get an AI-written summary of this practice’s demand & capacity across appointments, telephony, online consultations and workforce.'}
@@ -4793,6 +4851,7 @@ const NationalDemandCapacity = ({
                 setToast({ type: 'error', message: 'Could not copy the analysis. Please try again.' });
               }
             }}
+            onEmail={savedAnalysis ? () => setShowEmailModal(true) : undefined}
           />
         </Suspense>
       )}
@@ -6615,12 +6674,20 @@ const NationalDemandCapacity = ({
       <CAIPConsentModal
         isOpen={showAIConsent}
         onClose={() => setShowAIConsent(false)}
-        onProceed={() => {
+        onProceed={({ emailTo } = {}) => {
           setShowAIConsent(false);
-          runCAIPAnalysis();
+          runCAIPAnalysis({ emailTo });
         }}
         onOpenFeedback={onOpenFeedback}
         practiceName={selectedPractice?.gpName}
+      />
+
+      {/* Email a saved analysis to an NHS inbox */}
+      <EmailAnalysisModal
+        isOpen={showEmailModal}
+        onClose={() => setShowEmailModal(false)}
+        onSend={handleEmailAnalysis}
+        practiceName={selectedEntityForMonth?.gpName || selectedPractice?.gpName}
       />
 
       {/* Toast Notifications */}

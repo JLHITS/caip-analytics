@@ -250,6 +250,12 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Send counters for /api/email-analysis. Written only by the server's
+    // Admin SDK; no client may read or change them.
+    match /analysisEmailRateLimits/{doc} {
+      allow read, write: if false;
+    }
+
     match /sharedDashboards/{shareId} {
       allow create: if request.resource.data.type in ['demand-capacity', 'triage-slots']
                     && request.resource.data.data != null
