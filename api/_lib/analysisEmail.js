@@ -26,6 +26,18 @@ const BODY = BRAND.slate700;
 const MUTED = BRAND.slate500;
 const RULE = '#edf0f4';
 
+// The report is wider than the 600px subscriber emails so that, as on the page,
+// figures can sit beside the findings they support. At 880px a finding inside a
+// section list has 744px to work with, which holds both columns below.
+const EMAIL_WIDTH = 880;
+const PROSE_COLUMN_WIDTH = 440;
+const FIGURE_COLUMN_WIDTH = 280;
+// Findings without figures keep a readable measure, like the page's 80ch cap.
+const PROSE_MAX_WIDTH = 680;
+// Three contents tiles across the 814px body: two carry a 10px gap, the last none.
+const CONTENTS_TILE_WIDTH = 264;
+const CONTENTS_GAP = 10;
+
 // The lucide icons used on the page cannot travel in an email, so each section
 // tile carries a text glyph that every mail client's fonts include.
 const SECTION_STYLES = {
@@ -77,6 +89,24 @@ function formatDate(value) {
 }
 
 const spacer = height => `<div style="height:${height}px;line-height:${height}px;font-size:0;">&nbsp;</div>`;
+
+const msoOnly = html => `<!--[if mso]>${html}<![endif]-->`;
+
+/**
+ * Columns that sit side by side when the email is wide enough and wrap onto
+ * their own lines on a phone, with no media queries. Outlook for Windows
+ * ignores inline-block, so it gets a ghost table with the same widths. Each
+ * column's padding sits inside its width, so gaps never push a column over.
+ */
+function hybridColumns(columns) {
+  const cells = columns.map(({ width, padding = '0', html }) => (
+    `${msoOnly(`<td width="${width}" valign="top">`)}`
+    + `<div style="display:inline-block;width:100%;max-width:${width}px;vertical-align:top;">`
+    + `<div style="padding:${padding};">${html}</div></div>`
+    + `${msoOnly('</td>')}`
+  )).join('');
+  return `${msoOnly('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>')}${cells}${msoOnly('</tr></table>')}`;
+}
 
 const definitionKey = identifier => String(identifier || '').toLowerCase();
 
@@ -232,22 +262,36 @@ function evidenceCardHtml(metric, month) {
 }
 
 function findingHtml(node, ctx, ruled) {
-  const prose = node.children.find(child => child.type === 'analysisProse');
+  const prose = blocksHtml(node.children.find(child => child.type === 'analysisProse')?.children, ctx);
   const cards = evidenceForFinding(node, ctx)
     .map((metric, index) => `${index ? spacer(10) : ''}${evidenceCardHtml(metric, ctx.evidenceMonth)}`)
     .join('');
-  return `<div style="padding:20px 0;color:${BODY};${ruled ? `border-top:1px solid ${RULE};` : ''}">${blocksHtml(prose?.children, ctx)}${cards ? `${spacer(16)}${cards}` : ''}</div>`;
+  // Figures sit beside the finding when there is room and beneath it on a
+  // phone; the prose column's bottom padding is the gap once they stack.
+  const content = cards
+    ? hybridColumns([
+      { width: PROSE_COLUMN_WIDTH, padding: '0 24px 16px 0', html: prose },
+      { width: FIGURE_COLUMN_WIDTH, html: cards },
+    ])
+    : `<div style="max-width:${PROSE_MAX_WIDTH}px;">${prose}</div>`;
+  return `<div style="padding:20px 0;color:${BODY};${ruled ? `border-top:1px solid ${RULE};` : ''}">${content}</div>`;
 }
 
+// A table rather than <ul>/<ol>: a list marker beside side-by-side columns
+// drifts above the text in some clients, while a marker cell sharing the
+// prose's padding, size and line height always lines up with its first line.
 function findingsListHtml(node, ctx, ruled) {
-  const tag = node.ordered ? 'ol' : 'ul';
-  const start = node.ordered && node.start > 1 ? ` start="${node.start}"` : '';
-  const items = node.children.map((item, index) => {
+  const start = node.ordered ? (node.start ?? 1) : null;
+  const rows = node.children.map((item, index) => {
     const finding = item.children.find(child => child.type === 'analysisFinding');
-    // The li colour styles the marker in the section accent, as on the page.
-    return `<li style="margin:0;padding:0 0 0 6px;color:${ctx.accent};${index ? `border-top:1px solid ${RULE};` : ''}">${finding ? findingHtml(finding, ctx, false) : ''}</li>`;
+    const rule = index || ruled ? `border-top:1px solid ${RULE};` : '';
+    const marker = node.ordered ? `${start + index}.` : '&bull;';
+    return `<tr>
+  <td width="28" valign="top" style="width:28px;padding:20px 0 0 0;${rule}font-size:15px;line-height:1.7;font-weight:700;color:${ctx.accent};">${marker}</td>
+  <td valign="top" style="${rule}">${finding ? findingHtml(finding, ctx, false) : ''}</td>
+</tr>`;
   }).join('');
-  return `<${tag}${start} style="margin:0;padding:0 0 0 22px;${ruled ? `border-top:1px solid ${RULE};` : ''}">${items}</${tag}>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table>`;
 }
 
 function sectionBodyHtml(tree, ctx) {
@@ -302,17 +346,29 @@ function noticeHtml(content, { background, border, color }) {
 </table>`;
 }
 
+// Section tiles across the top, as on the page, three to a row when there is
+// room and one per line on a phone.
 function contentsHtml(titled) {
-  const rows = titled.map((section, index) => `
-    <tr>
-      <td style="padding:${index ? 4 : 0}px 16px ${index === titled.length - 1 ? 14 : 4}px 16px;font-size:14px;line-height:1.5;font-weight:600;color:${BODY};">
-        <span style="color:#4f46e5;">${String(index + 1).padStart(2, '0')}</span>&nbsp;&nbsp; ${escapeHtml(section.title)}
-      </td>
-    </tr>`).join('');
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${BRAND.slate200};border-radius:12px;border-collapse:separate;">
-  <tr><td style="padding:14px 16px 8px 16px;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${MUTED};">In this analysis</td></tr>
-  ${rows}
+  const tile = (section, index) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background:#ffffff;border:1px solid ${BRAND.slate200};border-radius:12px;border-collapse:separate;">
+  <tr>
+    <td style="padding:14px 16px;font-size:13px;line-height:1.5;font-weight:600;color:${BODY};">
+      <span style="color:#4f46e5;">${String(index + 1).padStart(2, '0')}</span>&nbsp;&nbsp; ${escapeHtml(section.title)}
+    </td>
+  </tr>
 </table>`;
+  const rows = [];
+  for (let start = 0; start < titled.length; start += 3) {
+    const row = titled.slice(start, start + 3);
+    rows.push(hybridColumns(row.map((section, offset) => {
+      const last = offset === row.length - 1;
+      return {
+        width: CONTENTS_TILE_WIDTH + (last ? 0 : CONTENTS_GAP),
+        padding: `0 ${last ? 0 : CONTENTS_GAP}px ${CONTENTS_GAP}px 0`,
+        html: tile(section, start + offset),
+      };
+    })));
+  }
+  return `<div style="margin:0 0 10px 0;font-size:11px;line-height:1.5;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${MUTED};">In this analysis</div>${rows.join('')}`;
 }
 
 /* --------------------------- Plain-text rendering --------------------------- */
@@ -426,7 +482,7 @@ export function analysisEmail({
 
   const meta = [ods, dataMonth && `Analysis data: ${dataMonth}`, generated && `Generated ${generated}`].filter(Boolean);
   const staleText = 'The analysis model has been updated since this was generated. Contact your administrator for a refreshed analysis.';
-  const figuresText = 'Figures sit with the findings they support. Percentiles show national position, not quality; interpret them alongside the analysis.';
+  const figuresText = 'Figures sit beside the findings they support. Percentiles show national position, not quality; interpret them alongside the analysis.';
   const aiText = 'Written by AI from published NHS England data using the CAIP team’s curated prompt. This feature is in beta: analysis quality may vary and should be validated by clinical leads.';
 
   const sectionsHtml = sections.map((section, index) => {
@@ -483,6 +539,7 @@ If you weren't expecting it, you can ignore this email. You have not been added 
       footerHtml,
       accentColor: INDIGO,
       appUrl: home,
+      width: EMAIL_WIDTH,
     }),
     text: textParts.filter(Boolean).join('\n\n'),
   };

@@ -38,7 +38,9 @@ function logoUrl(appUrl) {
 
 /* ----------------------------- Layout shell ----------------------------- */
 
-function layout({ previewText = '', bodyHtml, footerHtml, accentColor, appUrl = 'https://caip.app' }) {
+// `width` is the widest the email grows; it stays fluid below that. Subscriber
+// emails keep the classic 600px, while long reports can ask for more room.
+function layout({ previewText = '', bodyHtml, footerHtml, accentColor, appUrl = 'https://caip.app', width = 600 }) {
   const accent = accentColor || BRAND.brand;
   const home = appUrl.replace(/\/$/, '');
   return `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
@@ -63,7 +65,7 @@ function layout({ previewText = '', bodyHtml, footerHtml, accentColor, appUrl = 
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${BRAND.slate100};">
     <tr>
       <td align="center" style="padding:24px 12px;">
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">
+        <table role="presentation" width="${width}" cellpadding="0" cellspacing="0" border="0" style="max-width:${width}px;width:100%;">
 
           <!-- Header card: logo tile + wordmark, mirroring the in-app header.
                The wordmark is live text, so the header still reads correctly in
