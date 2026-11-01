@@ -12,7 +12,6 @@ import { PROMPT_VERSION } from '../src/constants/caipAnalysisVersion.js';
 // figures shown beside it. The analysis text is always read from Firestore, so
 // the email matches what the app shows for that practice.
 
-const SENDER = { email: 'noreply@caip.app', name: 'CAIP Analytics' };
 const ANALYSES_COLLECTION = 'caip-analyses';
 const RATE_LIMIT_COLLECTION = 'analysisEmailRateLimits';
 const HOUR_MS = 60 * 60_000;
@@ -192,7 +191,9 @@ export function createAnalysisEmailHandler({
         isStale: saved.promptVersion !== PROMPT_VERSION,
       });
 
-      const result = await send({ from: SENDER, to, subject: message.subject, html: message.html, text: message.text });
+      // No `from` override: like every other user-facing CAIP email, this goes
+      // out from the configured sender (alerts@caip.app).
+      const result = await send({ to, subject: message.subject, html: message.html, text: message.text });
       logger.info?.('CAIP analysis emailed.', { odsCode, provider: result?.provider || null });
       return res.status(200).json({ ok: true });
     } catch (error) {

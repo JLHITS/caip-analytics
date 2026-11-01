@@ -121,7 +121,8 @@ test('emails the saved analysis as a branded report with its figures', async () 
 
   const [message] = sent;
   assert.equal(message.to, 'jo.bloggs@nhs.net');
-  assert.deepEqual(message.from, { email: 'noreply@caip.app', name: 'CAIP Analytics' });
+  // Sent from the configured sender (alerts@caip.app), like other user emails.
+  assert.equal(message.from, undefined);
   assert.equal(message.subject, 'CAIP Analysis: Example Medical Practice (G82006)');
   assert.match(message.html, /\/email-logo\.png/);
   assert.match(message.html, /CAIP Analysis/);
