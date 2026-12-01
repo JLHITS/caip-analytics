@@ -440,7 +440,7 @@ const NationalDemandCapacity = ({
   const appointmentSnapshotOrderRef = useRef([]);
   const [appointmentSnapshotError, setAppointmentSnapshotError] = useState(null);
   const [appointmentSnapshotRetry, setAppointmentSnapshotRetry] = useState(0);
-  const [selectedMonth, setSelectedMonth] = useState(() => MONTHS_NEWEST_FIRST[0] || 'September 2026');
+  const [selectedMonth, setSelectedMonth] = useState(() => MONTHS_NEWEST_FIRST[0] || 'October 2026');
   const compareMode = true; // Always compare with previous months
   const defaultEndMonth = MONTHS_NEWEST_FIRST[0];
   const defaultStartMonth = MONTHS_NEWEST_FIRST[Math.min(11, MONTHS_NEWEST_FIRST.length - 1)];

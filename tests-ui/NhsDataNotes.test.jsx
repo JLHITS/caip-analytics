@@ -22,18 +22,21 @@ describe('NHS England data notes strip', () => {
     render(<NhsDataNotes notes={getNhsDataNotes({ months: ['August 2026'], datasets: ['online-consultations'] })} />);
 
     const strip = screen.getByTestId('nhs-data-notes');
+    const augustNote = within(strip).getByText('Incomplete data submissions for August.').closest('li');
     expect(strip.textContent).not.toMatch(/refreshed the national time series/);
 
-    await user.click(within(strip).getByRole('button', { name: 'More' }));
+    await user.click(within(augustNote).getByRole('button', { name: 'More' }));
     expect(strip.textContent).toMatch(/August now totals 8,177,451 submissions from 5,940 practices/);
     expect(strip.textContent).toMatch(/August practice figures shown here remain those from the original August release/);
+    // Each note expands on its own.
+    expect(strip.textContent).not.toMatch(/NHSE has not named the supplier/);
 
-    await user.click(within(strip).getByRole('button', { name: 'Less' }));
+    await user.click(within(augustNote).getByRole('button', { name: 'Less' }));
     expect(strip.textContent).not.toMatch(/refreshed the national time series/);
   });
 
   it('renders nothing when the month has no notes', () => {
-    const { container } = render(<NhsDataNotes notes={getNhsDataNotes({ months: ['July 2026'] })} />);
+    const { container } = render(<NhsDataNotes notes={getNhsDataNotes({ months: ['June 2026'] })} />);
     expect(container.innerHTML).toBe('');
   });
 });

@@ -4,7 +4,7 @@
  */
 
 // Import the CSV files - Vite will handle these as raw text
-import pracPopSep26Raw from '../assets/population/PracPopSep26.csv?raw';
+import pracPopOct26Raw from '../assets/population/PracPopOct26.csv?raw';
 
 /**
  * Parse PracPop CSV data into structured practice records
@@ -62,7 +62,7 @@ const parsePracPopCSV = (csvContent) => {
 
 /**
  * Get the latest PracPop data
- * Returns September 2026 data as it's the most recent
+ * Returns October 2026 data as it's the most recent
  */
 let cachedPractices = null;
 
@@ -71,8 +71,8 @@ export const getPracPopData = () => {
     return cachedPractices;
   }
 
-  // Use September 2026 data as it's the most recent
-  cachedPractices = parsePracPopCSV(pracPopSep26Raw);
+  // Use October 2026 data as it's the most recent
+  cachedPractices = parsePracPopCSV(pracPopOct26Raw);
 
   console.log(`=== POPULATION DATA LOADED === ${cachedPractices.length} practices`);
   return cachedPractices;

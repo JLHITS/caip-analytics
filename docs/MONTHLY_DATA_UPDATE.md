@@ -55,7 +55,14 @@ From the September 2026 release the GPAD and online-consultation practice rows
 store the month column as an Excel date serial (for example `46266`) rather than
 text such as `Aug-2026`, and some OC Table 1 month headings are serials too. The
 producers take the data month from each table's title and never read that column
-or OC Table 1, so no parser change was needed.
+or OC Table 1, so no parser change was needed. The October 2026 GPAD release went
+back to text months (`Oct-2026`).
+
+The October 2026 telephony release reworded some headings: the Table 4b groups
+became "During core hours between 8am - 6:30pm" and "Between 8am - 10am", and the
+Table 5 title now reads "Summary of missed calls and the time spent waiting, by
+practice". The Table 4b parser matches groups by `core hours` and `8am - 10am`,
+and Tables 3, 4a and 5 are read by fixed column, so no parser change was needed.
 
 OC Table 1 is NHS England's revised national time series. Late or newly onboarded
 supplier submissions revise earlier months there, but Table 2 (practice level)
@@ -95,7 +102,10 @@ The following calendar metadata is still maintained in code:
    submissions, also list the named suppliers in `affectedSuppliers` so an
    affected practice is told its own figures are understated, and list any
    first-time suppliers in `newSuppliers`. Both drive the badges on the
-   Online consultation systems panel.
+   Online consultation systems panel. When NHS England attaches one note to
+   several months (for example a footnote on several OC Table 1 columns), list
+   them in `months` so the note appears once on any of those months or a range
+   spanning them.
 6. When a new online-consultation supplier appears, add it to
    `src/constants/ocSuppliers.js` with its product name (practices know the
    product, e.g. FootFall, not the company NHS England publishes, e.g. Silicon

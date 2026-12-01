@@ -4,6 +4,8 @@
  * practices and PCNs alike.
  *
  * - month: the data month the note describes (e.g. 'August 2026').
+ * - months: optional, every data month the note describes when NHS England
+ *   flags several (defaults to [month]). The note is still shown only once.
  * - datasets: dashboard datasets affected — 'appointments', 'telephony',
  *   'online-consultations' and/or 'workforce'.
  * - summary: always shown. detail: optional, shown on request.
@@ -67,9 +69,36 @@ export const NHS_DATA_NOTES = Object.freeze([
     datasets: ['online-consultations'],
     title: 'Incomplete data for September',
     summary: 'Partial submissions have been received from Rapid Health, GP Triage, Archvale Ltd and Silicon Practice for September 2026, so data for practices using these systems will be incomplete.',
+    detail: 'NHSE’s October 2026 publication revised the national September total to 9,801,392 submissions from 5,965 practices (originally 9,729,087), and now lists only Archvale, GP Triage and Silicon Practice as partial. The revision covers national totals only, so the September practice figures shown here remain those from the original September release.',
     affectedSuppliers: [/rapid health/i, /gp triage/i, /archvale/i, /silicon practice/i],
   },
+  {
+    id: '2026-10-registered-patients',
+    month: 'October 2026',
+    datasets: ['appointments', 'telephony', 'online-consultations', 'workforce'],
+    title: 'Reduction in total number of registered patients',
+    summary: 'The total number of registered patients in England has declined by 105,684 in October 2026 compared to the previous month as a result of ongoing work to address patient list inflation.',
+  },
+  {
+    id: '2026-10-oc-coverage',
+    month: 'October 2026',
+    months: ['July 2026', 'August 2026', 'September 2026', 'October 2026'],
+    datasets: ['online-consultations'],
+    title: 'Incomplete practice coverage',
+    summary: 'NHSE is aware of a technical issue with one of its suppliers where data has not been included for all practices since July 2026, and is working with the affected supplier to rectify it.',
+    detail: 'NHSE has not named the supplier, so practices it affects cannot be flagged individually. Figures for July to October 2026 may be understated for some practices.',
+  },
+  {
+    id: '2026-10-oc-incomplete',
+    month: 'October 2026',
+    datasets: ['online-consultations'],
+    title: 'Incomplete data for October',
+    summary: 'Partial submissions have been received from GP Triage, OneAdvanced, Silicon Practice and Smart General Practice for October 2026, so data for practices using these systems will be incomplete.',
+    affectedSuppliers: [/gp triage/i, /one\s*advanced|patchs/i, /silicon practice/i, /smart general practice/i],
+  },
 ]);
+
+const noteMonths = note => note.months || [note.month];
 
 /**
  * Notes for any of `months` that affect any of `datasets`, in publication order.
@@ -78,7 +107,8 @@ export function getNhsDataNotes({ months = [], datasets = NHS_DATA_DATASETS } = 
   const monthSet = new Set(months.filter(Boolean));
   const datasetSet = new Set(datasets);
   return NHS_DATA_NOTES.filter(note => (
-    monthSet.has(note.month) && note.datasets.some(dataset => datasetSet.has(dataset))
+    noteMonths(note).some(month => monthSet.has(month))
+    && note.datasets.some(dataset => datasetSet.has(dataset))
   ));
 }
 
