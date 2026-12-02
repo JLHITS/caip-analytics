@@ -8,6 +8,13 @@
 const ENDPOINT = '/api/caip-schedule';
 const FALLBACK_ERROR = 'Something went wrong. Please check your connection and try again.';
 
+// A practice's ODS code (A81002) or a PCN's dashboard code (PCN-U00351); the
+// same rule as the server's.
+const SCHEDULABLE_CODE = /^(?:[A-Z][0-9]{5}|PCN-U[0-9]{5})$/;
+
+/** Whether a monthly analysis can be set up for this practice or PCN code. */
+export const isSchedulableCode = code => SCHEDULABLE_CODE.test(String(code || ''));
+
 async function postJson(body) {
   let response;
   try {

@@ -139,12 +139,12 @@ const AboutModal = ({ isOpen, onClose, onOpenFeedback, timesUsed = 0, caipAnalys
             <div className="flex-1">
               <p className="text-sm font-semibold text-blue-900">Stay updated</p>
               <p className="text-xs text-blue-800/80 mt-0.5 mb-2 leading-relaxed">
-                Get an email when new monthly NHS data is released, or when we ship platform updates.
-                Unsubscribe any time.
+                Get your practice&rsquo;s CAIP Analysis by email each month when new NHS data is released,
+                with what changed and any platform news. Unsubscribe any time.
               </p>
               <SubscribeButton
                 signupSource="about-modal"
-                label="Subscribe by email"
+                label="Get the monthly CAIP Analysis"
               />
             </div>
           </div>

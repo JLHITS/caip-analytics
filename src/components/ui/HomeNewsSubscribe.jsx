@@ -158,7 +158,7 @@ const NewsPanel = () => {
           <SubscribeButton
             signupSource="home-news-panel"
             variant="link"
-            label="Get these by email"
+            label="Get news in your monthly email"
             className="!text-amber-900 hover:!text-amber-950"
           />
         </div>
@@ -181,20 +181,20 @@ const SubscribePanel = () => {
             <Bell size={17} />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-slate-900 leading-tight">CAIP.app updates &amp; news</h3>
+            <h3 className="text-sm font-bold text-slate-900 leading-tight">Your monthly CAIP Analysis</h3>
             <p className="text-[11px] text-slate-600 leading-tight">One email when new monthly data lands</p>
           </div>
         </div>
 
         <p className="text-xs text-slate-600 leading-relaxed mb-3">
-          Tell us your NHS email and your practice. When NHS England publishes the next month of data, we&rsquo;ll
-          send you a link straight into your dashboard, a one-tap AI analysis on the latest figures, and any
-          platform news. Unsubscribe in one click.
+          Choose your practice and confirm your NHS email. Each time NHS England publishes a new month of data,
+          we&rsquo;ll email you your practice&rsquo;s CAIP Analysis: the figures, what they mean, what changed
+          since last month, and any platform news. Colleagues can join the same practice. Stop in one click.
         </p>
 
         <SubscribeButton
           signupSource="home-news-subscribe"
-          label="Subscribe to CAIP.app"
+          label="Get the monthly CAIP Analysis"
           className="w-full justify-center"
         />
 

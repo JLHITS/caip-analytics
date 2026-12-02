@@ -12,12 +12,23 @@ import process from 'node:process';
 import { buildCAIPPrompts, getPreviousMonths } from '../../src/utils/caipAnalysisPrompt.js';
 import {
   appendHistoricalMetrics,
+  buildPcnAggregates,
+  buildPcnMemberSummaries,
+  buildPcnWorkforceRecord,
+  calculateCaipPcnWorkforceMetrics,
   calculateCaipPracticeMetrics,
   calculateCaipWorkforceMetrics,
   calculateNationalUrgency,
+  collectPcnNationalArrays,
   collectPracticeNationalArrays,
   createHistoricalMetricBuckets,
 } from '../../src/utils/caipAnalysisInputs.js';
+import {
+  PCN_ODS_PREFIX,
+  aggregateAppointmentRecord,
+  aggregateOCRecord,
+  aggregateTelephonyRecord,
+} from '../../src/utils/pcnAggregation.js';
 import { calculatePracticeMetrics } from '../../src/utils/demandCapacityMetrics.js';
 import {
   hydrateAppointmentTrendRecord,
@@ -100,7 +111,13 @@ const byOds = practices => new Map((practices || []).map(practice => [practice.o
  * months before it. Telephony, online consultation and workforce data are used
  * only when published for that exact month, as on the dashboard.
  */
-export async function loadCaipNationalContext({ month, origin = getDataOrigin(), fetchImpl = fetch } = {}) {
+export async function loadCaipNationalContext({
+  month,
+  origin = getDataOrigin(),
+  fetchImpl = fetch,
+  // Prior months feed the prompt's trends; figures alone don't need them.
+  includeHistory = true,
+} = {}) {
   const fetchJson = createFetchJson(origin, fetchImpl);
   const [appointmentsIndex, telephonyIndex, ocIndex, workforceIndex] = await Promise.all([
     fetchJson(INDEX_PATHS.appointments),
@@ -128,7 +145,7 @@ export async function loadCaipNationalContext({ month, origin = getDataOrigin(),
 
   // Prior months come from the compact trend artifacts, exactly as the
   // dashboard's practice history does.
-  const history = await Promise.all(getPreviousMonths(label, 3).map(async (historyLabel) => {
+  const history = await Promise.all((includeHistory ? getPreviousMonths(label, 3) : []).map(async (historyLabel) => {
     const historyId = monthLabelToIso(historyLabel);
     const appointmentTrend = entryFor(appointmentsIndex, historyId)?.trend;
     const telephonyTrend = entryFor(telephonyIndex, historyId)?.trend;
@@ -153,6 +170,7 @@ export async function loadCaipNationalContext({ month, origin = getDataOrigin(),
   return {
     month: label,
     monthId,
+    practices: appointments.practices,
     practiceByOds: byOds(appointments.practices),
     telephonyByOds,
     ocByOds,
@@ -183,45 +201,174 @@ function historicalMetricsFor(context, odsCode) {
   return buckets;
 }
 
-/**
- * The prompts for one practice, plus the figures that sit beside the findings
- * in the emailed report. Null when the practice is not in this month's data
- * (for example it has closed or merged).
- */
-export function buildPracticeAnalysisRequest(context, odsCode) {
-  const ods = String(odsCode || '').trim().toUpperCase();
-  const practice = context.practiceByOds.get(ods);
-  if (!practice) return null;
+/** True for a PCN's dashboard code (PCN-U00351) rather than a practice's ODS code. */
+export const isPcnEntityCode = code => String(code || '').startsWith(PCN_ODS_PREFIX);
 
-  const telephony = context.telephonyByOds.get(ods) || null;
-  const oc = context.ocByOds.get(ods) || null;
-  const metrics = { ...practice, ...calculateCaipPracticeMetrics(practice, telephony, oc, context.month) };
-  const workforceMetrics = calculateCaipWorkforceMetrics(context.workforceByOds.get(ods), context.month);
+// Pooled PCN records and PCN-level distributions, built once per context and
+// only when a PCN is actually analysed.
+const pcnDataCache = new WeakMap();
+
+function pcnDataFor(context) {
+  let data = pcnDataCache.get(context);
+  if (!data) {
+    const practices = context.practices || [...context.practiceByOds.values()];
+    const aggregates = buildPcnAggregates({
+      practices,
+      telephonyByOds: context.telephonyByOds,
+      ocByOds: context.ocByOds,
+      month: context.month,
+    });
+    data = {
+      byCode: new Map(aggregates.map(record => [record.odsCode, record])),
+      nationalArrays: collectPcnNationalArrays({ practices, pcnAggregates: aggregates, workforceByOds: context.workforceByOds }),
+    };
+    pcnDataCache.set(context, data);
+  }
+  return data;
+}
+
+// The dashboard's PCN history: each prior month's member practices pooled from
+// the compact trend artifacts, as src/data/nationalDataRepository.js does.
+function pcnHistoricalMetricsFor(context, pcnCode) {
+  const buckets = createHistoricalMetricBuckets();
+  const meta = { pcnCode, pcnName: pcnCode };
+  context.history.forEach(({ label, appointments, telephony, oc }) => {
+    if (!appointments) return;
+    const members = Object.entries(appointments)
+      .filter(([, packed]) => String(packed[0] || '').toUpperCase() === pcnCode)
+      .map(([odsCode, packed]) => hydrateAppointmentTrendRecord(odsCode, packed));
+    if (members.length === 0) return;
+    const record = aggregateAppointmentRecord(members, meta);
+    const telephonyRecord = aggregateTelephonyRecord(record.memberOdsCodes.map(odsCode => (
+      telephony?.[odsCode] ? hydrateTelephonyTrendRecord(odsCode, telephony[odsCode]) : null
+    )), meta);
+    const ocRecord = aggregateOCRecord(record.memberOdsCodes.map(odsCode => (
+      oc?.[odsCode] ? hydrateOnlineConsultationsTrendRecord(odsCode, oc[odsCode]) : null
+    )), meta);
+    const metrics = calculatePracticeMetrics(record, telephonyRecord, ocRecord, record.listSize || null, label);
+    appendHistoricalMetrics(buckets, metrics, record.listSize || null);
+  });
+  return buckets;
+}
+
+/** The figures a prompt or report is built from for one practice or PCN, or null if it isn't in the data. */
+function entityInputs(context, code) {
+  const id = String(code || '').trim().toUpperCase();
+  if (isPcnEntityCode(id)) {
+    const { byCode, nationalArrays } = pcnDataFor(context);
+    const record = byCode.get(id);
+    if (!record || !record.pcnCode) return null;
+    const workforceMetrics = calculateCaipPcnWorkforceMetrics(buildPcnWorkforceRecord({
+      memberOdsCodes: record.memberOdsCodes,
+      workforceByOds: context.workforceByOds,
+      pcnCode: record.pcnCode,
+      pcnName: record.pcnName,
+    }), context.month);
+    return {
+      id,
+      entityType: 'pcn',
+      name: record.gpName || id,
+      pcnName: record.pcnName || '',
+      icbName: record.icbName || record.subICBName || '',
+      metrics: record,
+      nationalArrays,
+      workforceMetrics,
+    };
+  }
+
+  const practice = context.practiceByOds.get(id);
+  if (!practice) return null;
+  const telephony = context.telephonyByOds.get(id) || null;
+  const oc = context.ocByOds.get(id) || null;
+  return {
+    id,
+    entityType: 'practice',
+    name: practice.gpName || id,
+    pcnName: practice.pcnName || '',
+    icbName: oc?.icbName || telephony?.icbName || practice.icbName || practice.subICBName || '',
+    practice,
+    metrics: { ...practice, ...calculateCaipPracticeMetrics(practice, telephony, oc, context.month) },
+    nationalArrays: context.nationalArrays,
+    workforceMetrics: calculateCaipWorkforceMetrics(context.workforceByOds.get(id), context.month),
+  };
+}
+
+const toEntries = evidence => evidence.map(({ key, value, percentile }) => ({ key, value, percentile }));
+
+// calculatePercentile sorts its input on every call; handing it arrays that are
+// already sorted makes that a linear pass, which matters when the figures for
+// every archived analysis are worked out in one go. Results are unchanged.
+const sortedArraysCache = new WeakMap();
+
+function sortedArrays(nationalArrays) {
+  let sorted = sortedArraysCache.get(nationalArrays);
+  if (!sorted) {
+    sorted = Object.fromEntries(Object.entries(nationalArrays || {}).map(([key, values]) => (
+      [key, Array.isArray(values) ? [...values].sort((a, b) => a - b) : values]
+    )));
+    sortedArraysCache.set(nationalArrays, sorted);
+  }
+  return sorted;
+}
+
+/**
+ * The figures that sit beside the findings for one practice or PCN this
+ * month, as bare { key, value, percentile } entries. Null when it isn't in the
+ * data.
+ */
+export function buildEntityEvidence(context, code) {
+  const inputs = entityInputs(context, code);
+  if (!inputs) return null;
+  return toEntries(buildAnalysisEvidence(inputs.metrics, sortedArrays(inputs.nationalArrays), inputs.workforceMetrics));
+}
+
+/**
+ * The prompts for one practice or PCN, plus the figures that sit beside the
+ * findings in the emailed report. Null when it is not in this month's data
+ * (for example a practice that has closed or merged).
+ */
+export function buildEntityAnalysisRequest(context, code) {
+  const inputs = entityInputs(context, code);
+  if (!inputs) return null;
+  const { metrics, nationalArrays, workforceMetrics } = inputs;
+  const isPcn = inputs.entityType === 'pcn';
 
   const { systemPrompt, userPrompt } = buildCAIPPrompts({
-    practiceName: practice.gpName,
-    listSize: metrics.listSize || practice.listSize,
+    practiceName: isPcn ? metrics.gpName : inputs.practice.gpName,
+    listSize: isPcn ? metrics.listSize : (metrics.listSize || inputs.practice.listSize),
     metrics,
-    nationalArrays: context.nationalArrays,
-    historicalMetrics: historicalMetricsFor(context, ods),
+    nationalArrays,
+    historicalMetrics: isPcn ? pcnHistoricalMetricsFor(context, metrics.pcnCode) : historicalMetricsFor(context, inputs.id),
     workforceMetrics,
     nationalUrgency: context.nationalUrgency,
     hasTelephonyData: metrics.hasTelephonyData,
     hasOCData: metrics.hasOCData,
     hasWorkforceData: Boolean(workforceMetrics),
+    ...(isPcn ? {
+      entityType: 'pcn',
+      memberSummaries: buildPcnMemberSummaries({
+        memberOdsCodes: metrics.memberOdsCodes,
+        practiceByOds: context.practiceByOds,
+        telephonyByOds: context.telephonyByOds,
+        ocByOds: context.ocByOds,
+        workforceByOds: context.workforceByOds,
+        month: context.month,
+      }),
+    } : {}),
   });
 
-  const evidence = buildAnalysisEvidence(metrics, context.nationalArrays, workforceMetrics)
-    .map(({ key, value, percentile }) => ({ key, value, percentile }));
-
   return {
-    odsCode: ods,
-    practiceName: practice.gpName || ods,
-    pcnName: practice.pcnName || '',
-    icbName: oc?.icbName || telephony?.icbName || practice.icbName || practice.subICBName || '',
+    odsCode: inputs.id,
+    entityType: inputs.entityType,
+    practiceName: inputs.name,
+    pcnName: inputs.pcnName,
+    icbName: inputs.icbName,
     month: context.month,
     systemPrompt,
     userPrompt,
-    evidence,
+    evidence: toEntries(buildAnalysisEvidence(metrics, nationalArrays, workforceMetrics)),
   };
 }
+
+/** Kept for callers written before PCN support; the same as buildEntityAnalysisRequest. */
+export const buildPracticeAnalysisRequest = buildEntityAnalysisRequest;

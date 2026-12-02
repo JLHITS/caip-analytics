@@ -8,6 +8,8 @@ import {
 import { sendBatch, getAppUrl } from './_lib/sendEmail.js';
 import { monthlyUpdateEmail } from './_lib/emailTemplates.js';
 import { listActiveNewsAdmin } from './_lib/newsStoreAdmin.js';
+import { getAdminDb } from './_lib/firebaseAdmin.js';
+import { listActiveSubscriptions } from './_lib/caipScheduleStore.js';
 import { loadPracticeNameMap, resolvePracticeName } from './_lib/practiceNames.js';
 
 const FAILURE_LOG_CAP = 50;
@@ -36,12 +38,20 @@ export default async function handler(req, res) {
   }
 
   try {
-    const recipients = await listVerifiedSubscribers();
+    // People who also get the monthly CAIP Analysis for the same practice skip
+    // this email: theirs announces the new data and carries the same news.
+    const [verified, caipSubscriptions] = await Promise.all([
+      listVerifiedSubscribers(),
+      listActiveSubscriptions(getAdminDb()),
+    ]);
+    const analysisRecipients = new Set(caipSubscriptions.map(sub => `${sub.email}|${sub.odsCode}`));
+    const recipients = verified.filter(sub => !analysisRecipients.has(`${sub.email}|${sub.odsCode}`));
+    const skippedForAnalysis = verified.length - recipients.length;
     const targeted = recipients.length;
     const genericVariants = recipients.filter(r => !r.odsCode).length;
 
     if (dryRun) {
-      return res.status(200).json({ dryRun: true, targeted, genericVariants });
+      return res.status(200).json({ dryRun: true, targeted, genericVariants, skippedForAnalysis });
     }
 
     const newsItems = await listActiveNewsAdmin();
@@ -63,7 +73,7 @@ export default async function handler(req, res) {
         newsItemsIncluded: newsItems.length,
       });
       await updateDispatch(dispatchId, {});
-      return res.status(200).json({ dispatchId, targeted: 0, sent: 0, failed: 0, genericVariants: 0 });
+      return res.status(200).json({ dispatchId, targeted: 0, sent: 0, failed: 0, genericVariants: 0, skippedForAnalysis });
     }
 
     const dispatchId = await logDispatch({
@@ -122,6 +132,7 @@ export default async function handler(req, res) {
       sent: result.sent,
       failed: result.failed,
       genericVariants,
+      skippedForAnalysis,
       newsItemsIncluded: newsItems.length,
       failures: result.failures,
     });

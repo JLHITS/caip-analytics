@@ -19,8 +19,9 @@ import { findSimilarPractices } from '../utils/comparisonUtils';
 import MetricCard from './ui/MetricCard';
 import Toast from './ui/Toast';
 import NationalLoader from './ui/NationalLoader';
-import SubscribeButton from './ui/SubscribeButton';
 import NhsDataNotes from './ui/NhsDataNotes';
+import AnalysisAtAGlance from './analysis/AnalysisAtAGlance';
+import PreviousAnalysisDialog from './analysis/PreviousAnalysisDialog';
 import NationalTelephony from './NationalTelephony';
 import NationalOnlineConsultations from './NationalOnlineConsultations';
 import NationalWorkforce from './NationalWorkforce';
@@ -40,7 +41,6 @@ import {
 import {
   calculatePracticeMetrics,
   calculateNetworkAverages,
-  collectNationalMetricArrays,
   formatMetricValue,
   DEMAND_CAPACITY_METRICS,
   forecastValues,
@@ -53,25 +53,34 @@ import {
 } from '../utils/caipAnalysisPrompt';
 import {
   appendHistoricalMetrics,
+  buildPcnAggregates,
+  buildPcnMemberSummaries,
+  buildPcnWorkforceRecord,
+  calculateCaipPcnWorkforceMetrics,
   calculateCaipPracticeMetrics,
   calculateNationalUrgency,
+  collectPcnNationalArrays,
   collectPracticeNationalArrays,
   createHistoricalMetricBuckets,
 } from '../utils/caipAnalysisInputs';
 import {
   saveAnalysis,
   checkAnalysisStatus,
+  loadArchivedAnalysis,
   PROMPT_VERSION,
   ENTIRE_TIMEFRAME_ANALYSIS_KEY,
 } from '../utils/caipAnalysisStorage';
+import { previousMonthLabel } from '../utils/caipAnalysisHistory';
 import { buildAnalysisEmailEvidence, emailCaipAnalysis } from '../utils/caipAnalysisEmail';
-import { fetchPracticeScheduleStatus } from '../utils/caipSchedule';
+import { fetchPracticeScheduleStatus, isSchedulableCode } from '../utils/caipSchedule';
+import { METRIC_SOURCES } from '../constants/caipMetricSources';
 import {
   MONTHS_ORDERED,
   MONTHS_NEWEST_FIRST,
 } from '../assets/appt/index.js';
 import { resolveTimeRangeMonths, snapshotMonthFor } from '../utils/nationalTimeRange';
 import {
+  PCN_ODS_PREFIX,
   buildPcnDirectory,
   getPcnMembers,
   searchPcns,
@@ -484,6 +493,11 @@ const NationalDemandCapacity = ({
   // Monthly scheduled analysis for the selected practice (no personal details).
   const [scheduleStatus, setScheduleStatus] = useState(null);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
+  // Last month's analysis, archived when this month's data refresh was confirmed.
+  const [previousAnalysis, setPreviousAnalysis] = useState(null);
+  const [showPreviousAnalysis, setShowPreviousAnalysis] = useState(false);
+  // The saved analysis in brief, and how its figures moved since last month.
+  const [analysisInsights, setAnalysisInsights] = useState(null);
   // Bumped to re-read the saved analysis when a scheduled one finishes.
   const [analysisRefreshToken, setAnalysisRefreshToken] = useState(0);
   const aiRequestGenerationRef = useRef(0);
@@ -733,6 +747,30 @@ const NationalDemandCapacity = ({
         // before loading exactly one additional full snapshot.
         let targetMonth = MONTHS_NEWEST_FIRST[0];
         let monthData = await loadMonthData(targetMonth, { signal });
+
+        // A PCN link (PCN-U00351, as in emailed PCN analyses) opens the PCN as
+        // it is in the latest month.
+        if (normalizedOds.startsWith(PCN_ODS_PREFIX)) {
+          const pcnCode = normalizedOds.slice(PCN_ODS_PREFIX.length);
+          const members = getPcnMembers(monthData, pcnCode);
+          if (signal.aborted) return;
+          settled = true;
+          if (members.length === 0) {
+            setToast({ type: 'error', message: `PCN ${pcnCode} was not found in the latest appointment data` });
+            return;
+          }
+          const aggregate = aggregateAppointmentRecord(members, {
+            pcnCode,
+            pcnName: members[0].pcnName,
+            subICBCode: members[0].subICBCode,
+            subICBName: members[0].subICBName,
+          });
+          setSelectedMonth(targetMonth);
+          setSelectedPractice(aggregate);
+          if (setSharedPractice) setSharedPractice(aggregate);
+          return;
+        }
+
         let practice = monthData?.practices?.find(
           item => item.odsCode?.toUpperCase() === normalizedOds,
         );
@@ -789,7 +827,7 @@ const NationalDemandCapacity = ({
         deepLinkSelectionAttemptRef.current = null;
       }
     };
-  }, [initialOdsCode, selectedPractice, handleSelectPractice, loadMonthData]);
+  }, [initialOdsCode, selectedPractice, handleSelectPractice, loadMonthData, setSharedPractice]);
 
   // ========================================
   // CALCULATED METRICS
@@ -844,43 +882,13 @@ const NationalDemandCapacity = ({
     if (!isPcnSelected) return [];
     const currentData = appointmentData[selectedMonth];
     if (!currentData?.practices) return [];
-
-    // Group member practices by PCN code
-    const byPcn = new Map();
-    currentData.practices.forEach(p => {
-      const code = (p.pcnCode || '').trim();
-      if (!code) return;
-      if (!byPcn.has(code)) byPcn.set(code, []);
-      byPcn.get(code).push(p);
+    // Shared with the scheduled monthly analyses (src/utils/caipAnalysisInputs.js).
+    return buildPcnAggregates({
+      practices: currentData.practices,
+      telephonyByOds,
+      ocByOds,
+      month: selectedMonth,
     });
-
-    const records = [];
-    byPcn.forEach((members, code) => {
-      const supplementalMember = members
-        .map(member => ocByOds.get(member.odsCode) || telephonyByOds.get(member.odsCode))
-        .find(Boolean);
-      const meta = {
-        pcnCode: code,
-        pcnName: members[0].pcnName,
-        subICBCode: members[0].subICBCode,
-        subICBName: members[0].subICBName,
-        icbCode: supplementalMember?.icbCode || '',
-        icbName: supplementalMember?.icbName || '',
-      };
-      const apptRec = aggregateAppointmentRecord(members, meta);
-      const telRec = aggregateTelephonyRecord(members.map(m => telephonyByOds.get(m.odsCode)), meta);
-      const ocRec = aggregateOCRecord(members.map(m => ocByOds.get(m.odsCode)), meta);
-      const metrics = calculatePracticeMetrics(apptRec, telRec, ocRec, apptRec.listSize, selectedMonth);
-      metrics.ocClinicalSubmissions = ocRec ? (ocRec.clinicalSubmissions ?? 0) : null;
-      records.push({
-        ...apptRec,
-        ...metrics,
-        telephony: telRec,
-        oc: ocRec,
-      });
-    });
-
-    return records;
   }, [isPcnSelected, appointmentData, selectedMonth, telephonyByOds, ocByOds]);
 
   // Map of pcnCode -> aggregate record for quick lookup
@@ -1073,15 +1081,15 @@ const NationalDemandCapacity = ({
 
   const caipAnalysisDisabledReason = !selectedPractice
     ? 'Select a practice first'
-    : isPcnSelected
-      ? 'AI analysis is available for individual practices'
-      : workforceLoading
-        ? 'Waiting for workforce data...'
-        : hasExistingAnalysis
-          ? 'View Analysis'
-          : 'Generate AI Analysis';
+    : workforceLoading
+      ? 'Waiting for workforce data...'
+      : hasExistingAnalysis
+        ? 'View Analysis'
+        : 'Generate AI Analysis';
 
-  const isCAIPAnalysisDisabled = isAiLoading || !selectedPractice || workforceLoading || isPcnSelected;
+  // PCNs are analysed from their pooled figures, against other PCNs.
+  const isCAIPAnalysisDisabled = isAiLoading || !selectedPractice || workforceLoading;
+  const analysisEntityLabel = isPcnSelected ? 'PCN' : 'practice';
 
   // Single-month figures describe the newest month inside the range.
   useEffect(() => {
@@ -1523,15 +1531,21 @@ const NationalDemandCapacity = ({
   // Aggregate workforce record for the selected PCN (member practices summed)
   const pcnWorkforceRecord = useMemo(() => {
     if (!isPcnSelected || currentPcnMemberOdsCodes.length === 0) return null;
-    const members = currentPcnMemberOdsCodes
-      .map(ods => workforceByOds.get(ods))
-      .filter(Boolean);
-    if (members.length === 0) return null;
-    return aggregateWorkforceRecord(members, {
+    return buildPcnWorkforceRecord({
+      memberOdsCodes: currentPcnMemberOdsCodes,
+      workforceByOds,
       pcnCode: selectedPractice.pcnCode,
       pcnName: currentPcnAggregate?.pcnName || selectedPractice.pcnName,
     });
   }, [isPcnSelected, currentPcnMemberOdsCodes, currentPcnAggregate, selectedPractice, workforceByOds]);
+
+  // The workforce figures a CAIP Analysis uses: the Workforce tab's for a
+  // practice, the pooled totals for a PCN (both only for the selected month).
+  const pcnAnalysisWorkforceMetrics = useMemo(
+    () => (isPcnSelected ? calculateCaipPcnWorkforceMetrics(pcnWorkforceRecord, selectedMonth) : null),
+    [isPcnSelected, pcnWorkforceRecord, selectedMonth],
+  );
+  const analysisWorkforceMetrics = isPcnSelected ? pcnAnalysisWorkforceMetrics : workforceMetrics;
 
   // Aggregate telephony record for the selected PCN
   const pcnTelephonyRecord = useMemo(() => {
@@ -1669,36 +1683,11 @@ const NationalDemandCapacity = ({
 
     // When a PCN is selected, percentiles compare against the other PCNs.
     if (isPcnSelected) {
-      const baseArrays = collectNationalMetricArrays(pcnAggregates);
-
-      // Per-PCN workforce ratios (patients per GP/clinical WTE)
-      const patientsPerGpWteArray = [];
-      const patientsPerClinicalWteArray = [];
-      if (workforceByOds.size > 0) {
-        const wfByPcn = new Map();
-        currentData.practices.forEach(p => {
-          const code = (p.pcnCode || '').trim();
-          if (!code) return;
-          const wf = workforceByOds.get(p.odsCode);
-          if (!wf) return;
-          if (!wfByPcn.has(code)) wfByPcn.set(code, []);
-          wfByPcn.get(code).push(wf);
-        });
-        wfByPcn.forEach(members => {
-          const agg = aggregateWorkforceRecord(members);
-          const listSize = agg?.listSize || 0;
-          const gpWte = agg?.workforce?.totals?.totalWteGP || 0;
-          const clinicalWte = agg?.workforce?.totals?.totalWteClinical || 0;
-          if (gpWte >= 0.5 && listSize >= 1000) patientsPerGpWteArray.push(listSize / gpWte);
-          if (gpWte >= 0.5 && clinicalWte > 0 && listSize >= 1000) patientsPerClinicalWteArray.push(listSize / clinicalWte);
-        });
-      }
-
-      return {
-        ...baseArrays,
-        patientsPerGpWte: patientsPerGpWteArray,
-        patientsPerClinicalWte: patientsPerClinicalWteArray,
-      };
+      return collectPcnNationalArrays({
+        practices: currentData.practices,
+        pcnAggregates,
+        workforceByOds,
+      });
     }
 
     // Shared with the scheduled monthly analyses (src/utils/caipAnalysisInputs.js).
@@ -1778,8 +1767,48 @@ const NationalDemandCapacity = ({
   // Monthly schedule status for the selected practice. While this month's
   // scheduled analysis is still being prepared, check back every two minutes and
   // load the analysis as soon as it is saved.
-  const scheduleOdsCode = selectedPractice && !selectedPractice.isPcnAggregate ? selectedPractice.odsCode : null;
+  const scheduleOdsCode = isSchedulableCode(selectedPractice?.odsCode) ? selectedPractice.odsCode : null;
   const scheduledRunStatus = scheduleStatus?.currentRun?.status || null;
+
+  // Last month's analysis for this practice or PCN, if one was archived when
+  // this month's data refresh was confirmed.
+  const previousAnalysisMonth = previousMonthLabel(savedAnalysis?.month || selectedMonth);
+  useEffect(() => {
+    setPreviousAnalysis(null);
+    setShowPreviousAnalysis(false);
+    const code = selectedPractice?.odsCode;
+    if (!code || !previousAnalysisMonth) return undefined;
+    let cancelled = false;
+    loadArchivedAnalysis(code, previousAnalysisMonth).then((archived) => {
+      if (!cancelled) setPreviousAnalysis(archived);
+    });
+    return () => { cancelled = true; };
+  }, [selectedPractice?.odsCode, previousAnalysisMonth]);
+
+  // The saved analysis in brief, and how this month's figures moved against
+  // those behind last month's. The presentation module (and its markdown
+  // parser) loads on demand, as the report itself does.
+  const comparableAnalysisMonth = savedAnalysis?.month === selectedMonth ? selectedMonth : null;
+  useEffect(() => {
+    if (!aiReport) {
+      setAnalysisInsights(null);
+      return undefined;
+    }
+    let cancelled = false;
+    import('../utils/nationalAnalysisPresentation').then(({ buildAnalysisEvidence, compareAnalysisEvidence, summariseAnalysis }) => {
+      if (cancelled) return;
+      let changes = null;
+      if (comparableAnalysisMonth && previousAnalysis?.evidence?.length && practiceMetrics) {
+        const current = buildAnalysisEvidence(practiceMetrics, nationalMetricArrays, analysisWorkforceMetrics);
+        const rows = compareAnalysisEvidence(previousAnalysis.evidence, current);
+        if (rows.length) changes = { month: previousAnalysis.month, rows };
+      }
+      setAnalysisInsights({ digest: summariseAnalysis(aiReport), changes });
+    }).catch(() => {
+      if (!cancelled) setAnalysisInsights(null);
+    });
+    return () => { cancelled = true; };
+  }, [aiReport, comparableAnalysisMonth, previousAnalysis, practiceMetrics, nationalMetricArrays, analysisWorkforceMetrics]);
   useEffect(() => {
     setScheduleStatus(null);
     if (!scheduleOdsCode) return undefined;
@@ -1854,6 +1883,7 @@ const NationalDemandCapacity = ({
     setShowAIConsent(false);
     setShowEmailModal(false);
     setShowScheduleModal(false);
+    setShowPreviousAnalysis(false);
     setPendingAnalysisEmail(null);
 
     return () => {
@@ -1931,18 +1961,31 @@ const NationalDemandCapacity = ({
         );
       });
 
-      // Build system + user prompts (split for OpenAI prompt caching)
+      // Build system + user prompts (split for OpenAI prompt caching). A PCN is
+      // analysed from its pooled figures, with each member practice's own.
+      const isPcnAnalysis = Boolean(analysisPractice.isPcnAggregate);
       const { systemPrompt, userPrompt } = buildCAIPPrompts({
         practiceName: analysisPractice.gpName,
         listSize: analysisMetrics.listSize || analysisPractice.listSize,
         metrics: analysisMetrics,
         nationalArrays: nationalMetricArrays,
         historicalMetrics,
-        workforceMetrics: workforceMetrics,
+        workforceMetrics: analysisWorkforceMetrics,
         nationalUrgency,
         hasTelephonyData: analysisMetrics.hasTelephonyData,
         hasOCData: analysisMetrics.hasOCData,
-        hasWorkforceData: Boolean(workforceMetrics),
+        hasWorkforceData: Boolean(analysisWorkforceMetrics),
+        ...(isPcnAnalysis ? {
+          entityType: 'pcn',
+          memberSummaries: buildPcnMemberSummaries({
+            memberOdsCodes: analysisPractice.memberOdsCodes || [],
+            practiceByOds: new Map((appointmentData[analysisMonth]?.practices || []).map(item => [item.odsCode, item])),
+            telephonyByOds,
+            ocByOds,
+            workforceByOds,
+            month: analysisMonth,
+          }),
+        } : {}),
       });
 
       // Call OpenAI via server-side API route. Practice context is sent so a
@@ -1996,7 +2039,7 @@ const NationalDemandCapacity = ({
           if (!savedSuccessfully) {
             throw new Error('It could not be saved for emailing. Please try again shortly.');
           }
-          const evidence = await buildAnalysisEmailEvidence(analysisMetrics, nationalMetricArrays, workforceMetrics);
+          const evidence = await buildAnalysisEmailEvidence(analysisMetrics, nationalMetricArrays, analysisWorkforceMetrics);
           await emailCaipAnalysis({
             to: emailTo,
             odsCode: analysisPractice.odsCode,
@@ -2063,8 +2106,12 @@ const NationalDemandCapacity = ({
     practiceMetrics,
     nationalMetricArrays,
     nationalUrgency,
-    workforceMetrics,
+    analysisWorkforceMetrics,
     selectedMonth,
+    appointmentData,
+    telephonyByOds,
+    ocByOds,
+    workforceByOds,
     requestEntityAppointmentSeries,
     buildSeriesMetricPoint,
   ]);
@@ -2077,7 +2124,7 @@ const NationalDemandCapacity = ({
     }
     const evidenceMonth = savedAnalysis.month && savedAnalysis.month === selectedMonth ? selectedMonth : null;
     const evidence = evidenceMonth
-      ? await buildAnalysisEmailEvidence(practiceMetrics, nationalMetricArrays, workforceMetrics)
+      ? await buildAnalysisEmailEvidence(practiceMetrics, nationalMetricArrays, analysisWorkforceMetrics)
       : [];
     await emailCaipAnalysis({
       to,
@@ -2087,12 +2134,25 @@ const NationalDemandCapacity = ({
       evidenceMonth,
     });
     trackEvent('caip_analysis_emailed', { ods_code: selectedPractice.odsCode, trigger: 'manual' });
-  }, [selectedPractice, savedAnalysis, selectedMonth, practiceMetrics, nationalMetricArrays, workforceMetrics]);
+  }, [selectedPractice, savedAnalysis, selectedMonth, practiceMetrics, nationalMetricArrays, analysisWorkforceMetrics]);
 
   // ========================================
   // APPOINTMENT SUB-TABS
   // ========================================
   const [appointmentSubTab, setAppointmentSubTab] = useState('overview');
+
+  // A figure in the CAIP Analysis opens the tab (and appointments sub-tab)
+  // that charts it, so the analysis always leads back to the data.
+  const subTabBarRef = useRef(null);
+  const handleOpenMetric = useCallback((metricKey) => {
+    const source = METRIC_SOURCES[metricKey];
+    if (!source) return;
+    setShowPreviousAnalysis(false);
+    setActiveSubTab(source.tab);
+    if (source.subTab) setAppointmentSubTab(source.subTab);
+    trackEvent('caip_analysis_figure_opened', { metric: metricKey, tab: source.tab });
+    requestAnimationFrame(() => subTabBarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, []);
 
   // Note: the 'leaderboards' sub-tab is intentionally hidden. Its render block is
   // kept below so it can be restored by adding the entry back to this list.
@@ -2526,16 +2586,19 @@ const NationalDemandCapacity = ({
                   {isBookmarked ? <Star size={20} fill="currentColor" /> : <StarOff size={20} />}
                 </button>
               )}
-              {!isPcnSelected && (
-                <div title="Subscribe to CAIP.app updates &amp; news for this practice">
-                  <SubscribeButton
-                    odsCode={selectedPractice.odsCode}
-                    practiceName={selectedEntityForMonth.gpName}
-                    signupSource="practice-dashboard"
-                    label="Subscribe"
-                    className="!border-white/30 !bg-white/15 !text-white hover:!bg-white/25"
-                  />
-                </div>
+              {scheduleOdsCode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowScheduleModal(true);
+                    trackEvent('caip_schedule_opened', { ods_code: scheduleOdsCode, source: 'header' });
+                  }}
+                  title={`Get this ${analysisEntityLabel}’s CAIP Analysis by email every month`}
+                  className="inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg border border-white/30 bg-white/15 text-white hover:bg-white/25 transition-colors"
+                >
+                  <Mail size={16} aria-hidden="true" />
+                  {scheduleStatus?.scheduled ? 'Join monthly emails' : 'Subscribe'}
+                </button>
               )}
               <button
                 onClick={() => { setSelectedPractice(null); setSearchQuery(''); }}
@@ -2779,8 +2842,12 @@ const NationalDemandCapacity = ({
                       ? `This usually takes up to a minute. It will be emailed to ${pendingAnalysisEmail} as soon as it’s ready — please keep this page open until then.`
                       : 'This usually takes up to a minute. Please stay on this page — the button is locked until it finishes.'
                     : hasExistingAnalysis
-                      ? 'View the AI-written summary of this practice’s demand & capacity across all data sources.'
-                      : 'Get an AI-written summary of this practice’s demand & capacity across appointments, telephony, online consultations and workforce.'}
+                      ? (analysisInsights?.digest?.overall
+                        ? <span className="line-clamp-2">“{analysisInsights.digest.overall}”</span>
+                        : `View the AI-written summary of this ${analysisEntityLabel}’s demand & capacity across all data sources.`)
+                      : isPcnSelected
+                        ? 'Get an AI-written summary of this PCN’s pooled demand & capacity, benchmarked against every PCN in England, with each member practice’s figures.'
+                        : 'Get an AI-written summary of this practice’s demand & capacity across appointments, telephony, online consultations and workforce.'}
                 </div>
               </div>
 
@@ -2856,16 +2923,28 @@ const NationalDemandCapacity = ({
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-indigo-950">
                     {scheduleStatus?.scheduled
-                      ? 'Monthly CAIP Analysis is set up for this practice'
+                      ? `Monthly CAIP Analysis is set up for this ${analysisEntityLabel}`
                       : 'Get this analysis emailed to you every month'}
                   </p>
                   <p className="mt-0.5 text-xs text-indigo-900/75">
                     {['preparing', 'sending'].includes(scheduledRunStatus) && !hasExistingAnalysis
-                      ? `The ${scheduleStatus.currentRun.month} analysis is being prepared for this practice and will appear here automatically, usually within a few hours. You can still generate it now.`
+                      ? `The ${scheduleStatus.currentRun.month} analysis is being prepared for this ${analysisEntityLabel} and will appear here automatically, usually within a few hours. You can still generate it now.`
                       : scheduleStatus?.scheduled
                         ? 'Colleagues receive a fresh analysis by email whenever NHS England publishes new data. Add your NHS email to join them; it’s still generated only once.'
-                        : 'A fresh analysis lands in your NHS inbox whenever NHS England publishes new data. Free, and you can stop any time.'}
+                        : 'A fresh analysis, with what changed since last month and any CAIP.app news, lands in your NHS inbox whenever NHS England publishes new data. Free, and you can stop any time.'}
                   </p>
+                  {!hasExistingAnalysis && previousAnalysis && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPreviousAnalysis(true);
+                        trackEvent('caip_previous_analysis_opened', { ods_code: scheduleOdsCode, source: 'strip' });
+                      }}
+                      className="mt-1 text-xs font-semibold text-indigo-700 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-900"
+                    >
+                      Read the {previousAnalysis.month} analysis
+                    </button>
+                  )}
                 </div>
               </div>
               <button
@@ -2885,7 +2964,7 @@ const NationalDemandCapacity = ({
       )}
 
       {/* Sub-Tab Navigation */}
-      <div className="flex flex-wrap gap-1.5 items-center bg-slate-100 p-1 rounded-xl">
+      <div ref={subTabBarRef} className="flex flex-wrap gap-1.5 items-center bg-slate-100 p-1 rounded-xl scroll-mt-4">
         {SUB_TABS.map(tab => {
           const Icon = tab.icon;
           const isActive = activeSubTab === tab.id;
@@ -2997,6 +3076,22 @@ const NationalDemandCapacity = ({
           {/* OVERVIEW SUB-TAB */}
           {appointmentSubTab === 'overview' && (
             <>
+              {/* The CAIP Analysis in brief, leading into the full report */}
+              {hasExistingAnalysis && analysisInsights?.digest && (
+                <AnalysisAtAGlance
+                  digest={analysisInsights.digest}
+                  month={savedAnalysis?.month}
+                  selectedMonth={selectedMonth}
+                  entityLabel={analysisEntityLabel}
+                  changes={(analysisInsights.changes?.rows || []).filter(row => row.percentileChange !== 0).slice(0, 4)}
+                  previousMonth={analysisInsights.changes?.month || null}
+                  onOpen={() => {
+                    setActiveSubTab('analysis');
+                    trackEvent('caip_analysis_opened', { ods_code: selectedPractice.odsCode, source: 'overview' });
+                  }}
+                />
+              )}
+
               {/* Core Metrics Grid */}
               <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
                 <MetricCard
@@ -4823,7 +4918,15 @@ const NationalDemandCapacity = ({
             metricMonth={selectedMonth}
             metrics={practiceMetrics}
             nationalArrays={nationalMetricArrays}
-            workforceMetrics={workforceMetrics}
+            workforceMetrics={analysisWorkforceMetrics}
+            entityType={isPcnSelected ? 'pcn' : 'practice'}
+            comparison={analysisInsights?.changes || null}
+            onOpenMetric={handleOpenMetric}
+            previousMonth={previousAnalysis?.month || null}
+            onOpenPrevious={previousAnalysis ? () => {
+              setShowPreviousAnalysis(true);
+              trackEvent('caip_previous_analysis_opened', { ods_code: selectedPractice.odsCode, source: 'report' });
+            } : undefined}
             isStale={isAnalysisStale}
             isMinimized={isAiMinimized}
             onToggleMinimized={() => setIsAiMinimized(!isAiMinimized)}
@@ -6693,6 +6796,17 @@ const NationalDemandCapacity = ({
           fetchPracticeScheduleStatus(scheduleOdsCode).then(status => { if (status) setScheduleStatus(status); });
         }}
       />
+
+      {/* Last month's analysis, read-only, with the figures it was written from */}
+      {showPreviousAnalysis && previousAnalysis && selectedPractice && (
+        <PreviousAnalysisDialog
+          analysis={previousAnalysis}
+          practiceName={selectedEntityForMonth?.gpName || previousAnalysis.practiceName}
+          odsCode={selectedPractice.odsCode}
+          entityType={isPcnSelected ? 'pcn' : 'practice'}
+          onClose={() => setShowPreviousAnalysis(false)}
+        />
+      )}
 
       {/* Toast Notifications */}
       {toast && (

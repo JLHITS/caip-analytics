@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 import {
+  buildEntityAnalysisRequest,
+  buildEntityEvidence,
   buildPracticeAnalysisRequest,
   loadCaipNationalContext,
   loadLatestDataMonth,
@@ -74,4 +76,29 @@ test('only the site’s own data paths are fetched', async () => {
     error => error.code === 'invalid-path',
   );
   assert.ok(requested.every(url => url.startsWith(`${ORIGIN}/data/v2/`)));
+});
+
+test('a PCN prompt pools its member practices and benchmarks against other PCNs', async () => {
+  const context = await loadContext();
+  const practice = context.practiceByOds.get('A81002') || [...context.practiceByOds.values()][0];
+  const code = `PCN-${practice.pcnCode}`;
+  const members = [...context.practiceByOds.values()].filter(item => item.pcnCode === practice.pcnCode);
+  const request = buildEntityAnalysisRequest(context, code);
+
+  assert.equal(request.entityType, 'pcn');
+  assert.equal(request.odsCode, code);
+  assert.match(request.userPrompt, /^Analyse this Primary Care Network's \(PCN\) demand and capacity/);
+  assert.ok(request.userPrompt.includes(`Member practices: ${members.length}`));
+  const listSize = members.reduce((sum, item) => sum + (item.listSize || 0), 0);
+  assert.ok(request.userPrompt.includes(`Combined list size: ${listSize.toLocaleString()}`));
+  members.forEach(member => assert.ok(request.userPrompt.includes(`(${member.odsCode}): list size`), member.odsCode));
+  assert.doesNotMatch(request.userPrompt, /\{\{|undefined|NaN|Practice name:/);
+  assert.match(request.userPrompt, /- GP appointments per 1000 patients: (Stable|Increasing|Decreasing)/, 'PCN history gives a trend');
+  assert.ok(request.evidence.length >= 10);
+
+  // Figures alone (used when archiving) match the figures in the full request.
+  assert.deepEqual(buildEntityEvidence(context, code), request.evidence);
+  assert.deepEqual(buildEntityEvidence(context, practice.odsCode), buildEntityAnalysisRequest(context, practice.odsCode).evidence);
+  assert.equal(buildEntityAnalysisRequest(context, 'PCN-U99999'), null);
+  assert.equal(buildEntityEvidence(context, 'PCN-U99999'), null);
 });

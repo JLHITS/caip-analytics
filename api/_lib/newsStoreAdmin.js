@@ -7,8 +7,7 @@ const COLLECTION = 'news';
  * (high first), then most recent. Returns a plain-object list safe to
  * embed in emails.
  */
-export async function listActiveNewsAdmin() {
-  const db = getAdminDb();
+export async function listActiveNewsAdmin(db = getAdminDb()) {
   const snap = await db.collection(COLLECTION).get();
   const items = snap.docs
     .map(d => ({ id: d.id, ...d.data() }))

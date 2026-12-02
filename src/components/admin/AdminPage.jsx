@@ -392,7 +392,7 @@ const AdminPage = () => {
       });
       const data = await res.json();
       if (!res.ok) { setSendResult({ type: 'error', message: data.error || 'Preview failed.' }); return; }
-      setSendDryRun({ targeted: data.targeted, genericVariants: data.genericVariants || 0 });
+      setSendDryRun({ targeted: data.targeted, genericVariants: data.genericVariants || 0, skippedForAnalysis: data.skippedForAnalysis || 0 });
     } catch {
       setSendResult({ type: 'error', message: 'Unable to reach send API.' });
     }
@@ -412,10 +412,11 @@ const AdminPage = () => {
       const data = await res.json();
       if (!res.ok) { setSendResult({ type: 'error', message: data.error || 'Send failed.' }); return; }
       const genericNote = data.genericVariants > 0 ? ` (${data.genericVariants} generic — no practice on file)` : '';
+      const skippedNote = data.skippedForAnalysis > 0 ? ` · ${data.skippedForAnalysis} skipped (they get the monthly CAIP Analysis)` : '';
       const newsNote = typeof data.newsItemsIncluded === 'number' ? ` · ${data.newsItemsIncluded} news item${data.newsItemsIncluded === 1 ? '' : 's'} included` : '';
       setSendResult({
         type: 'success',
-        message: `Sent to ${data.sent}/${data.targeted}${data.failed > 0 ? ` — ${data.failed} failed` : ''}${genericNote}${newsNote}.`,
+        message: `Sent to ${data.sent}/${data.targeted}${data.failed > 0 ? ` — ${data.failed} failed` : ''}${genericNote}${skippedNote}${newsNote}.`,
       });
       setConfirmSend(false);
       setSendDryRun(null);
@@ -1437,6 +1438,8 @@ const AdminPage = () => {
                       <p className="text-xs text-blue-800/80 mt-0.5 leading-relaxed">
                         One personalised email per verified subscriber: a link straight into their practice
                         dashboard, a one-tap AI analysis, and any active news items currently on caip.app.
+                        Subscribers who also get the monthly CAIP Analysis for the same practice are skipped;
+                        new sign-ups now go to the monthly CAIP Analysis.
                       </p>
                     </div>
                   </div>
@@ -1509,7 +1512,8 @@ const AdminPage = () => {
                   {sendDryRun && (
                     <p className="text-xs text-blue-800">
                       <strong>{sendDryRun.targeted}</strong> verified subscriber{sendDryRun.targeted === 1 ? '' : 's'} would receive this email
-                      {sendDryRun.genericVariants > 0 && <> · <strong>{sendDryRun.genericVariants}</strong> generic (no practice on file)</>}.
+                      {sendDryRun.genericVariants > 0 && <> · <strong>{sendDryRun.genericVariants}</strong> generic (no practice on file)</>}
+                      {sendDryRun.skippedForAnalysis > 0 && <> · <strong>{sendDryRun.skippedForAnalysis}</strong> skipped because they get the monthly CAIP Analysis for the same practice, which carries the same news</>}.
                     </p>
                   )}
 

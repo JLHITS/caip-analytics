@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle, AlertTriangle, CalendarClock, CheckCircle, Loader2, Mail, Play,
-  RefreshCw, Trash2, XCircle,
+  AlertCircle, AlertTriangle, Archive, CalendarClock, CheckCircle, Loader2, Mail, Play,
+  RefreshCw, XCircle,
 } from 'lucide-react';
 import { adminFetch } from '../../firebase/adminAuth.js';
 import AiModelCard from './AiModelCard.jsx';
@@ -11,10 +11,15 @@ import { COMPLETION_WINDOW_LABELS as WINDOW_LABELS } from '../../utils/caipSched
  * Monthly scheduled CAIP Analyses, for administrators.
  *
  * After a national data refresh is deployed, the administrator confirms it
- * here. That clears every cached analysis, queues one OpenAI background job per
- * scheduled practice and, as each finishes, emails it to the practice's
- * subscribers. Progress is collected by a cron every 15 minutes, or on demand.
+ * here. That moves every cached analysis into history (so practices can read
+ * last month's and see what changed), queues one OpenAI background job per
+ * scheduled practice or PCN, plus optionally the most-viewed practices, and as
+ * each finishes, emails it to its subscribers. Progress is collected by a cron
+ * every 15 minutes, or on demand.
  */
+
+const DEFAULT_POPULAR_COUNT = 25;
+const MAX_POPULAR_COUNT = 500;
 
 const API = '/api/caip-admin';
 
@@ -98,6 +103,8 @@ export default function CaipMonthlyRuns() {
   const [runAgain, setRunAgain] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(null);
+  // How many of the most-viewed practices to prepare in advance; starts from last run's choice.
+  const [popularCount, setPopularCount] = useState(null);
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true);
@@ -112,6 +119,15 @@ export default function CaipMonthlyRuns() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const effectivePopularCount = popularCount ?? overview?.runs?.find(item => typeof item.popularRequested === 'number')?.popularRequested ?? DEFAULT_POPULAR_COUNT;
+  const popularPreview = useMemo(() => {
+    if (!overview) return [];
+    const scheduled = new Set((overview.schedules || []).map(schedule => schedule.odsCode));
+    return (overview.popularPractices || [])
+      .slice(0, effectivePopularCount)
+      .filter(item => !scheduled.has(item.odsCode));
+  }, [overview, effectivePopularCount]);
 
   const running = overview?.currentRun?.status === 'running';
   useEffect(() => {
@@ -144,20 +160,22 @@ export default function CaipMonthlyRuns() {
     setBusy('start');
     setResult(null);
     try {
-      const { run } = await call('POST', { action: 'start-run', month, force: runAgain });
+      const { run } = await call('POST', { action: 'start-run', month, force: runAgain, popularCount: effectivePopularCount });
       setConfirming(false);
       setCheckedLive(false);
       setRunAgain(false);
+      const archived = `Archived ${run.archivedAnalyses ?? run.deletedAnalyses} of last month’s analyses`;
+      const queued = `${run.scheduledPracticeCount ?? run.practiceCount} scheduled + ${run.popularPracticeCount || 0} most viewed`;
       setResult({
         type: 'success',
-        message: `${run.month} confirmed. Deleted ${run.deletedAnalyses} cached analyses and queued ${run.practiceCount} practice${run.practiceCount === 1 ? '' : 's'} (${run.subscriberCount} subscriber${run.subscriberCount === 1 ? '' : 's'}). Submitting to OpenAI…`,
+        message: `${run.month} confirmed. ${archived} and queued ${run.practiceCount} analyses (${queued}; ${run.subscriberCount} subscriber${run.subscriberCount === 1 ? '' : 's'}). Submitting to OpenAI…`,
       });
       await load({ quiet: true });
       if (run.practiceCount > 0) {
         const { result: tick } = await call('POST', { action: 'advance' });
         setResult({
           type: 'success',
-          message: `${run.month} confirmed: ${run.deletedAnalyses} cached analyses deleted, ${tick.submitted || 0} of ${run.practiceCount} practices submitted to OpenAI${tick.reused ? `, ${tick.reused} reused` : ''}. Each subscriber is emailed as their practice’s analysis finishes; progress is checked every 15 minutes.`,
+          message: `${run.month} confirmed: ${archived}; ${tick.submitted || 0} of ${run.practiceCount} analyses (${queued}) submitted to OpenAI${tick.reused ? `, ${tick.reused} reused` : ''}. Subscribers are emailed as each analysis finishes; progress is checked every 15 minutes.`,
         });
       }
     } catch (error) {
@@ -242,7 +260,7 @@ export default function CaipMonthlyRuns() {
 
         <div className="grid grid-cols-3 gap-2">
           {[
-            ['Scheduled practices', overview.totals.practices],
+            ['Scheduled practices & PCNs', overview.totals.practices],
             ['Subscribers', overview.totals.subscribers],
             ['Cached analyses', overview.analysesCount ?? '—'],
           ].map(([label, value]) => (
@@ -272,10 +290,30 @@ export default function CaipMonthlyRuns() {
           <div className="space-y-3 rounded-lg border border-indigo-200 bg-white p-3">
             <p className="text-sm font-semibold text-slate-800">This will:</p>
             <ol className="list-decimal space-y-1 pl-5 text-xs text-slate-700">
-              <li>Delete all {overview.analysesCount ?? ''} cached CAIP analyses, so every practice gets one written from {latest.label} data.</li>
-              <li>Queue {overview.totals.practices} scheduled practice{overview.totals.practices === 1 ? '' : 's'} with <span className="font-mono">{overview.config.scheduled.model}</span> in background mode ({WINDOW_LABELS[overview.config.scheduled.completionWindow]}).</li>
-              <li>Email each of the {overview.totals.subscribers} subscriber{overview.totals.subscribers === 1 ? '' : 's'} as their practice’s analysis finishes, and email you a summary at the end.</li>
+              <li>Move all {overview.analysesCount ?? ''} cached CAIP analyses into history, so every practice gets one written from {latest.label} data while last month’s stays readable, with what changed.</li>
+              <li>Queue {overview.totals.practices} scheduled practice{overview.totals.practices === 1 ? '' : 's'} and PCNs, plus {popularPreview.length} of the most-viewed practices, with <span className="font-mono">{overview.config.scheduled.model}</span> in background mode ({WINDOW_LABELS[overview.config.scheduled.completionWindow]}).</li>
+              <li>Email each of the {overview.totals.subscribers} subscriber{overview.totals.subscribers === 1 ? '' : 's'} as their analysis finishes, and email you a summary at the end. Most-viewed practices are only prepared, not emailed.</li>
             </ol>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700">
+              <label className="flex flex-wrap items-center gap-2">
+                <span>Also prepare the</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={MAX_POPULAR_COUNT}
+                  step={1}
+                  value={effectivePopularCount}
+                  onChange={event => setPopularCount(Math.max(0, Math.min(MAX_POPULAR_COUNT, Math.floor(Number(event.target.value) || 0))))}
+                  className="w-20 rounded border border-slate-300 px-2 py-1 text-right"
+                  aria-label="Number of most-viewed practices to prepare"
+                />
+                <span>most-viewed practices (opened in the last 60 days), so most visitors find an analysis waiting.</span>
+              </label>
+              <p className="mt-1.5 text-slate-500">
+                Adds {popularPreview.length} not already scheduled
+                {popularPreview.length > 0 && <>: {popularPreview.slice(0, 6).map(item => item.practiceName).join(', ')}{popularPreview.length > 6 ? ` and ${popularPreview.length - 6} more` : ''}</>}.
+              </p>
+            </div>
             <label className="flex items-start gap-2 text-xs text-slate-700">
               <input type="checkbox" checked={checkedLive} onChange={event => setCheckedLive(event.target.checked)} className="mt-0.5" />
               I’ve checked the {latest.label} data is live and correct on caip.app.
@@ -291,10 +329,10 @@ export default function CaipMonthlyRuns() {
               <button
                 onClick={startRun}
                 disabled={!canStart || Boolean(busy)}
-                className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+                className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
               >
-                {busy === 'start' ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                {busy === 'start' ? 'Working…' : `Delete analyses & schedule ${overview.totals.practices} practice${overview.totals.practices === 1 ? '' : 's'}`}
+                {busy === 'start' ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />}
+                {busy === 'start' ? 'Working…' : `Archive analyses & prepare ${overview.totals.practices + popularPreview.length} analyses`}
               </button>
               <button
                 onClick={() => { setConfirming(false); setCheckedLive(false); setRunAgain(false); }}
@@ -351,7 +389,7 @@ export default function CaipMonthlyRuns() {
               ['Queued', (counts.queued || 0) + (counts.submitting || 0)],
               ['With OpenAI', counts.submitted || 0],
               ['Emailing', counts.notifying || 0],
-              ['Emailed', counts.completed || 0],
+              ['Done', counts.completed || 0],
               ['Failed', counts.failed || 0],
               ['Skipped', counts.skipped || 0],
             ].map(([label, value]) => (
@@ -384,6 +422,7 @@ export default function CaipMonthlyRuns() {
                     <td className="px-3 py-2">
                       <span className="text-slate-800">{job.practiceName}</span>
                       <span className="ml-1.5 font-mono text-slate-400">{job.odsCode}</span>
+                      {job.reason === 'popular' && <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-medium text-violet-700">most viewed</span>}
                     </td>
                     <td className="px-3 py-2">
                       <span className={`rounded-full px-2 py-0.5 font-medium ${JOB_STATUS[job.status]?.tone || 'bg-slate-100 text-slate-700'}`}>
@@ -395,7 +434,7 @@ export default function CaipMonthlyRuns() {
                     <td className="px-3 py-2 text-slate-500">{formatDateTime(job.submittedAt)}</td>
                     <td className="px-3 py-2 text-slate-500">{formatDateTime(job.completedAt)}</td>
                     <td className="px-3 py-2 text-slate-600">
-                      {job.emailsSent || 0}{job.emailsFailed ? <span className="text-red-600"> ({job.emailsFailed} failed)</span> : null}
+                      {job.reason === 'popular' && !job.emailsSent ? '—' : job.emailsSent || 0}{job.emailsFailed ? <span className="text-red-600"> ({job.emailsFailed} failed)</span> : null}
                     </td>
                     <td className="max-w-xs px-3 py-2 text-slate-500">{job.error || ''}</td>
                   </tr>
@@ -409,7 +448,7 @@ export default function CaipMonthlyRuns() {
       {/* Scheduled practices */}
       <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-4">
         <p className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-          <Mail size={14} className="text-indigo-600" /> Scheduled practices ({overview.schedules.length})
+          <Mail size={14} className="text-indigo-600" /> Scheduled practices &amp; PCNs ({overview.schedules.length})
         </p>
         {overview.schedules.length === 0 ? (
           <p className="text-xs text-slate-500">No practice has set up a monthly analysis yet. Practices sign up from the “Email me monthly” button on their dashboard.</p>
@@ -465,8 +504,9 @@ export default function CaipMonthlyRuns() {
                 <span className="font-medium text-slate-800">{item.month}</span>
                 <span className={`rounded-full px-2 py-0.5 ${RUN_STATUS_STYLES[item.status] || 'bg-slate-100 text-slate-700'}`}>{item.status}</span>
                 <span className="text-slate-500">
-                  {formatDateTime(item.createdAt)} · {item.counts?.completed || 0}/{item.practiceCount || 0} emailed
-                  {item.counts?.failed ? ` · ${item.counts.failed} failed` : ''} · {item.deletedAnalyses || 0} analyses cleared
+                  {formatDateTime(item.createdAt)} · {item.counts?.completed || 0}/{item.practiceCount || 0} completed
+                  {item.popularPracticeCount ? ` (${item.popularPracticeCount} most viewed)` : ''}
+                  {item.counts?.failed ? ` · ${item.counts.failed} failed` : ''} · {item.archivedAnalyses ?? item.deletedAnalyses ?? 0} analyses archived
                 </span>
               </li>
             ))}

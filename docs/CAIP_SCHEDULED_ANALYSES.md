@@ -1,14 +1,25 @@
 # Monthly scheduled CAIP Analyses
 
-Practices can ask for their CAIP Analysis to be emailed every month. When a
-national data refresh is deployed, an administrator confirms it in the admin
-panel. CAIP then regenerates the analysis for every scheduled practice through
-OpenAI's discounted background mode and emails it to each subscriber.
+Practices and PCNs can ask for their CAIP Analysis to be emailed every month.
+When a national data refresh is deployed, an administrator confirms it in the
+admin panel. CAIP then archives last month's analyses, regenerates the analysis
+for every scheduled practice or PCN (and, optionally, the most-viewed practices)
+through OpenAI's discounted background mode, and emails it to each subscriber
+with what changed since last month and any CAIP.app news.
+
+This is CAIP.app's one monthly email. Every subscribe button on the site (home
+page, news panel, About, the maintenance splash and the dashboard header) opens
+the same sign-up; outside a practice page it asks for the practice first. The
+older link-confirmed "updates & news" list (`emailSubscriptions`) still exists
+for people already on it, but `/api/send-monthly-update` skips anyone who also
+gets the monthly CAIP Analysis for the same practice.
 
 ## How a practice signs up
 
-1. On the national dashboard, under the CAIP Analysis banner (or in the report's
-   toolbar), the user clicks **Email me monthly**.
+1. On the national dashboard, under the CAIP Analysis banner, in the report's
+   toolbar or with the header's **Subscribe** button, the user clicks **Email me
+   monthly**. PCNs work the same way, keyed by their dashboard code
+   (`PCN-U00351`).
 2. They enter an @nhs.net or nhs.uk address, the same rule as emailed analyses.
    `POST /api/caip-schedule { action: 'request-code' }` emails a 6-digit code.
    The code is stored only as an HMAC, expires after 15 minutes, can't be
@@ -36,8 +47,14 @@ run monthly analyses**. The button:
 
 1. checks that the live site's newest appointment month is the one being confirmed,
    so it can't run against the previous month's data mid-deploy;
-2. deletes every cached analysis in `caip-analyses` (the old monthly "Clear all");
-3. creates a run (`caipScheduleRuns/{runId}`) with one job per scheduled practice;
+2. moves every cached analysis in `caip-analyses` into `caip-analysis-history`
+   (`{code}_{YYYY-MM}`), with the figures it was written from. Analyses saved on
+   the dashboard don't carry figures, so they are worked out from that month's
+   published data (`buildEntityEvidence`), then the cache is cleared;
+3. creates a run (`caipScheduleRuns/{runId}`) with one job per scheduled practice
+   or PCN, plus the **N most-viewed practices** the administrator chose (ranked by
+   `practiceUsage.count` among practices opened in the last 60 days; jobs marked
+   `reason: 'popular'`, prepared but not emailed);
 4. submits the jobs to OpenAI straight away.
 
 A second run for the same month needs **Run again** ticked; it cancels the
@@ -51,7 +68,9 @@ and **Check progress now** runs the same tick on demand. Each tick:
 - polls submitted responses and saves finished ones to `caip-analyses` (the
   dashboard shows them at once), logs an `analysisEvents` entry, and bumps the
   lifetime analysis counter;
-- emails each finished analysis to every active subscriber of the practice, once;
+- emails each finished analysis to every active subscriber of the practice, once,
+  with a "What changed since last month" table (from last month's archived
+  figures) and up to three active news items;
 - closes the run when nothing is left, and emails the administrator a summary
   (`CAIP_SCHEDULE_ALERT_EMAIL`, default jason.gomez@nhs.net).
 
@@ -59,14 +78,29 @@ A failed or incomplete response is retried once (not when it ran out of output
 tokens). A response still unfinished after 30 hours is cancelled and retried.
 A Firestore lease keeps overlapping ticks apart.
 
+## On the dashboard
+
+- The Overview tab opens with **CAIP Analysis at a glance**: the analysis's
+  opening summary and the lead of each finding (quoted, never inferred, by
+  `summariseAnalysis`), and the biggest moves in national position since last
+  month. The banner shows the same summary line.
+- The report has a **What changed since {last month}** table and a button to
+  read last month's archived analysis, laid out with its own figures.
+- Every figure beside a finding links to the tab that charts it
+  (`src/constants/caipMetricSources.js`).
+- PCNs get an analysis of their pooled figures, benchmarked against every other
+  PCN, with a table of member practices' own figures in the prompt.
+
 ## Prompts are identical to the dashboard's
 
 The server builds each prompt from the same published v2 artifacts the browser
 uses, fetched from the live site (`api/_lib/caipNationalData.js`). The metric
 glue lives in `src/utils/caipAnalysisInputs.js`, which the dashboard also
-imports, and `src/utils/caipAnalysisPrompt.js` builds the text for both. When
+imports (PCN pooling, PCN distributions, PCN workforce and member summaries
+included), and `src/utils/caipAnalysisPrompt.js` builds the text for both. When
 the prompt or its inputs change, keep that shared path; never fork the logic
-into the API.
+into the API. Parity was checked byte for byte for three practices and two PCNs
+(one with 31 members and incomplete telephony).
 
 ## OpenAI background mode
 
@@ -113,4 +147,7 @@ administrator sessions.
 - `caipScheduleRuns` and `caipScheduleRuns/{runId}/jobs`: run and per-practice
   progress, token usage and email outcomes.
 - `caipScheduleState/current`: the run new subscribers join.
+- `caip-analysis-history`: earlier months' analyses with their figures. Public
+  `get` by ID (like `caip-analyses`) so the dashboard can show last month's;
+  only the Admin SDK writes.
 - `caipScheduleRateLimits`, `caipScheduleLocks`: counters and the tick lease.

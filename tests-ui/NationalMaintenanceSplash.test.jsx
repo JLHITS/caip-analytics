@@ -6,9 +6,12 @@ import { describe, expect, it, vi } from 'vitest';
 import NationalMaintenanceSplash from '../src/components/ui/NationalMaintenanceSplash.jsx';
 import HomeTiles from '../src/components/ui/HomeTiles.jsx';
 
-vi.mock('../src/components/modals/SubscribeModal.jsx', () => ({
-  default: ({ isOpen, signupSource }) => (
-    isOpen ? <div data-testid="subscribe-modal">{signupSource}</div> : null
+vi.mock('../src/firebase/config', () => ({ trackEvent: vi.fn() }));
+
+// The splash opens the monthly CAIP Analysis sign-up, unlocked so the person picks their practice.
+vi.mock('../src/components/modals/CaipScheduleModal.jsx', () => ({
+  default: ({ isOpen, odsCode }) => (
+    isOpen ? <div data-testid="subscribe-modal">{odsCode || 'choose a practice'}</div> : null
   ),
 }));
 
@@ -38,7 +41,7 @@ describe('National maintenance splash', () => {
 
     await user.click(screen.getByRole('button', { name: /email me when it's back/i }));
 
-    expect(screen.getByTestId('subscribe-modal').textContent).toBe('national-maintenance-splash');
+    expect(screen.getByTestId('subscribe-modal').textContent).toBe('choose a practice');
   });
 
   it('routes back to the practice inspector and the local tools', async () => {

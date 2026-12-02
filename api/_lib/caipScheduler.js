@@ -19,9 +19,14 @@ import { randomBytes } from 'node:crypto';
 import { getAdminDb } from './firebaseAdmin.js';
 import { getAppUrl, sendEmail } from './sendEmail.js';
 import { analysisEmail } from './analysisEmail.js';
+import { listActiveNewsAdmin } from './newsStoreAdmin.js';
 import { PROMPT_VERSION } from '../../src/constants/caipAnalysisVersion.js';
+import { analysisHistoryId, previousMonthLabel } from '../../src/utils/caipAnalysisHistory.js';
+import { compareAnalysisEvidence } from '../../src/utils/nationalAnalysisPresentation.js';
 import {
-  buildPracticeAnalysisRequest,
+  buildEntityAnalysisRequest,
+  buildEntityEvidence,
+  isPcnEntityCode,
   loadCaipNationalContext,
   loadLatestDataMonth,
 } from './caipNationalData.js';
@@ -36,6 +41,7 @@ import {
 } from './openaiBackground.js';
 import {
   COLLECTIONS,
+  ODS_CODE_PATTERN,
   acquireLock,
   getSchedule,
   listActiveSchedules,
@@ -65,7 +71,17 @@ const JOINABLE_RUN_AGE_MS = 45 * 24 * 60 * 60_000;
 const SUBMIT_CONCURRENCY = 4;
 const POLL_CONCURRENCY = 6;
 const BATCH_LIMIT = 400;
+// Archived analyses carry their full text, so fewer go in each batch.
+const HISTORY_BATCH_LIMIT = 100;
+// Figures are worked out afresh for analyses saved without them, for at most
+// this many data months (in practice they are all last month's).
+const MAX_EVIDENCE_MONTHS = 2;
 const EMAIL_GAP_MS = 250;
+// "Most viewed" practices are ranked by look-ups, among those opened recently.
+export const MAX_POPULAR_PRACTICES = 500;
+const POPULAR_LOOKBACK_MS = 60 * 24 * 60 * 60_000;
+const NEWS_ITEMS_IN_EMAIL = 3;
+const CHANGES_IN_EMAIL = 6;
 
 export class SchedulerError extends Error {
   constructor(message, code = 'scheduler-error', status = 400) {
@@ -103,10 +119,14 @@ function serialise(data) {
   }));
 }
 
-function newJob({ odsCode, practiceName }, nowMs) {
+// `reason` records why a practice is in the run: 'scheduled' (people subscribe
+// to it) or 'popular' (prepared in advance because it is opened often).
+function newJob({ odsCode, practiceName }, nowMs, reason = 'scheduled') {
   return {
     odsCode,
     practiceName: practiceName || odsCode,
+    entityType: isPcnEntityCode(odsCode) ? 'pcn' : 'practice',
+    reason,
     pcnName: '',
     icbName: '',
     status: 'queued',
@@ -149,6 +169,7 @@ export function createCaipScheduler({
   send = sendEmail,
   loadContext = loadCaipNationalContext,
   loadLatestMonth = loadLatestDataMonth,
+  loadNews = () => listActiveNewsAdmin(getDb()),
   appUrl = getAppUrl(),
   logger = console,
   emailGapMs = EMAIL_GAP_MS,
@@ -158,6 +179,7 @@ export function createCaipScheduler({
   const jobsCollection = runId => runRef(runId).collection(COLLECTIONS.jobs);
   const stateRef = () => db().collection(COLLECTIONS.state).doc('current');
   const analysisRef = odsCode => db().collection(COLLECTIONS.analyses).doc(analysisDocumentId(odsCode));
+  const historyRef = id => db().collection(COLLECTIONS.history).doc(id);
   const stamp = () => new Date(now());
   const alertRecipient = env.CAIP_SCHEDULE_ALERT_EMAIL || DEFAULT_ALERT_RECIPIENT;
 
@@ -177,13 +199,14 @@ export function createCaipScheduler({
     throw lastError;
   }
 
-  function scheduledEmailMessage(run, job, saved, subscription) {
+  function scheduledEmailMessage(run, job, saved, subscription, { changes = null, newsItems = [] } = {}) {
     const unsubscribeUrl = scheduleUnsubscribeUrl(appUrl, subscription.unsubscribeToken);
     const message = analysisEmail({
       appUrl,
       recipient: subscription.email,
       practiceName: saved.practiceName || job.practiceName,
       odsCode: job.odsCode,
+      entityType: job.entityType || (isPcnEntityCode(job.odsCode) ? 'pcn' : 'practice'),
       month: saved.month,
       generatedAt: saved.generatedAt,
       text: saved.analysis,
@@ -191,6 +214,8 @@ export function createCaipScheduler({
       evidenceMonth: saved.month === run.month ? run.month : null,
       isStale: saved.promptVersion !== PROMPT_VERSION,
       subscription: { unsubscribeUrl },
+      changes,
+      newsItems,
     });
     return {
       to: subscription.email,
@@ -214,16 +239,130 @@ export function createCaipScheduler({
       && (toMillis(saved.generatedAt) || 0) >= (toMillis(run.createdAt) || 0);
   }
 
-  async function deleteAllAnalyses() {
-    const collection = db().collection(COLLECTIONS.analyses);
-    // select() fetches references only, not each analysis's text.
-    const snapshot = await (typeof collection.select === 'function' ? collection.select() : collection).get();
-    for (let index = 0; index < snapshot.docs.length; index += BATCH_LIMIT) {
+  /**
+   * Clear the analysis cache for the new month, keeping each analysis in
+   * `caip-analysis-history` with the figures it was written from, so practices
+   * can read last month's and see what changed. Analyses saved without figures
+   * (those generated on the dashboard) have them worked out from their month's
+   * published data.
+   */
+  async function archiveAnalyses(runId) {
+    const snapshot = await db().collection(COLLECTIONS.analyses).get();
+    const docs = docsOf(snapshot);
+    const archivable = new Map();
+    docs.forEach((doc) => {
+      const code = String(doc.odsCode || '').toUpperCase();
+      const historyId = analysisHistoryId(code, doc.month);
+      if (ODS_CODE_PATTERN.test(code) && historyId && typeof doc.analysis === 'string' && doc.analysis.trim()) {
+        archivable.set(doc.id, { code, historyId });
+      }
+    });
+
+    const missing = new Map();
+    docs.forEach((doc) => {
+      if (!archivable.has(doc.id) || (Array.isArray(doc.evidence) && doc.evidence.length)) return;
+      missing.set(doc.month, [...(missing.get(doc.month) || []), doc]);
+    });
+    const evidence = new Map();
+    const months = [...missing.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, MAX_EVIDENCE_MONTHS);
+    for (const [month, group] of months) {
+      let context;
+      try {
+        context = await loadContext({ month, fetchImpl, includeHistory: false });
+      } catch (error) {
+        logger.error(`Figures for archived ${month} analyses could not be worked out:`, describeError(error));
+        continue;
+      }
+      group.forEach((doc) => {
+        try {
+          const entries = buildEntityEvidence(context, archivable.get(doc.id).code);
+          if (entries?.length) evidence.set(doc.id, entries);
+        } catch (error) {
+          logger.error(`Figures for the archived analysis ${doc.id} could not be worked out:`, describeError(error));
+        }
+      });
+    }
+
+    const archivedAt = stamp();
+    for (let index = 0; index < docs.length; index += HISTORY_BATCH_LIMIT) {
       const batch = db().batch();
-      snapshot.docs.slice(index, index + BATCH_LIMIT).forEach(doc => batch.delete(doc.ref));
+      docs.slice(index, index + HISTORY_BATCH_LIMIT).forEach((doc) => {
+        const target = archivable.get(doc.id);
+        if (target) {
+          batch.set(historyRef(target.historyId), {
+            odsCode: target.code,
+            practiceName: doc.practiceName || target.code,
+            month: doc.month,
+            analysis: doc.analysis,
+            generatedAt: doc.generatedAt || null,
+            promptVersion: doc.promptVersion || null,
+            source: doc.source || 'dashboard',
+            model: doc.model || null,
+            evidence: Array.isArray(doc.evidence) && doc.evidence.length ? doc.evidence : (evidence.get(doc.id) || []),
+            archivedAt,
+            archivedByRun: runId,
+          });
+        }
+        batch.delete(doc.ref);
+      });
       await batch.commit();
     }
-    return snapshot.docs.length;
+    return { archived: archivable.size, cleared: docs.length };
+  }
+
+  /**
+   * The practices people open most, among those opened in the last 60 days:
+   * worth preparing in advance so most visitors find an analysis waiting.
+   */
+  async function listPopularPractices(limit) {
+    const wanted = Math.max(0, Math.min(MAX_POPULAR_PRACTICES, Math.floor(Number(limit) || 0)));
+    if (!wanted) return [];
+    const since = now() - POPULAR_LOOKBACK_MS;
+    const snapshot = await db().collection(COLLECTIONS.practiceUsage)
+      .orderBy('count', 'desc')
+      .limit(Math.min(1500, wanted * 3 + 50))
+      .get();
+    return docsOf(snapshot)
+      .map(doc => ({
+        odsCode: String(doc.odsCode || doc.id).toUpperCase(),
+        practiceName: doc.gpName || doc.odsCode || doc.id,
+        views: Number(doc.count || 0),
+        lastUsed: toMillis(doc.lastUsed),
+      }))
+      .filter(item => ODS_CODE_PATTERN.test(item.odsCode) && (item.lastUsed || 0) >= since)
+      .slice(0, wanted);
+  }
+
+  /** The analysis archived for this practice last month, if it carries figures. */
+  async function previousFigures(run, odsCode) {
+    const month = previousMonthLabel(run.month);
+    const id = analysisHistoryId(odsCode, month);
+    if (!id) return null;
+    const snapshot = await historyRef(id).get();
+    const evidence = snapshot.exists ? snapshot.data().evidence : null;
+    return Array.isArray(evidence) && evidence.length ? { month, evidence } : null;
+  }
+
+  /** What the monthly email adds around the analysis: last month's comparison and site news. */
+  async function emailExtras(run, job, newsItems) {
+    let changes = null;
+    try {
+      const previous = await previousFigures(run, job.odsCode);
+      const rows = previous ? compareAnalysisEvidence(previous.evidence, job.evidence || []) : [];
+      if (rows.length) changes = { month: previous.month, rows: rows.slice(0, CHANGES_IN_EMAIL) };
+    } catch (error) {
+      logger.error(`Last month's figures for ${job.odsCode} could not be read:`, describeError(error));
+    }
+    return { changes, newsItems };
+  }
+
+  async function activeNews() {
+    try {
+      return (await loadNews()).slice(0, NEWS_ITEMS_IN_EMAIL);
+    } catch (error) {
+      logger.error('News for the monthly emails could not be read:', describeError(error));
+      return [];
+    }
   }
 
   async function countAnalyses() {
@@ -278,10 +417,11 @@ export function createCaipScheduler({
   }
 
   /**
-   * Confirm a data refresh: check the deployed data really is `month`, clear the
-   * cached analyses, and queue one job per scheduled practice.
+   * Confirm a data refresh: check the deployed data really is `month`, move the
+   * cached analyses into history, and queue one job per scheduled practice or
+   * PCN, plus (optionally) the `popularCount` most-viewed practices.
    */
-  async function startRun({ month, triggeredBy = null, force = false } = {}) {
+  async function startRun({ month, triggeredBy = null, force = false, popularCount = 0 } = {}) {
     const config = getCaipAiConfig(env);
     if (!config.apiKeyConfigured) {
       throw new SchedulerError('OPENAI_KEY is not set on the server, so no analyses can be generated.', 'not-configured', 503);
@@ -307,27 +447,35 @@ export function createCaipScheduler({
     }
     for (const run of existing) await cancelRun(run.id, { reason: 'superseded', by: triggeredBy });
 
-    const deletedAnalyses = await deleteAllAnalyses();
-    const schedules = await listActiveSchedules(db());
     const startedAt = now();
     const runId = `${latest.id}-${startedAt.toString(36)}${randomBytes(2).toString('hex')}`;
+    const schedules = await listActiveSchedules(db());
+    const scheduledCodes = new Set(schedules.map(schedule => schedule.odsCode));
+    const popularRequested = Math.max(0, Math.min(MAX_POPULAR_PRACTICES, Math.floor(Number(popularCount) || 0)));
+    const popular = (await listPopularPractices(popularRequested)).filter(item => !scheduledCodes.has(item.odsCode));
+    const { archived, cleared } = await archiveAnalyses(runId);
+    const jobCount = schedules.length + popular.length;
     const run = {
       runId,
       month: latest.label,
       monthId: latest.id,
-      status: schedules.length ? 'running' : 'completed',
+      status: jobCount ? 'running' : 'completed',
       triggeredBy,
       createdAt: new Date(startedAt),
       updatedAt: new Date(startedAt),
-      completedAt: schedules.length ? null : new Date(startedAt),
-      deletedAnalyses,
-      practiceCount: schedules.length,
+      completedAt: jobCount ? null : new Date(startedAt),
+      deletedAnalyses: cleared,
+      archivedAnalyses: archived,
+      practiceCount: jobCount,
+      scheduledPracticeCount: schedules.length,
+      popularPracticeCount: popular.length,
+      popularRequested,
       subscriberCount: schedules.reduce((sum, schedule) => sum + Number(schedule.activeSubscribers || 0), 0),
       model: config.scheduled.model,
       reasoningEffort: config.scheduled.reasoningEffort,
       maxOutputTokens: config.scheduled.maxOutputTokens,
       completionWindow: config.scheduled.completionWindow,
-      counts: { queued: schedules.length },
+      counts: { queued: jobCount },
       emailsSent: 0,
       emailsFailed: 0,
       usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0 },
@@ -336,26 +484,30 @@ export function createCaipScheduler({
     };
 
     await runRef(runId).set(run);
-    for (let index = 0; index < schedules.length; index += BATCH_LIMIT) {
+    const jobs = [
+      ...schedules.map(schedule => newJob(schedule, startedAt, 'scheduled')),
+      ...popular.map(item => newJob(item, startedAt, 'popular')),
+    ];
+    for (let index = 0; index < jobs.length; index += BATCH_LIMIT) {
       const batch = db().batch();
-      schedules.slice(index, index + BATCH_LIMIT).forEach(schedule => {
-        batch.set(jobsCollection(runId).doc(schedule.odsCode), newJob(schedule, startedAt));
-      });
+      jobs.slice(index, index + BATCH_LIMIT).forEach(job => batch.set(jobsCollection(runId).doc(job.odsCode), job));
       await batch.commit();
     }
     await stateRef().set({ runId, month: latest.label, monthId: latest.id, updatedAt: new Date(startedAt) });
-    logger.info?.('CAIP scheduled run started.', { runId, practices: schedules.length, deletedAnalyses });
+    logger.info?.('CAIP scheduled run started.', { runId, scheduled: schedules.length, popular: popular.length, archived });
     return serialise(run);
   }
 
   /* ------------------------------- Submitting ------------------------------- */
 
   async function submitJob(run, job, context, config, summary, state) {
-    const request = buildPracticeAnalysisRequest(context, job.odsCode);
+    const request = buildEntityAnalysisRequest(context, job.odsCode);
     if (!request) {
       await job.ref.update({
         status: 'skipped',
-        error: `${job.odsCode} is not in the ${run.month} appointment data (it may have closed or merged).`,
+        error: isPcnEntityCode(job.odsCode)
+          ? `${job.odsCode} has no member practices in the ${run.month} appointment data.`
+          : `${job.odsCode} is not in the ${run.month} appointment data (it may have closed or merged).`,
         completedAt: stamp(),
         updatedAt: stamp(),
       });
@@ -495,6 +647,8 @@ export function createCaipScheduler({
       source: 'scheduled',
       model: response.model || run.model,
       runId: run.id,
+      // Kept with the analysis so next month's can show what changed.
+      evidence: job.evidence || [],
     });
     // Best effort, as on the dashboard: the analysis is saved either way.
     try {
@@ -585,7 +739,7 @@ export function createCaipScheduler({
 
   /* ------------------------------- Notifying -------------------------------- */
 
-  async function notifyJob(run, job, summary) {
+  async function notifyJob(run, job, summary, newsItems) {
     const savedSnap = await analysisRef(job.odsCode).get();
     const saved = savedSnap.exists ? savedSnap.data() : null;
     if (!saved?.analysis || saved.month !== run.month) {
@@ -608,9 +762,10 @@ export function createCaipScheduler({
 
     const sent = [];
     const failures = [];
+    const extras = pending.length ? await emailExtras(run, job, newsItems) : null;
     for (const subscription of pending) {
       try {
-        await sendWithRetry(scheduledEmailMessage(run, job, saved, subscription));
+        await sendWithRetry(scheduledEmailMessage(run, job, saved, subscription, extras));
         sent.push(subscription.id);
       } catch (error) {
         failures.push({ subscriptionId: subscription.id, error: describeError(error).slice(0, 300) });
@@ -634,10 +789,12 @@ export function createCaipScheduler({
 
   async function notifyReady(run, deadline, summary) {
     const jobs = docsOf(await jobsCollection(run.id).where('status', '==', 'notifying').get());
+    if (!jobs.length) return;
+    const newsItems = await activeNews();
     for (const job of jobs) {
       if (deadline - now() < 15_000) break;
       try {
-        await notifyJob(run, job, summary);
+        await notifyJob(run, job, summary, newsItems);
       } catch (error) {
         logger.error(`CAIP scheduled job ${job.odsCode} could not be emailed:`, describeError(error));
       }
@@ -742,7 +899,8 @@ export function createCaipScheduler({
       const subscription = (await listActiveSubscriptions(db(), odsCode)).find(item => item.id === subscriptionId);
       if (!subscription) return 'next-release';
       try {
-        await sendWithRetry(scheduledEmailMessage(run, job, saved, subscription));
+        const extras = await emailExtras(run, job, await activeNews());
+        await sendWithRetry(scheduledEmailMessage(run, job, saved, subscription, extras));
       } catch (error) {
         logger.error(`First CAIP analysis email for ${odsCode} failed:`, describeError(error));
         return 'next-release';
@@ -759,7 +917,7 @@ export function createCaipScheduler({
     if (now() - (toMillis(run.createdAt) || 0) > JOINABLE_RUN_AGE_MS) return 'next-release';
     if (!getCaipAiConfig(env).apiKeyConfigured) return 'next-release';
     const schedule = await getSchedule(db(), odsCode);
-    await jobRef.set(newJob({ odsCode, practiceName: schedule?.practiceName }, now()));
+    await jobRef.set(newJob({ odsCode, practiceName: schedule?.practiceName }, now(), 'scheduled'));
     await runRef(runId).update({
       status: 'running',
       completedAt: null,
@@ -796,13 +954,17 @@ export function createCaipScheduler({
   /** Everything the admin panel shows. Subscriber addresses are admin-only. */
   async function getOverview() {
     const config = getCaipAiConfig(env);
-    const [latest, schedules, subscriptions, runsSnap, stateSnap, analysesCount] = await Promise.all([
+    const [latest, schedules, subscriptions, runsSnap, stateSnap, analysesCount, popularPractices] = await Promise.all([
       loadLatestMonth({ fetchImpl }).catch(error => ({ error: describeError(error) })),
       listActiveSchedules(db()),
       listActiveSubscriptions(db()),
       db().collection(COLLECTIONS.runs).orderBy('createdAt', 'desc').limit(8).get(),
       stateRef().get(),
       countAnalyses().catch(() => null),
+      listPopularPractices(200).catch((error) => {
+        logger.error('Most-viewed practices could not be read:', describeError(error));
+        return [];
+      }),
     ]);
 
     const byPractice = new Map();
@@ -853,6 +1015,8 @@ export function createCaipScheduler({
           subscribers: byPractice.get(schedule.odsCode) || [],
         }))
         .sort((a, b) => String(a.practiceName).localeCompare(String(b.practiceName))),
+      // Ranked by look-ups; the admin panel previews which would be prepared.
+      popularPractices,
       runs,
       currentRun,
       latestRunForMonth: latestRunForMonth ? { id: latestRunForMonth.id, status: latestRunForMonth.status } : null,

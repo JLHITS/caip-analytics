@@ -10,6 +10,8 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import {
+  formatEvidenceChange,
+  formatEvidenceValue,
   matchAnalysisEvidence,
   parseAnalysisSections,
   remarkAnalysisFindings,
@@ -371,6 +373,47 @@ function contentsHtml(titled) {
   return `<div style="margin:0 0 10px 0;font-size:11px;line-height:1.5;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${MUTED};">In this analysis</div>${rows.join('')}`;
 }
 
+// This month's figures beside those behind last month's analysis.
+function changesHtml(changes, month) {
+  const cell = (content, { align = 'right', strong = false, first = false } = {}) => (
+    `<td align="${align}" style="padding:10px 12px;text-align:${align};vertical-align:top;${first ? '' : `border-top:1px solid ${BRAND.slate200};`}${strong ? `font-weight:700;color:${INK};` : `color:${BODY};`}">${content}</td>`
+  );
+  const head = content => `<th align="right" style="padding:10px 12px;text-align:right;background:${BRAND.slate50};font-weight:700;color:${INK};">${content}</th>`;
+  const rows = changes.rows.map(row => `<tr>
+  ${cell(escapeHtml(row.label), { align: 'left', strong: true })}
+  ${cell(escapeHtml(formatEvidenceValue(row, row.previousValue)))}
+  ${cell(escapeHtml(formatEvidenceValue(row, row.currentValue)), { strong: true })}
+  ${cell(escapeHtml(formatEvidenceChange(row)))}
+  ${cell(`${ordinal(row.previousPercentile)} &rarr; ${ordinal(row.currentPercentile)}`)}
+</tr>`).join('');
+  return `<div style="font-size:11px;line-height:1.5;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${MUTED};">What changed since ${escapeHtml(changes.month)}</div>
+<p style="margin:6px 0 0 0;font-size:13px;line-height:1.6;color:#475569;">The figures behind this analysis beside last month&rsquo;s, biggest moves in national position first. A rise is not automatically better.</p>
+<div style="overflow-x:auto;margin:12px 0 0 0;"><table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border:1px solid ${BRAND.slate200};border-radius:10px;font-size:13px;line-height:1.5;">
+<tr><th align="left" style="padding:10px 12px;text-align:left;background:${BRAND.slate50};font-weight:700;color:${INK};">Figure</th>${head(escapeHtml(changes.month))}${head(escapeHtml(month || 'Now'))}${head('Change')}${head('National percentile')}</tr>
+${rows}
+</table></div>`;
+}
+
+function changesText(changes, month) {
+  return [
+    `WHAT CHANGED SINCE ${changes.month.toUpperCase()}`,
+    ...changes.rows.map(row => `- ${row.label}: ${formatEvidenceValue(row, row.previousValue)} → ${formatEvidenceValue(row, row.currentValue)} (${formatEvidenceChange(row)}; ${ordinal(row.previousPercentile)} → ${ordinal(row.currentPercentile)} national percentile${month ? `, ${month}` : ''})`),
+  ].join('\n');
+}
+
+function newsHtml(items) {
+  const entries = items.map((item, index) => `<div style="${index ? `margin-top:14px;padding-top:14px;border-top:1px solid ${RULE};` : ''}">
+  <div style="font-size:14px;line-height:1.5;font-weight:700;color:${INK};">${escapeHtml(item.headline)}</div>
+  ${item.body ? `<div style="margin-top:4px;font-size:13px;line-height:1.6;color:${BODY};">${escapeHtml(item.body)}</div>` : ''}
+</div>`).join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fffbeb" style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;border-collapse:separate;">
+  <tr><td style="padding:16px 18px;">
+    <div style="margin:0 0 10px 0;font-size:11px;line-height:1.5;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#92400e;">CAIP.app news</div>
+    ${entries}
+  </td></tr>
+</table>`;
+}
+
 /* --------------------------- Plain-text rendering --------------------------- */
 
 function inlineText(nodes, ctx) {
@@ -464,6 +507,12 @@ export function analysisEmail({
   isStale = false,
   // Set for the monthly scheduled delivery: { unsubscribeUrl }.
   subscription = null,
+  // 'pcn' when the analysis describes a Primary Care Network.
+  entityType = 'practice',
+  // { month, rows } from compareAnalysisEvidence: this month against last.
+  changes = null,
+  // Active CAIP.app news items ({ headline, body }) for monthly subscribers.
+  newsItems = [],
 }) {
   const home = String(appUrl || 'https://caip.app').replace(/\/$/, '');
   const ods = clean(odsCode, 20);
@@ -471,6 +520,11 @@ export function analysisEmail({
   const dataMonth = clean(month, 40);
   const generated = formatDate(generatedAt);
   const practiceLink = `${home}/?practice=${encodeURIComponent(ods)}`;
+  const entity = entityType === 'pcn' ? 'PCN' : 'practice';
+  const changeSet = changes?.rows?.length ? { month: clean(changes.month, 40), rows: changes.rows } : null;
+  const news = (Array.isArray(newsItems) ? newsItems : [])
+    .map(item => ({ headline: clean(item?.headline, 200), body: clean(item?.body, 1200) }))
+    .filter(item => item.headline);
   const figures = restoreAnalysisEvidence(evidence);
   const hasFigures = matchAnalysisEvidence(String(text || ''), figures).length > 0;
 
@@ -486,7 +540,7 @@ export function analysisEmail({
   const staleText = 'The analysis model has been updated since this was generated. Contact your administrator for a refreshed analysis.';
   const figuresText = 'Figures sit beside the findings they support. Percentiles show national position, not quality; interpret them alongside the analysis.';
   const aiText = 'Written by AI from published NHS England data using the CAIP team’s curated prompt. This feature is in beta: analysis quality may vary and should be validated by clinical leads.';
-  const monthlyText = `NHS England has published ${dataMonth || 'new'} data, so CAIP has refreshed this practice’s analysis. You’ll get the next one automatically when the following month’s data is released.`;
+  const monthlyText = `NHS England has published ${dataMonth || 'new'} data, so CAIP has refreshed this ${entity}’s analysis. You’ll get the next one automatically when the following month’s data is released.`;
   const unsubscribeUrl = subscription?.unsubscribeUrl ? String(subscription.unsubscribeUrl) : null;
 
   const sectionsHtml = sections.map((section, index) => {
@@ -502,6 +556,7 @@ export function analysisEmail({
 
     ${subscription ? `${spacer(20)}${noticeHtml(`<strong>Your monthly analysis.</strong> ${escapeHtml(monthlyText)}`, { background: '#f0fdf4', border: '#bbf7d0', color: '#166534' })}` : ''}
     ${isStale ? `${spacer(20)}${noticeHtml(`<strong>Analysis may be outdated.</strong> ${staleText}`, { background: '#fffbeb', border: '#fde68a', color: '#92400e' })}` : ''}
+    ${changeSet ? `${spacer(22)}${changesHtml(changeSet, dataMonth)}` : ''}
     ${titled.length > 1 ? `${spacer(22)}${contentsHtml(titled)}` : ''}
     ${hasFigures ? `<p style="margin:18px 2px 0 2px;font-size:12px;line-height:1.7;color:#475569;">&#9432;&nbsp; ${figuresText}</p>` : ''}
 
@@ -512,11 +567,12 @@ export function analysisEmail({
     ${noticeHtml(`<strong>AI-generated analysis.</strong> ${aiText}`, { background: '#eef2ff', border: '#c7d2fe', color: '#3730a3' })}
 
     ${spacer(22)}
-    ${button('Open this practice in CAIP Analytics', practiceLink, INDIGO)}
+    ${button(`Open this ${entity} in CAIP Analytics`, practiceLink, INDIGO)}
+    ${news.length ? `${spacer(26)}${newsHtml(news)}` : ''}
   `;
 
   const footerHtml = subscription
-    ? `Sent to <strong style="color:${BRAND.slate700};">${escapeHtml(recipient)}</strong> because you set up a monthly CAIP Analysis for this practice on
+    ? `Sent to <strong style="color:${BRAND.slate700};">${escapeHtml(recipient)}</strong> because you set up a monthly CAIP Analysis for this ${entity} on
 <a href="${home}" style="color:${BRAND.blue};text-decoration:none;font-weight:600;">caip.app</a>.<br>
 ${unsubscribeUrl ? `<a href="${escapeHtml(unsubscribeUrl)}" style="color:${BRAND.slate500};text-decoration:underline;">Stop these monthly emails</a>` : ''}`
     : `Sent to <strong style="color:${BRAND.slate700};">${escapeHtml(recipient)}</strong> because this address was entered on
@@ -529,6 +585,7 @@ If you weren't expecting it, you can ignore this email. You have not been added 
     meta.slice(1).join(' · '),
     subscription ? `Your monthly analysis. ${monthlyText}` : '',
     isStale ? `Analysis may be outdated. ${staleText}` : '',
+    changeSet ? changesText(changeSet, dataMonth) : '',
     ...sections.map(section => {
       const sectionCtx = { ...ctx, definitions: collectDefinitions(section.tree) };
       const content = blocksText(section.tree.children, sectionCtx).join('\n\n');
@@ -537,9 +594,10 @@ If you weren't expecting it, you can ignore this email. You have not been added 
       return `${heading}\n${'-'.repeat(heading.length)}\n\n${content}`;
     }),
     aiText,
-    `Open this practice in CAIP Analytics: ${practiceLink}`,
+    `Open this ${entity} in CAIP Analytics: ${practiceLink}`,
+    news.length ? ['CAIP.APP NEWS', ...news.map(item => `${item.headline}${item.body ? `\n${item.body}` : ''}`)].join('\n\n') : '',
     subscription
-      ? `Sent to ${recipient} because you set up a monthly CAIP Analysis for this practice on caip.app.${unsubscribeUrl ? ` Stop these monthly emails: ${unsubscribeUrl}` : ''}`
+      ? `Sent to ${recipient} because you set up a monthly CAIP Analysis for this ${entity} on caip.app.${unsubscribeUrl ? ` Stop these monthly emails: ${unsubscribeUrl}` : ''}`
       : `Sent to ${recipient} because this address was entered on caip.app to receive this analysis. If you weren't expecting it, you can ignore this email.`,
   ];
 

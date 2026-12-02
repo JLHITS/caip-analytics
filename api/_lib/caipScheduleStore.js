@@ -25,7 +25,9 @@ export const COLLECTIONS = Object.freeze({
   rateLimits: 'caipScheduleRateLimits',
   locks: 'caipScheduleLocks',
   analyses: 'caip-analyses',
+  history: 'caip-analysis-history',
   analysisEvents: 'analysisEvents',
+  practiceUsage: 'practiceUsage',
   stats: 'usageStatsV3',
 });
 
@@ -33,7 +35,8 @@ export const CODE_TTL_MS = 15 * 60_000;
 export const CODE_RESEND_MS = 60_000;
 export const MAX_CODE_ATTEMPTS = 5;
 
-export const ODS_CODE_PATTERN = /^[A-Z][0-9]{5}$/;
+// A practice's ODS code (A81002) or a PCN's dashboard code (PCN-U00351).
+export const ODS_CODE_PATTERN = /^(?:[A-Z][0-9]{5}|PCN-U[0-9]{5})$/;
 
 /** Firestore Timestamp, Date or millisecond number → milliseconds (or null). */
 export function toMillis(value) {

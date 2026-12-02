@@ -16,6 +16,12 @@ import {
   calculateDerivedWorkforceMetrics,
   calculateWorkforceTotals,
 } from './workforceMetrics.js';
+import {
+  aggregateAppointmentRecord,
+  aggregateOCRecord,
+  aggregateTelephonyRecord,
+  aggregateWorkforceRecord,
+} from './pcnAggregation.js';
 
 // Practices below these sizes are left out of the workforce percentile
 // distributions, matching the Workforce tab's national spectrum.
@@ -171,4 +177,163 @@ export function calculateCaipWorkforceMetrics(workforcePractice, dataMonth = nul
     patientsPerClinicalWte: derived.patientsPerClinicalWte,
     hasWorkforceData: true,
   };
+}
+
+/* ------------------------------------------------------------------------- *
+ * Primary Care Networks
+ *
+ * A PCN is analysed as one pooled record built from its member practices
+ * (src/utils/pcnAggregation.js) and benchmarked against every other PCN.
+ * ------------------------------------------------------------------------- */
+
+/**
+ * One pooled record per PCN for a month, with the metrics the dashboard and
+ * the CAIP prompt read. Each record keeps its telephony and online
+ * consultation aggregates, and the ODS codes of its member practices.
+ */
+export function buildPcnAggregates({
+  practices = [],
+  telephonyByOds = new Map(),
+  ocByOds = new Map(),
+  month,
+}) {
+  const byPcn = new Map();
+  practices.forEach(practice => {
+    const code = (practice.pcnCode || '').trim();
+    if (!code) return;
+    if (!byPcn.has(code)) byPcn.set(code, []);
+    byPcn.get(code).push(practice);
+  });
+
+  const records = [];
+  byPcn.forEach((members, code) => {
+    const supplementalMember = members
+      .map(member => ocByOds.get(member.odsCode) || telephonyByOds.get(member.odsCode))
+      .find(Boolean);
+    const meta = {
+      pcnCode: code,
+      pcnName: members[0].pcnName,
+      subICBCode: members[0].subICBCode,
+      subICBName: members[0].subICBName,
+      icbCode: supplementalMember?.icbCode || '',
+      icbName: supplementalMember?.icbName || '',
+    };
+    const apptRec = aggregateAppointmentRecord(members, meta);
+    const telRec = aggregateTelephonyRecord(members.map(member => telephonyByOds.get(member.odsCode)), meta);
+    const ocRec = aggregateOCRecord(members.map(member => ocByOds.get(member.odsCode)), meta);
+    const metrics = calculatePracticeMetrics(apptRec, telRec, ocRec, apptRec.listSize, month);
+    metrics.ocClinicalSubmissions = ocRec ? (ocRec.clinicalSubmissions ?? 0) : null;
+    records.push({
+      ...apptRec,
+      ...metrics,
+      telephony: telRec,
+      oc: ocRec,
+    });
+  });
+
+  return records;
+}
+
+/** A PCN's pooled workforce record, or null when no member has workforce data. */
+export function buildPcnWorkforceRecord({ memberOdsCodes = [], workforceByOds = new Map(), pcnCode, pcnName }) {
+  const members = memberOdsCodes.map(odsCode => workforceByOds.get(odsCode)).filter(Boolean);
+  if (members.length === 0) return null;
+  return aggregateWorkforceRecord(members, { pcnCode, pcnName });
+}
+
+/**
+ * The national distribution of every CAIP metric across PCNs, used to place a
+ * PCN on a percentile. Workforce ratios use each PCN's pooled workforce.
+ */
+export function collectPcnNationalArrays({ practices = [], pcnAggregates = [], workforceByOds = new Map() }) {
+  const baseArrays = collectNationalMetricArrays(pcnAggregates);
+  const patientsPerGpWte = [];
+  const patientsPerClinicalWte = [];
+
+  if (workforceByOds.size > 0) {
+    const workforceByPcn = new Map();
+    practices.forEach(practice => {
+      const code = (practice.pcnCode || '').trim();
+      if (!code) return;
+      const workforce = workforceByOds.get(practice.odsCode);
+      if (!workforce) return;
+      if (!workforceByPcn.has(code)) workforceByPcn.set(code, []);
+      workforceByPcn.get(code).push(workforce);
+    });
+    workforceByPcn.forEach(members => {
+      const aggregate = aggregateWorkforceRecord(members);
+      const listSize = aggregate?.listSize || 0;
+      const gpWte = aggregate?.workforce?.totals?.totalWteGP || 0;
+      const clinicalWte = aggregate?.workforce?.totals?.totalWteClinical || 0;
+      if (gpWte >= MIN_GP_WTE_FOR_WORKFORCE_BENCHMARK && listSize >= MIN_LIST_SIZE_FOR_WORKFORCE_BENCHMARK) {
+        patientsPerGpWte.push(listSize / gpWte);
+      }
+      if (gpWte >= MIN_GP_WTE_FOR_WORKFORCE_BENCHMARK && clinicalWte > 0 && listSize >= MIN_LIST_SIZE_FOR_WORKFORCE_BENCHMARK) {
+        patientsPerClinicalWte.push(listSize / clinicalWte);
+      }
+    });
+  }
+
+  return { ...baseArrays, patientsPerGpWte, patientsPerClinicalWte };
+}
+
+/**
+ * The workforce figures the CAIP prompt uses for a PCN, from its pooled totals
+ * (a pooled record carries totals, not the individual staff records).
+ */
+export function calculateCaipPcnWorkforceMetrics(pcnWorkforceRecord, dataMonth = null) {
+  const totals = pcnWorkforceRecord?.workforce?.totals;
+  if (!totals) return null;
+  const derived = calculateDerivedWorkforceMetrics(totals, pcnWorkforceRecord.listSize || 0);
+  return {
+    dataMonth,
+    gpWte: totals.totalWteGP || 0,
+    clinicalWte: totals.totalWteClinical || 0,
+    adminWte: totals.totalWteNonClinical || 0,
+    totalWte: totals.totalWte || 0,
+    patientsPerGpWte: derived.patientsPerGpWte,
+    patientsPerClinicalWte: derived.patientsPerClinicalWte,
+    hasWorkforceData: true,
+  };
+}
+
+/**
+ * Each member practice's own headline figures for the month, largest list
+ * first, so a PCN analysis can see the variation its pooled figures hide.
+ */
+export function buildPcnMemberSummaries({
+  memberOdsCodes = [],
+  practiceByOds = new Map(),
+  telephonyByOds = new Map(),
+  ocByOds = new Map(),
+  workforceByOds = new Map(),
+  month,
+}) {
+  return memberOdsCodes.flatMap(odsCode => {
+    const practice = practiceByOds.get(odsCode);
+    if (!practice) return [];
+    const listSize = practice.listSize || 0;
+    const metrics = calculatePracticeMetrics(
+      practice,
+      telephonyByOds.get(odsCode) || null,
+      ocByOds.get(odsCode) || null,
+      listSize || null,
+      month,
+    );
+    const gpWte = workforceByOds.get(odsCode)?.workforce?.totals?.totalWteGP || 0;
+    return [{
+      odsCode,
+      name: practice.gpName || odsCode,
+      listSize,
+      gpApptsPer1000: metrics.gpApptsPer1000,
+      gpApptPerDayPct: metrics.gpApptPerDayPct,
+      dnaPct: metrics.dnaPct,
+      sameDayPct: metrics.sameDayPct,
+      missedCallPct: metrics.hasTelephonyData ? metrics.missedCallPct : null,
+      ocPer1000: metrics.hasOCData && metrics.ocSubmissions && listSize
+        ? (metrics.ocSubmissions / listSize) * 1000
+        : null,
+      patientsPerGpWte: gpWte >= MIN_GP_WTE_FOR_WORKFORCE_BENCHMARK && listSize > 0 ? listSize / gpWte : null,
+    }];
+  }).sort((a, b) => (b.listSize - a.listSize) || a.name.localeCompare(b.name));
 }

@@ -26,7 +26,8 @@ export const ANALYSIS_EMAIL_RATE_LIMITS = Object.freeze([
   { scope: 'all', limit: 500, windowMs: 24 * HOUR_MS },
 ]);
 
-const ODS_CODE = /^[A-Z0-9]{3,10}$/;
+// A practice ODS code, or a PCN's dashboard code such as PCN-U00351.
+const ODS_CODE = /^(?:PCN-)?[A-Z0-9]{3,10}$/;
 const CACHE_KEY = /^[A-Za-z0-9_ -]{1,80}$/;
 const DATA_MONTH = /^[A-Z][a-z]+ \d{4}$/;
 const MAX_EVIDENCE = 40;
@@ -183,6 +184,7 @@ export function createAnalysisEmailHandler({
         recipient: to,
         practiceName: saved.practiceName,
         odsCode,
+        entityType: odsCode.startsWith('PCN-') ? 'pcn' : 'practice',
         month: saved.month,
         generatedAt: saved.generatedAt,
         text: saved.analysis,

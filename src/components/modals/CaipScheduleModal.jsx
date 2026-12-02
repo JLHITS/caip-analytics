@@ -1,22 +1,61 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, Loader2, Mail, Users, X } from 'lucide-react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { AlertCircle, CalendarClock, CheckCircle2, History, Loader2, Mail, Megaphone, Users, X } from 'lucide-react';
 import { NHS_NET_OR_UK_EMAIL_ERROR, isNhsNetOrUkEmail } from '../../utils/nhsEmail';
 import { loadRememberedAnalysisEmail, rememberAnalysisEmail } from '../../utils/caipAnalysisEmail';
 import { FIRST_ANALYSIS_MESSAGES, confirmScheduleCode, requestScheduleCode } from '../../utils/caipSchedule';
+import { getAppointmentSnapshot, loadAppointmentIndex } from '../../data/nationalDataRepository.js';
+import { searchAppointmentPractices } from '../../utils/parseNationalAppointments';
+import { getPracticeByODS } from '../../utils/pracPopUtils';
+import PracticeLookup from '../ui/PracticeLookup';
 
 const RESEND_SECONDS = 60;
 
 /**
- * Set up a monthly CAIP Analysis for one practice: enter an NHS email, then the
- * 6-digit code sent to it. Everyone who subscribes to a practice shares one
- * monthly analysis. The dialog unmounts when closed, so it always starts fresh.
+ * CAIP.app's one monthly email: a practice's (or PCN's) CAIP Analysis, sent when
+ * NHS England publishes new data, with what changed since last month and any
+ * CAIP.app news. Enter an NHS email, then the 6-digit code sent to it. Everyone
+ * who subscribes to a practice shares one monthly analysis.
+ *
+ * Opened from a practice or PCN, the dialog is locked to it; opened anywhere
+ * else (the home page, the news panel), the person picks their practice first.
+ * It unmounts when closed, so it always starts fresh.
  */
 const CaipScheduleModal = ({ isOpen, ...props }) => (isOpen ? <CaipScheduleDialog {...props} /> : null);
+
+// Practice search for the unlocked dialog, over the latest published month.
+function usePracticeSearch() {
+  const latestRef = useRef(null);
+  const pendingRef = useRef(null);
+  return useCallback(async (query, limit = 20) => {
+    if (!latestRef.current) {
+      pendingRef.current ||= loadAppointmentIndex()
+        .then(index => (index?.latest ? getAppointmentSnapshot(index.latest) : null))
+        .finally(() => { pendingRef.current = null; });
+      latestRef.current = await pendingRef.current;
+    }
+    if (!latestRef.current?.practices?.length) return [];
+    return searchAppointmentPractices(latestRef.current, query, limit).map((practice) => {
+      const population = getPracticeByODS(practice.odsCode);
+      return {
+        odsCode: practice.odsCode,
+        practiceName: practice.gpName,
+        pcnName: practice.pcnName || '',
+        icbName: practice.subICBName || practice.icbName || '',
+        postcode: population?.postcode || '',
+        population: population?.population ?? practice.listSize ?? null,
+      };
+    });
+  }, []);
+}
 
 const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alreadyScheduled = false }) => {
   const id = useId();
   const emailRef = useRef(null);
   const codeRef = useRef(null);
+  const searchPractices = usePracticeSearch();
+  const locked = Boolean(odsCode);
+  const [chosen, setChosen] = useState(() => (odsCode ? { odsCode, practiceName: practiceName || odsCode } : null));
+  const entity = String(chosen?.odsCode || '').startsWith('PCN-') ? 'PCN' : 'practice';
   const [step, setStep] = useState('email');
   const [email, setEmail] = useState(loadRememberedAnalysisEmail);
   const [code, setCode] = useState('');
@@ -26,9 +65,9 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
   const [resendIn, setResendIn] = useState(0);
 
   useEffect(() => {
-    if (step === 'email') emailRef.current?.focus();
+    if (step === 'email' && chosen) emailRef.current?.focus();
     if (step === 'code') codeRef.current?.focus();
-  }, [step]);
+  }, [step, chosen]);
 
   useEffect(() => {
     if (resendIn <= 0) return undefined;
@@ -46,6 +85,10 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
 
   const sendCode = async () => {
     const recipient = email.trim();
+    if (!chosen) {
+      setError('Choose your practice first.');
+      return;
+    }
     if (!isNhsNetOrUkEmail(recipient)) {
       setError(NHS_NET_OR_UK_EMAIL_ERROR);
       emailRef.current?.focus();
@@ -54,7 +97,7 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
     setBusy(true);
     setError(null);
     try {
-      await requestScheduleCode({ email: recipient, odsCode, practiceName });
+      await requestScheduleCode({ email: recipient, odsCode: chosen.odsCode, practiceName: chosen.practiceName });
       rememberAnalysisEmail(recipient);
       setCode('');
       setResendIn(RESEND_SECONDS);
@@ -76,10 +119,10 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
     setBusy(true);
     setError(null);
     try {
-      const confirmed = await confirmScheduleCode({ email: email.trim(), odsCode, code: digits });
+      const confirmed = await confirmScheduleCode({ email: email.trim(), odsCode: chosen.odsCode, code: digits });
       setResult(confirmed);
       setStep('done');
-      onConfirmed?.(confirmed);
+      onConfirmed?.({ ...confirmed, odsCode: chosen.odsCode });
     } catch (confirmError) {
       setError(confirmError.message);
       if (['expired', 'locked', 'no-code'].includes(confirmError.reason)) setCode('');
@@ -136,11 +179,11 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
               <div className="space-y-1.5">
                 <p className="font-semibold">
                   {result?.alreadyActive
-                    ? `You already receive the monthly analysis for ${practiceName}.`
-                    : `You’re set up for ${practiceName}.`}
+                    ? `You already receive the monthly analysis for ${chosen?.practiceName}.`
+                    : `You’re set up for ${chosen?.practiceName}.`}
                 </p>
                 {result?.joinedExisting && !result?.alreadyActive && (
-                  <p>This practice already had a monthly analysis, so you’ve joined it. It’s still generated just once and sent to everyone on it.</p>
+                  <p>This {entity} already had a monthly analysis, so you’ve joined it. It’s still generated just once and sent to everyone on it.</p>
                 )}
                 <p>{FIRST_ANALYSIS_MESSAGES[result?.firstAnalysis] || FIRST_ANALYSIS_MESSAGES['next-release']}</p>
                 <p className="text-green-700">Each email has a link to stop them at any time.</p>
@@ -155,8 +198,9 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
             {step === 'email' && (
               <>
                 <p className="text-sm text-slate-600">
-                  Get a fresh CAIP Analysis of <strong>{practiceName}</strong> in your inbox every month, as soon as
-                  NHS England publishes new appointment, telephony, online consultation and workforce data.
+                  {chosen
+                    ? <>Get a fresh CAIP Analysis of <strong>{chosen.practiceName}</strong> in your inbox every month, as soon as NHS England publishes new appointment, telephony, online consultation and workforce data.</>
+                    : <>Each month, as soon as NHS England publishes new data, we’ll email you your practice’s CAIP Analysis: its figures, what they mean and what to consider next.</>}
                 </p>
                 <ul className="mt-3 space-y-1.5 text-sm text-slate-600">
                   <li className="flex items-start gap-2">
@@ -164,14 +208,59 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
                     <span>The full report, with its figures, sent to your NHS inbox.</span>
                   </li>
                   <li className="flex items-start gap-2">
+                    <History size={16} className="mt-0.5 shrink-0 text-indigo-500" aria-hidden="true" />
+                    <span>What changed since last month, figure by figure.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Megaphone size={16} className="mt-0.5 shrink-0 text-indigo-500" aria-hidden="true" />
+                    <span>Any CAIP.app news too, so it’s the only monthly email you need from us.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
                     <Users size={16} className="mt-0.5 shrink-0 text-indigo-500" aria-hidden="true" />
                     <span>
                       {alreadyScheduled
-                        ? 'Colleagues already receive this practice’s analysis; you’ll be added to the same schedule.'
-                        : 'Colleagues can join too. The practice’s analysis is generated once and sent to everyone.'}
+                        ? `Colleagues already receive this ${entity}’s analysis; you’ll be added to the same schedule.`
+                        : `Colleagues can join too. The ${entity}’s analysis is generated once and sent to everyone.`}
                     </span>
                   </li>
                 </ul>
+
+                {!locked && (
+                  <div className="mt-4">
+                    <p className="text-sm font-semibold text-slate-700">Your practice</p>
+                    {chosen ? (
+                      <div className="mt-1.5 flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-slate-900">{chosen.practiceName}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">{chosen.odsCode}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { setChosen(null); setError(null); }}
+                          disabled={busy}
+                          className="text-xs font-medium text-slate-500 hover:text-slate-700"
+                        >
+                          Change
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="mt-1.5">
+                        <PracticeLookup
+                          onSelect={(practice) => {
+                            setChosen({ odsCode: practice.odsCode, practiceName: practice.practiceName || practice.gpName || practice.odsCode });
+                            setError(null);
+                          }}
+                          searchFn={searchPractices}
+                          showLabel={false}
+                          searchDescription={null}
+                          helperText={null}
+                          placeholder="Search practice name, ODS code or postcode"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <label htmlFor={`${id}-email`} className="mt-4 block text-sm font-semibold text-slate-700">NHS email address</label>
                 <input
                   ref={emailRef}
@@ -190,6 +279,7 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
                 />
                 <p id={`${id}-hint`} className="mt-1.5 text-xs text-slate-500">
                   We’ll email you a 6-digit code to confirm. Only @nhs.net and nhs.uk addresses can be used.
+                  Emails are sent through Resend, or Brevo as a backup, and every one has a link to stop them.
                 </p>
               </>
             )}

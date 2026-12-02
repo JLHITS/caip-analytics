@@ -64,9 +64,10 @@ const FIRST_ANALYSIS_TEXT = {
 export function scheduleWelcomeEmail({ appUrl, recipient, practiceName, odsCode, unsubscribeUrl, joinedExisting, firstAnalysis }) {
   const home = String(appUrl).replace(/\/$/, '');
   const practice = practiceLabel(practiceName, odsCode);
+  const entity = String(odsCode || '').startsWith('PCN-') ? 'PCN' : 'practice';
   const first = FIRST_ANALYSIS_TEXT[firstAnalysis] || FIRST_ANALYSIS_TEXT['next-release'];
   const joined = joinedExisting
-    ? 'This practice already had a monthly analysis set up, so you’ve been added to it. Everyone on it receives the same analysis.'
+    ? `This ${entity} already had a monthly analysis set up, so you’ve been added to it. Everyone on it receives the same analysis.`
     : '';
   const practiceLink = `${home}/?practice=${encodeURIComponent(clean(odsCode, 20))}`;
 
@@ -75,11 +76,12 @@ export function scheduleWelcomeEmail({ appUrl, recipient, practiceName, odsCode,
     <h1 style="margin:0 0 12px 0;font-size:24px;line-height:1.3;font-weight:700;color:${BRAND.slate900};">Monthly CAIP Analysis confirmed</h1>
     <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:${BRAND.slate700};">
       Each month, when NHS England publishes new appointment, telephony, online consultation and workforce data,
-      CAIP will write a fresh analysis of <strong>${escapeHtml(practice)}</strong> and email it to you.
+      CAIP will write a fresh analysis of <strong>${escapeHtml(practice)}</strong> and email it to you, with what changed since
+      the month before and any CAIP.app news. It’s the only monthly email from CAIP.app you need.
     </p>
     ${joined ? `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:${BRAND.slate700};">${escapeHtml(joined)}</p>` : ''}
     <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:${BRAND.slate700};">${escapeHtml(first)}</p>
-    ${button('Open this practice in CAIP Analytics', practiceLink, INDIGO)}
+    ${button(`Open this ${entity} in CAIP Analytics`, practiceLink, INDIGO)}
   `;
   const footerHtml = `Sent to <strong style="color:${BRAND.slate700};">${escapeHtml(recipient)}</strong> because this address confirmed a monthly CAIP Analysis on
 <a href="${home}" style="color:${BRAND.blue};text-decoration:none;font-weight:600;">caip.app</a>.<br>
@@ -99,7 +101,7 @@ export function scheduleWelcomeEmail({ appUrl, recipient, practiceName, odsCode,
       `Each month, when NHS England publishes new data, CAIP will write a fresh analysis of ${practice} and email it to you.`,
       joined,
       first,
-      `Open this practice: ${practiceLink}`,
+      `Open this ${entity}: ${practiceLink}`,
       `Stop these monthly emails: ${unsubscribeUrl}`,
     ].filter(Boolean).join('\n\n'),
   };
@@ -118,8 +120,11 @@ export function runSummaryEmail({ appUrl, run, jobs }) {
   const problems = jobs.filter(job => ['failed', 'skipped'].includes(job.status) || (job.emailFailures || []).length > 0);
   const rows = [
     ['Data month', run.month],
-    ['Practices', run.practiceCount],
-    ['Analyses emailed', counts.completed || 0],
+    ['Practices and PCNs', run.practiceCount],
+    ['Scheduled by subscribers', run.scheduledPracticeCount ?? run.practiceCount],
+    ['Most viewed, prepared in advance', run.popularPracticeCount || 0],
+    ['Analyses completed', counts.completed || 0],
+    ['Last month’s analyses archived', run.archivedAnalyses ?? '—'],
     ['Failed', counts.failed || 0],
     ['Skipped (not in data)', counts.skipped || 0],
     ['Emails sent', run.emailsSent || 0],
@@ -143,8 +148,8 @@ export function runSummaryEmail({ appUrl, run, jobs }) {
     ${button('Open the admin panel', `${home}/admin`, INDIGO)}
   `;
   return {
-    subject: `[CAIP.app] Monthly CAIP run ${run.month}: ${counts.completed || 0}/${run.practiceCount || 0} emailed${problems.length ? `, ${problems.length} need attention` : ''}`,
+    subject: `[CAIP.app] Monthly CAIP run ${run.month}: ${counts.completed || 0}/${run.practiceCount || 0} completed${problems.length ? `, ${problems.length} need attention` : ''}`,
     html: layout({ previewText: escapeHtml(`Monthly CAIP run for ${run.month} finished.`), bodyHtml: body, accentColor: INDIGO, appUrl: home }),
-    text: `Monthly CAIP run finished: ${run.month}. ${counts.completed || 0} of ${run.practiceCount || 0} practices emailed; ${counts.failed || 0} failed.`,
+    text: `Monthly CAIP run finished: ${run.month}. ${counts.completed || 0} of ${run.practiceCount || 0} analyses completed; ${counts.failed || 0} failed.`,
   };
 }

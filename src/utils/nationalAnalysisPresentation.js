@@ -193,3 +193,123 @@ export function remarkAnalysisFindings({ evidence = [] } = {}) {
     });
   };
 }
+
+/* ------------------------------ Where figures live ------------------------------ */
+
+// Kept in a constants module so the dashboard can use it without loading the
+// markdown parser this module needs.
+export { METRIC_SOURCES } from '../constants/caipMetricSources.js';
+
+const formatNumber = (value, decimals) => Number(value).toLocaleString('en-GB', {
+  minimumFractionDigits: decimals,
+  maximumFractionDigits: decimals,
+});
+
+/** A figure's value as shown in the report, e.g. "30.62%" or "1,850". */
+export function formatEvidenceValue(metric, value = metric.value) {
+  return `${formatNumber(value, metric.decimals)}${metric.unit || ''}`;
+}
+
+/* ---------------------------- Month-on-month changes ---------------------------- */
+
+/**
+ * How each figure moved between the data behind last month's analysis and this
+ * month's. Both sides are bare { key, value, percentile } entries (or full
+ * evidence); only figures present in both are compared. Rows are ordered by the
+ * size of the move in national position, the clearest signal of change.
+ * Direction is reported neutrally: a higher value is not always better.
+ */
+export function compareAnalysisEvidence(previousEntries, currentEntries) {
+  const previous = new Map(restoreAnalysisEvidence(previousEntries).map(metric => [metric.key, metric]));
+  return restoreAnalysisEvidence(currentEntries).flatMap(metric => {
+    const before = previous.get(metric.key);
+    if (!before) return [];
+    return [{
+      key: metric.key,
+      label: metric.label,
+      unit: metric.unit || '',
+      decimals: metric.decimals,
+      previousValue: before.value,
+      currentValue: metric.value,
+      change: metric.value - before.value,
+      previousPercentile: before.percentile,
+      currentPercentile: metric.percentile,
+      percentileChange: metric.percentile - before.percentile,
+    }];
+  }).sort((a, b) => {
+    const byPosition = Math.abs(b.percentileChange) - Math.abs(a.percentileChange);
+    if (byPosition) return byPosition;
+    const relative = row => (row.previousValue ? Math.abs(row.change / row.previousValue) : Math.abs(row.change));
+    return relative(b) - relative(a);
+  });
+}
+
+/** "+2.4 pts", "−12.0" or "No change" for a comparison row's value change. */
+export function formatEvidenceChange(row) {
+  const magnitude = formatNumber(Math.abs(row.change), row.decimals);
+  if (Number(magnitude.replace(/,/g, '')) === 0) return 'No change';
+  return `${row.change > 0 ? '+' : '−'}${magnitude}${row.unit === '%' ? ' pts' : ''}`;
+}
+
+/* ------------------------------- At-a-glance digest ------------------------------ */
+
+const LEAD_LABEL = /^(?:overall|summary|in summary|bottom line|headline|key message)\s*[:—–-]\s*/i;
+
+function plainText(node) {
+  return nodeText(node).replace(/\s+/g, ' ').replace(/\s+([,.;:!?%)])/g, '$1').replace(/\(\s+/g, '(').trim();
+}
+
+function firstSentence(text, maxLength) {
+  const sentence = text.split(/(?<=[.!?])\s+(?=[A-Z0-9“"‘'(])/)[0] || text;
+  if (sentence.length <= maxLength) return sentence;
+  const cut = sentence.slice(0, maxLength - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), maxLength * 0.6)).replace(/[\s,;:–—-]+$/, '')}…`;
+}
+
+function findingLead(blocks) {
+  const paragraph = blocks.find(node => node.type === 'paragraph');
+  if (!paragraph) return null;
+  const text = plainText(paragraph);
+  if (!text) return null;
+  const opening = paragraph.children[0];
+  if (opening?.type === 'strong') {
+    const lead = plainText(opening).replace(/[\s:.,;–—-]+$/, '');
+    if (lead.length >= 3 && lead.length <= 90) return { lead, text };
+  }
+  return { lead: firstSentence(text, 110), text };
+}
+
+/**
+ * A short digest of a saved analysis for the dashboard: its opening summary
+ * (when the analysis has one) and the lead of each finding in the three
+ * sections. Quoted from the analysis, never inferred.
+ */
+export function summariseAnalysis(text) {
+  const digest = { overall: null, strengths: [], improvements: [], actions: [] };
+  if (!text) return digest;
+  const targets = { strengths: digest.strengths, improvement: digest.improvements, actions: digest.actions };
+  for (const section of parseAnalysisSections(text)) {
+    const tree = parser.parse(section.markdown);
+    if (section.theme === 'overview') {
+      const paragraph = tree.children.find(node => node.type === 'paragraph');
+      const opening = paragraph ? plainText(paragraph).replace(LEAD_LABEL, '') : '';
+      if (!digest.overall && opening) digest.overall = firstSentence(opening, 240);
+      continue;
+    }
+    const target = targets[section.theme];
+    if (!target) continue;
+    const lists = tree.children.filter(node => node.type === 'list');
+    if (lists.length) {
+      lists.forEach(list => list.children.forEach(item => {
+        const lead = findingLead(item.children);
+        if (lead) target.push(lead);
+      }));
+    } else {
+      tree.children.filter(node => node.type === 'paragraph').forEach(node => {
+        const lead = findingLead([node]);
+        if (lead) target.push(lead);
+      });
+    }
+  }
+  return digest;
+}

@@ -10,6 +10,7 @@
 import { doc, getDoc, setDoc, getDocs, deleteDoc, addDoc, increment, serverTimestamp, collection } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { PROMPT_VERSION } from '../constants/caipAnalysisVersion.js';
+import { ANALYSIS_HISTORY_COLLECTION, analysisHistoryId } from './caipAnalysisHistory.js';
 
 // Global running-stats document. Holds lifetime counters that survive the
 // monthly cache reset: `totalChecks` (data look-ups) and `totalAnalyses`
@@ -118,6 +119,38 @@ export async function loadAnalysis(odsCode, month, cacheKey = month) {
     if (import.meta.env.DEV) {
       console.error('[CAIP Cache] Error loading analysis:', error.code);
     }
+    return null;
+  }
+}
+
+/**
+ * Load the analysis archived for a practice (or PCN) for an earlier data month,
+ * with the figures it was written from. Analyses are archived when an
+ * administrator confirms the next month's data refresh.
+ *
+ * @param {string} odsCode - Practice ODS code or PCN code (PCN-U00351)
+ * @param {string} month - Data month, e.g. "October 2026"
+ * @returns {Promise<Object|null>} The archived analysis, or null if there isn't one
+ */
+export async function loadArchivedAnalysis(odsCode, month) {
+  const id = analysisHistoryId(odsCode, month);
+  if (!id) return null;
+  try {
+    const snapshot = await getDoc(doc(db, ANALYSIS_HISTORY_COLLECTION, id));
+    if (!snapshot.exists()) return null;
+    const data = snapshot.data();
+    if (typeof data.analysis !== 'string' || !data.analysis.trim()) return null;
+    return {
+      odsCode: data.odsCode,
+      practiceName: data.practiceName,
+      month: data.month,
+      analysis: data.analysis,
+      evidence: Array.isArray(data.evidence) ? data.evidence : [],
+      generatedAt: data.generatedAt?.toDate?.() || null,
+      promptVersion: data.promptVersion || null,
+    };
+  } catch (error) {
+    if (import.meta.env.DEV) console.error('[CAIP Cache] Error loading archived analysis:', error.code);
     return null;
   }
 }

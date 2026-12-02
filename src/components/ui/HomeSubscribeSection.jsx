@@ -15,15 +15,15 @@ const HomeSubscribeSection = () => {
             <Bell size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="text-sm font-semibold text-slate-900">CAIP.app updates &amp; news</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Your monthly CAIP Analysis</h3>
             <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
-              One email a month when new NHS data lands &mdash; with a direct link to your practice dashboard
-              and a one-tap AI analysis on the latest figures.
+              One email a month when new NHS data lands &mdash; your practice&rsquo;s CAIP Analysis, what changed
+              since last month, and any platform news.
             </p>
             <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
               <SubscribeButton
                 signupSource="home-page-section"
-                label="Subscribe to CAIP.app"
+                label="Get the monthly CAIP Analysis"
                 className="shrink-0 justify-center sm:w-auto"
               />
               <p className="text-[11px] text-slate-400 inline-flex items-center gap-1">

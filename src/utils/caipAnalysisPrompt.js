@@ -306,6 +306,50 @@ TRENDS (direction and scale over time; interpret cautiously where telephony data
  */
 export const CAIP_ANALYSIS_PROMPT_TEMPLATE = CAIP_SYSTEM_PROMPT + '\n' + CAIP_USER_PROMPT_TEMPLATE;
 
+// A Primary Care Network is analysed from figures pooled across its member
+// practices and benchmarked against other PCNs. Only the opening context differs
+// from the practice prompt, plus a table of member practices at the end; the
+// practice prompt itself is untouched.
+const PRACTICE_PROMPT_HEADER = `Analyse this GP practice's demand and capacity using the metrics and national benchmarking below.
+
+PRACTICE CONTEXT
+- Practice name: {{PRACTICE_NAME}}
+- Practice list size: {{LIST_SIZE}}
+`;
+
+const PCN_PROMPT_HEADER = `Analyse this Primary Care Network's (PCN) demand and capacity using the metrics and national benchmarking below.
+
+PCN CONTEXT
+- PCN name: {{PRACTICE_NAME}}
+- Member practices: {{MEMBER_COUNT}}
+- Combined list size: {{LIST_SIZE}}
+- Every figure below is pooled across the member practices: counts are summed and rates are recalculated from the totals.
+- National percentiles compare this PCN with every other PCN in England, not with individual practices.
+- Where telephony or online consultation figures show 'N/A', at least one member practice did not report that data, so a pooled figure would understate the PCN.
+- Recommend network-level actions (shared or hub capacity, ARRS roles, cross-practice working, enhanced access) as well as actions for member practices, and use the member practice table at the end to point out variation that the pooled figures hide.
+`;
+
+if (!CAIP_USER_PROMPT_TEMPLATE.startsWith(PRACTICE_PROMPT_HEADER)) {
+  throw new Error('The CAIP user prompt header changed; update the PCN prompt header to match.');
+}
+
+export const CAIP_PCN_USER_PROMPT_TEMPLATE = `${PCN_PROMPT_HEADER}${CAIP_USER_PROMPT_TEMPLATE.slice(PRACTICE_PROMPT_HEADER.length)}
+MEMBER PRACTICES (each practice's own figures for the same month, largest list first)
+{{MEMBER_PRACTICES}}
+`;
+
+function formatMemberPractice(member) {
+  const value = (number, decimals, suffix = '') => (number == null || isNaN(number) ? 'N/A' : `${Number(number).toFixed(decimals)}${suffix}`);
+  return `- ${member.name} (${member.odsCode}): list size ${member.listSize ? member.listSize.toLocaleString() : 'N/A'}; `
+    + `GP appointments per 1000 ${value(member.gpApptsPer1000, 1)}; `
+    + `% population with a GP appointment per working day ${value(member.gpApptPerDayPct, 2)}; `
+    + `DNA rate ${value(member.dnaPct, 2, '%')}; `
+    + `same-day booking ${value(member.sameDayPct, 1, '%')}; `
+    + `missed call rate ${value(member.missedCallPct, 2, '%')}; `
+    + `online consultations per 1000 ${value(member.ocPer1000, 1)}; `
+    + `patients per GP WTE ${value(member.patientsPerGpWte, 0)}`;
+}
+
 /**
  * Build the complete CAIP analysis prompt with all metrics filled in
  *
@@ -335,19 +379,24 @@ export function buildCAIPUserPrompt({
   hasTelephonyData = true,
   hasOCData = true,
   hasWorkforceData = false,
+  // 'pcn' analyses a Primary Care Network from its pooled figures.
+  entityType = 'practice',
+  memberSummaries = [],
 }) {
-  let prompt = CAIP_USER_PROMPT_TEMPLATE;
+  const isPcn = entityType === 'pcn';
+  let prompt = isPcn ? CAIP_PCN_USER_PROMPT_TEMPLATE : CAIP_USER_PROMPT_TEMPLATE;
+  const subject = isPcn ? 'this PCN' : 'this practice';
 
   // Build data availability notes
   const availabilityNotes = [];
   if (!hasTelephonyData) {
-    availabilityNotes.push('- Note: Telephony data is not available for this practice');
+    availabilityNotes.push(`- Note: Telephony data is not available for ${subject}`);
   }
   if (!hasOCData) {
-    availabilityNotes.push('- Note: Online consultation data is not available for this practice');
+    availabilityNotes.push(`- Note: Online consultation data is not available for ${subject}`);
   }
   if (!hasWorkforceData) {
-    availabilityNotes.push('- Note: Workforce data is not available for this practice');
+    availabilityNotes.push(`- Note: Workforce data is not available for ${subject}`);
   }
   if (!metrics?.hasUrgencyData) {
     availabilityNotes.push('- Note: NHS England only began publishing the clinically urgent / non-urgent access measures with the June 2026 data, so they are unavailable for this month');
@@ -357,6 +406,12 @@ export function buildCAIPUserPrompt({
   prompt = prompt.replace('{{PRACTICE_NAME}}', practiceName || 'Unknown Practice');
   prompt = prompt.replace('{{LIST_SIZE}}', listSize?.toLocaleString() || 'Unknown');
   prompt = prompt.replace('{{DATA_AVAILABILITY_NOTES}}', availabilityNotes.join('\n'));
+  if (isPcn) {
+    prompt = prompt.replace('{{MEMBER_COUNT}}', memberSummaries.length ? String(memberSummaries.length) : 'Unknown');
+    prompt = prompt.replace('{{MEMBER_PRACTICES}}', memberSummaries.length
+      ? memberSummaries.map(formatMemberPractice).join('\n')
+      : '- Not available');
+  }
 
   // Calculate and replace appointment & demand metrics
   const gpApptsPerDemand = metrics?.gpApptsPerCall;

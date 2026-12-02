@@ -2,14 +2,14 @@ import process from 'node:process';
 import { requireAdmin } from './_lib/requireAdmin.js';
 import { getAdminDb } from './_lib/firebaseAdmin.js';
 import { cancelSubscription } from './_lib/caipScheduleStore.js';
-import { SchedulerError, createCaipScheduler } from './_lib/caipScheduler.js';
+import { MAX_POPULAR_PRACTICES, SchedulerError, createCaipScheduler } from './_lib/caipScheduler.js';
 import { getCaipAiConfig } from './_lib/openaiBackground.js';
 
 // Administrator controls for CAIP Analyses and the monthly scheduled runs.
 //
 //   GET  ?view=config                       the AI model and settings in force
 //   GET                                     everything the Monthly CAIP Runs tab shows
-//   POST { action: 'start-run', month, force }   confirm a data refresh and queue the runs
+//   POST { action: 'start-run', month, force, popularCount }   confirm a data refresh and queue the runs
 //   POST { action: 'advance' }              run one scheduler tick now
 //   POST { action: 'cancel-run', runId }
 //   POST { action: 'remove-subscription', subscriptionId }
@@ -51,7 +51,11 @@ export function createCaipAdminHandler({
           if (body.month !== undefined && !MONTH.test(String(body.month))) {
             return res.status(400).json({ error: 'month must look like "October 2026".' });
           }
-          const run = await getScheduler().startRun({ month: body.month, triggeredBy, force: body.force === true });
+          const popularCount = body.popularCount === undefined ? 0 : Number(body.popularCount);
+          if (!Number.isInteger(popularCount) || popularCount < 0 || popularCount > MAX_POPULAR_PRACTICES) {
+            return res.status(400).json({ error: `popularCount must be a whole number from 0 to ${MAX_POPULAR_PRACTICES}.` });
+          }
+          const run = await getScheduler().startRun({ month: body.month, triggeredBy, force: body.force === true, popularCount });
           logger.info?.('CAIP monthly run started by an administrator.', { runId: run.runId, triggeredBy });
           return res.status(200).json({ run });
         }

@@ -250,6 +250,15 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Earlier months' analyses, archived by the server when a data refresh is
+    // confirmed. Readable by deterministic ID like the cache above, so a
+    // practice can open last month's; only the Admin SDK writes them.
+    match /caip-analysis-history/{analysisId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
     // Send counters for /api/email-analysis. Written only by the server's
     // Admin SDK; no client may read or change them.
     match /analysisEmailRateLimits/{doc} {

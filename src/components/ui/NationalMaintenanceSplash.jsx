@@ -54,8 +54,8 @@ const NationalMaintenanceSplash = ({ onGoHome, onSelectTool }) => (
       <div className="border-t border-slate-200 bg-gradient-to-br from-blue-50 via-indigo-50 to-white px-6 py-7 text-center sm:px-10">
         <h2 className="text-base font-bold text-slate-900">Want to know the moment it&rsquo;s live?</h2>
         <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-slate-600">
-          Leave your NHS email and practice and we&rsquo;ll send you one message when the refreshed
-          data is published &mdash; with a link straight into your dashboard.
+          Leave your NHS email and practice and we&rsquo;ll email you your practice&rsquo;s CAIP Analysis
+          as soon as the refreshed data is published, then each month after. Stop any time.
         </p>
         <div className="mt-4 flex justify-center">
           <SubscribeButton

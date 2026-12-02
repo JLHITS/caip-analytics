@@ -65,7 +65,13 @@ test('starting a run passes the administrator and month through, and scheduler e
   const forced = await call(handler, { method: 'POST', headers: {}, body: { action: 'start-run', month: 'October 2026', force: true } });
   assert.equal(forced.statusCode, 200);
   assert.equal(forced.body.run.runId, '2026-10-abcd1234');
-  assert.deepEqual(calls[1], { month: 'October 2026', triggeredBy: 'admin@nhs.net', force: true });
+  assert.deepEqual(calls[1], { month: 'October 2026', triggeredBy: 'admin@nhs.net', force: true, popularCount: 0 });
+
+  const popular = await call(handler, { method: 'POST', headers: {}, body: { action: 'start-run', month: 'October 2026', force: true, popularCount: 25 } });
+  assert.equal(popular.statusCode, 200);
+  assert.equal(calls.at(-1).popularCount, 25);
+  const tooMany = await call(handler, { method: 'POST', headers: {}, body: { action: 'start-run', month: 'October 2026', force: true, popularCount: 5000 } });
+  assert.equal(tooMany.statusCode, 400);
 
   const badMonth = await call(handler, { method: 'POST', headers: {}, body: { action: 'start-run', month: 'Oct 26' } });
   assert.equal(badMonth.statusCode, 400);
