@@ -239,6 +239,20 @@ Check locally that:
 5. workforce definitions and metrics render; and
 6. a mobile-sized browser can load and switch months without a reload loop.
 
+## 6. Confirm the refresh and run the monthly CAIP Analyses
+
+Once the new data is live on caip.app, open the admin panel → **Management →
+Monthly CAIP Runs** and press **Confirm <month> refresh & run monthly
+analyses**. This replaces the old monthly **Clear all AI analyses** step. It
+checks the live month, clears every cached analysis, and generates and emails
+each scheduled practice's analysis through OpenAI's discounted background mode.
+Progress is collected every 15 minutes and you are emailed a summary at the end.
+See `docs/CAIP_SCHEDULED_ANALYSES.md`.
+
+Press it only after the deployment carrying the new artifacts is live. The
+server refuses to start if the live site's newest month differs from the one
+shown on the button.
+
 ## Troubleshooting
 
 ### A historical month would be removed

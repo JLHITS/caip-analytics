@@ -3,10 +3,11 @@ import {
   X, Lock, Users, RefreshCw, Download, Shield, AlertTriangle,
   Sparkles, Trash2, Search, AlertCircle, CheckCircle, Megaphone,
   Plus, Edit3, Eye, EyeOff, Save, XCircle, Mail, Send, Calendar, LayoutDashboard, Star, Gamepad2,
-  BarChart3, Settings, ArrowLeft, LogOut, Newspaper, PenLine, FlaskConical, FileCode2
+  BarChart3, Settings, ArrowLeft, LogOut, Newspaper, PenLine, FlaskConical, FileCode2, CalendarClock
 } from 'lucide-react';
 import AdminDashboard from './AdminDashboard';
 import GameAnalytics from './GameAnalytics';
+import CaipMonthlyRuns, { AiModelPanel } from './CaipMonthlyRuns';
 const SystmOneTemplateCreator = lazy(() => import('./SystmOneTemplateCreator.jsx'));
 import logo from '../../assets/logo.png';
 import {
@@ -53,8 +54,9 @@ const TAB_GROUPS = [
     id: 'management',
     label: 'Management',
     icon: Settings,
-    description: 'News, subscribers, broadcasts, testimonials and testing',
+    description: 'Monthly CAIP runs, news, subscribers, broadcasts, testimonials and testing',
     tabs: [
+      { id: 'caip-runs', label: 'Monthly CAIP Runs', icon: CalendarClock },
       { id: 'news', label: 'News', icon: Megaphone },
       { id: 'subscribers', label: 'Subscribers', icon: Mail },
       { id: 'testimonials', label: 'Testimonials', icon: Star },
@@ -888,6 +890,9 @@ const AdminPage = () => {
             {/* Mini-game Analytics Tab */}
             {activeTab === 'game' && <GameAnalytics />}
 
+            {/* Monthly scheduled CAIP Analyses: confirm a data refresh, follow the run */}
+            {activeTab === 'caip-runs' && <CaipMonthlyRuns />}
+
             {/* Practice Usage Tab */}
             {activeTab === 'usage' && (
               <div className="space-y-4">
@@ -956,6 +961,9 @@ const AdminPage = () => {
             {/* CAIP AI Analyses Tab */}
             {activeTab === 'analyses' && (
               <div className="space-y-5">
+
+                {/* The model and settings in force, from the server's environment variables */}
+                <AiModelPanel />
 
                 {/* Stats row */}
                 <div className="grid grid-cols-3 gap-3">
@@ -1035,7 +1043,12 @@ const AdminPage = () => {
                 {/* Clear all analyses */}
                 <div className="bg-red-50 border border-red-200 rounded-lg p-4 space-y-3">
                   <p className="text-sm font-semibold text-red-900">Clear all AI analyses</p>
-                  <p className="text-xs text-red-700">Clears the {analyses.length} cached analyses so every practice regenerates a fresh one (e.g. each month). This only empties the regeneration cache.</p>
+                  <p className="text-xs text-red-700">Clears the {analyses.length} cached analyses so every practice regenerates a fresh one. This only empties the regeneration cache.</p>
+                  <p className="text-xs text-indigo-700">
+                    For the monthly data refresh, use{' '}
+                    <button type="button" onClick={() => selectTab('caip-runs')} className="font-semibold underline">Monthly CAIP Runs</button>
+                    {' '}instead: it clears the cache too, then generates and emails every scheduled practice’s analysis.
+                  </p>
                   <p className="text-xs text-emerald-700 flex items-center gap-1.5">
                     <CheckCircle size={13} className="shrink-0" />
                     The lifetime AI-analysis running total and the Dashboard history are kept — they are not affected by this reset.

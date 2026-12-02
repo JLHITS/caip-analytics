@@ -11,8 +11,14 @@
     "api/practice-access-events.js": { "maxDuration": 30 },
     "api/send-broadcast.js": { "maxDuration": 300 },
     "api/send-monthly-update.js": { "maxDuration": 300 },
-    "api/send-notifications.js": { "maxDuration": 300 }
+    "api/send-notifications.js": { "maxDuration": 300 },
+    "api/caip-admin.js": { "maxDuration": 300 },
+    "api/caip-scheduler-tick.js": { "maxDuration": 300 },
+    "api/caip-schedule.js": { "maxDuration": 60 }
   },
+  "crons": [
+    { "path": "/api/caip-scheduler-tick", "schedule": "*/15 * * * *" }
+  ],
   "headers": [
     {
       "source": "/data/v2/manifest.json",

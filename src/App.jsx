@@ -527,7 +527,7 @@ export default function App() {
   // actual opt-out only happens after an explicit click (see below) so that
   // email link scanners / prefetchers (e.g. NHSmail Safe Links) can't silently
   // unsubscribe people just by loading the URL.
-  const [unsubConfirm, setUnsubConfirm] = useState(null); // { token, status, message }
+  const [unsubConfirm, setUnsubConfirm] = useState(null); // { token, kind, status, message, practiceName }
   const [importLoading, setImportLoading] = useState(false);
   const [initialNationalOdsCode, setInitialNationalOdsCode] = useState(null);
   const [initialNationalAutoAnalyze, setInitialNationalAutoAnalyze] = useState(false);
@@ -666,6 +666,7 @@ export default function App() {
     const verifyResult = params.get('verifyResult');
     const unsubToken = params.get('unsubscribe');
     const unsubResult = params.get('unsubscribeResult');
+    const caipUnsubToken = params.get('caipUnsubscribe');
     const practiceParam = params.get('practice');
     const autoAnalyzeParam = params.get('autoAnalyze') === 'true';
 
@@ -705,7 +706,13 @@ export default function App() {
     // (link scanners, mail-client prefetch, NHSmail Safe Links "detonation")
     // must never unsubscribe anyone. The token is held in state, not the URL.
     if (unsubToken) {
-      setUnsubConfirm({ token: unsubToken, status: 'idle', message: null });
+      setUnsubConfirm({ token: unsubToken, kind: 'updates', status: 'idle', message: null });
+      cleanUrl();
+      return;
+    }
+    // The same rule for the monthly CAIP Analysis emails' "Stop these monthly emails" link.
+    if (caipUnsubToken) {
+      setUnsubConfirm({ token: caipUnsubToken, kind: 'caip-schedule', status: 'idle', message: null });
       cleanUrl();
       return;
     }
@@ -2341,16 +2348,20 @@ export default function App() {
   // link, and the opt-out is performed by an explicit user click (POST), never
   // on page load — so link scanners can't unsubscribe people automatically.
   if (unsubConfirm) {
+    const isCaipSchedule = unsubConfirm.kind === 'caip-schedule';
     const confirmUnsubscribe = async () => {
       setUnsubConfirm(c => ({ ...c, status: 'working' }));
       try {
-        const res = await fetch('/api/unsubscribe', {
+        const res = await fetch(isCaipSchedule ? '/api/caip-schedule' : '/api/unsubscribe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: unsubConfirm.token }),
+          body: JSON.stringify(isCaipSchedule
+            ? { action: 'unsubscribe', token: unsubConfirm.token }
+            : { token: unsubConfirm.token }),
         });
         if (res.ok) {
-          setUnsubConfirm(c => ({ ...c, status: 'done' }));
+          const data = await res.json().catch(() => ({}));
+          setUnsubConfirm(c => ({ ...c, status: 'done', practiceName: data.practiceName || null }));
         } else {
           const data = await res.json().catch(() => ({}));
           setUnsubConfirm(c => ({ ...c, status: 'error', message: data.error || 'This unsubscribe link is invalid or has already been used.' }));
@@ -2369,8 +2380,12 @@ export default function App() {
           {done ? (
             <>
               <CheckCircle size={40} className="text-emerald-600 mx-auto mb-3" />
-              <h1 className="text-xl font-bold text-slate-900 mb-2">You've been unsubscribed</h1>
-              <p className="text-sm text-slate-600 mb-6">We won't send you any more emails. You can resubscribe any time from the app.</p>
+              <h1 className="text-xl font-bold text-slate-900 mb-2">{isCaipSchedule ? 'Monthly analysis stopped' : "You've been unsubscribed"}</h1>
+              <p className="text-sm text-slate-600 mb-6">
+                {isCaipSchedule
+                  ? `You won't receive any more monthly CAIP Analysis emails${unsubConfirm.practiceName ? ` for ${unsubConfirm.practiceName}` : ''}. You can set it up again any time from the practice's page.`
+                  : "We won't send you any more emails. You can resubscribe any time from the app."}
+              </p>
               <a href="/" className="inline-block bg-[#005EB8] hover:bg-[#003087] text-white font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors">Open CAIP Analytics</a>
             </>
           ) : errored ? (
@@ -2382,17 +2397,23 @@ export default function App() {
             </>
           ) : (
             <>
-              <h1 className="text-xl font-bold text-slate-900 mb-2">Unsubscribe from updates?</h1>
-              <p className="text-sm text-slate-600 mb-6">You'll stop receiving monthly data updates and news emails from CAIP Analytics. This only takes effect once you confirm below.</p>
+              <h1 className="text-xl font-bold text-slate-900 mb-2">{isCaipSchedule ? 'Stop your monthly CAIP Analysis?' : 'Unsubscribe from updates?'}</h1>
+              <p className="text-sm text-slate-600 mb-6">
+                {isCaipSchedule
+                  ? "You'll stop receiving this practice's monthly CAIP Analysis by email. Colleagues who also receive it aren't affected. This only takes effect once you confirm below."
+                  : "You'll stop receiving monthly data updates and news emails from CAIP Analytics. This only takes effect once you confirm below."}
+              </p>
               <div className="flex flex-col sm:flex-row gap-3 justify-center">
                 <button
                   onClick={confirmUnsubscribe}
                   disabled={working}
                   className="inline-flex items-center justify-center gap-2 bg-[#005EB8] hover:bg-[#003087] disabled:opacity-60 text-white font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors"
                 >
-                  {working ? <><Loader2 size={16} className="animate-spin" /> Unsubscribing…</> : 'Yes, unsubscribe me'}
+                  {working
+                    ? <><Loader2 size={16} className="animate-spin" /> {isCaipSchedule ? 'Stopping…' : 'Unsubscribing…'}</>
+                    : (isCaipSchedule ? 'Yes, stop the emails' : 'Yes, unsubscribe me')}
                 </button>
-                <a href="/" className="inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors">No, keep me subscribed</a>
+                <a href="/" className="inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors">{isCaipSchedule ? 'No, keep them coming' : 'No, keep me subscribed'}</a>
               </div>
             </>
           )}

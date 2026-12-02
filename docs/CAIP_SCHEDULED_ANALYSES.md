@@ -1,0 +1,116 @@
+# Monthly scheduled CAIP Analyses
+
+Practices can ask for their CAIP Analysis to be emailed every month. When a
+national data refresh is deployed, an administrator confirms it in the admin
+panel. CAIP then regenerates the analysis for every scheduled practice through
+OpenAI's discounted background mode and emails it to each subscriber.
+
+## How a practice signs up
+
+1. On the national dashboard, under the CAIP Analysis banner (or in the report's
+   toolbar), the user clicks **Email me monthly**.
+2. They enter an @nhs.net or nhs.uk address, the same rule as emailed analyses.
+   `POST /api/caip-schedule { action: 'request-code' }` emails a 6-digit code.
+   The code is stored only as an HMAC, expires after 15 minutes, can't be
+   re-sent within a minute, and locks after five wrong attempts.
+3. `POST /api/caip-schedule { action: 'confirm' }` activates the subscription
+   and adds it to the practice's schedule (`caipSchedules/{odsCode}`).
+   - Each practice has one schedule however many people subscribe. A second
+     person joins the existing schedule, and the analysis is still generated once.
+   - If this month's run already finished the practice, the new subscriber is
+     emailed that analysis straight away.
+   - If the practice is new to the current run, it is added to it, so the first
+     analysis arrives within the completion window rather than next month.
+4. Every monthly email has a **Stop these monthly emails** link and RFC 8058
+   one-click `List-Unsubscribe` headers. Opening the link only shows a
+   confirmation page in the app (`/?caipUnsubscribe=TOKEN`), because NHSmail
+   link scanners open every URL.
+
+An address can follow up to 20 practices. Code requests are rate limited per
+mailbox, per network and overall.
+
+## Running the month
+
+Admin panel → **Management → Monthly CAIP Runs** → **Confirm <month> refresh &
+run monthly analyses**. The button:
+
+1. checks that the live site's newest appointment month is the one being confirmed,
+   so it can't run against the previous month's data mid-deploy;
+2. deletes every cached analysis in `caip-analyses` (the old monthly "Clear all");
+3. creates a run (`caipScheduleRuns/{runId}`) with one job per scheduled practice;
+4. submits the jobs to OpenAI straight away.
+
+A second run for the same month needs **Run again** ticked; it cancels the
+earlier run and its pending OpenAI responses.
+
+`/api/caip-scheduler-tick` runs every 15 minutes (Vercel cron in `vercel.json`),
+and **Check progress now** runs the same tick on demand. Each tick:
+
+- submits queued jobs. If someone generated this month's analysis on the
+  dashboard after the refresh, that one is emailed instead of paying for another;
+- polls submitted responses and saves finished ones to `caip-analyses` (the
+  dashboard shows them at once), logs an `analysisEvents` entry, and bumps the
+  lifetime analysis counter;
+- emails each finished analysis to every active subscriber of the practice, once;
+- closes the run when nothing is left, and emails the administrator a summary
+  (`CAIP_SCHEDULE_ALERT_EMAIL`, default jason.gomez@nhs.net).
+
+A failed or incomplete response is retried once (not when it ran out of output
+tokens). A response still unfinished after 30 hours is cancelled and retried.
+A Firestore lease keeps overlapping ticks apart.
+
+## Prompts are identical to the dashboard's
+
+The server builds each prompt from the same published v2 artifacts the browser
+uses, fetched from the live site (`api/_lib/caipNationalData.js`). The metric
+glue lives in `src/utils/caipAnalysisInputs.js`, which the dashboard also
+imports, and `src/utils/caipAnalysisPrompt.js` builds the text for both. When
+the prompt or its inputs change, keep that shared path; never fork the logic
+into the API.
+
+## OpenAI background mode
+
+Requests are sent with `background: true` and
+`background_options.completion_window`. They are polled with
+`GET /v1/responses/{id}`
+([OpenAI guide](https://developers.openai.com/api/docs/guides/background)).
+
+| Window | Token discount | Notes |
+| --- | --- | --- |
+| `soonest` | none | Standard background priority |
+| `2h` | 30% | Targets completion within 2 hours |
+| `8h` (default) | 40% | Targets completion within 8 hours |
+
+The discounted windows are a public beta for GPT-6.2 Astra, GPT-6.2 Sol,
+GPT-6.1 Terra and GPT-6 Luna. They need Standard processing, so
+`service_tier: 'default'` is sent. If OpenAI rejects the window for the
+configured model, the job is re-sent at `soonest` and marked "full price" in the
+admin table. The admin panel also warns when the model isn't in the beta list.
+The windows are targets, not guarantees, and share the Batch API's rate limit.
+
+## Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `OPENAI_KEY` | Required. Shared with on-demand analyses. |
+| `OPENAI_MODEL` | Model for on-demand analyses, and for scheduled runs unless overridden. Shown in the admin panel. |
+| `OPENAI_REASONING_EFFORT`, `OPENAI_MAX_OUTPUT_TOKENS` | Shared settings (defaults `high`, 25000). |
+| `CAIP_SCHEDULED_MODEL` | Optional model for scheduled runs only. |
+| `CAIP_SCHEDULED_COMPLETION_WINDOW` | Optional: `soonest`, `2h` or `8h` (default `8h`). |
+| `CRON_SECRET` | Recommended. Vercel sends it to the cron; other callers are then refused. |
+| `CAIP_SCHEDULE_SALT` | Optional. HMAC salt for codes and rate limits; falls back to the existing rate-limit salts. |
+| `CAIP_DATA_ORIGIN` | Optional. Where artifacts are read from; defaults to `APP_URL` / https://caip.app. |
+| `CAIP_SCHEDULE_ALERT_EMAIL` | Optional. Recipient of run summaries. |
+
+## Firestore collections
+
+All are server-only (Admin SDK); `firestore.rules` denies browsers, including
+administrator sessions.
+
+- `caipScheduleSubscriptions`: one person and one practice; holds the email,
+  status, code hash and unsubscribe token.
+- `caipSchedules`: one per practice, with its active subscriber count.
+- `caipScheduleRuns` and `caipScheduleRuns/{runId}/jobs`: run and per-practice
+  progress, token usage and email outcomes.
+- `caipScheduleState/current`: the run new subscribers join.
+- `caipScheduleRateLimits`, `caipScheduleLocks`: counters and the tick lease.

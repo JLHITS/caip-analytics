@@ -462,6 +462,8 @@ export function analysisEmail({
   evidence = [],
   evidenceMonth = null,
   isStale = false,
+  // Set for the monthly scheduled delivery: { unsubscribeUrl }.
+  subscription = null,
 }) {
   const home = String(appUrl || 'https://caip.app').replace(/\/$/, '');
   const ods = clean(odsCode, 20);
@@ -484,6 +486,8 @@ export function analysisEmail({
   const staleText = 'The analysis model has been updated since this was generated. Contact your administrator for a refreshed analysis.';
   const figuresText = 'Figures sit beside the findings they support. Percentiles show national position, not quality; interpret them alongside the analysis.';
   const aiText = 'Written by AI from published NHS England data using the CAIP team’s curated prompt. This feature is in beta: analysis quality may vary and should be validated by clinical leads.';
+  const monthlyText = `NHS England has published ${dataMonth || 'new'} data, so CAIP has refreshed this practice’s analysis. You’ll get the next one automatically when the following month’s data is released.`;
+  const unsubscribeUrl = subscription?.unsubscribeUrl ? String(subscription.unsubscribeUrl) : null;
 
   const sectionsHtml = sections.map((section, index) => {
     const number = titled.indexOf(section) + 1;
@@ -496,6 +500,7 @@ export function analysisEmail({
     <p style="margin:0;font-size:17px;line-height:1.5;color:#475569;">${escapeHtml(practice)}</p>
     ${meta.length ? `<p style="margin:12px 0 0 0;font-size:12px;line-height:1.6;color:${MUTED};">${meta.map(escapeHtml).join(' &nbsp;&middot;&nbsp; ')}</p>` : ''}
 
+    ${subscription ? `${spacer(20)}${noticeHtml(`<strong>Your monthly analysis.</strong> ${escapeHtml(monthlyText)}`, { background: '#f0fdf4', border: '#bbf7d0', color: '#166534' })}` : ''}
     ${isStale ? `${spacer(20)}${noticeHtml(`<strong>Analysis may be outdated.</strong> ${staleText}`, { background: '#fffbeb', border: '#fde68a', color: '#92400e' })}` : ''}
     ${titled.length > 1 ? `${spacer(22)}${contentsHtml(titled)}` : ''}
     ${hasFigures ? `<p style="margin:18px 2px 0 2px;font-size:12px;line-height:1.7;color:#475569;">&#9432;&nbsp; ${figuresText}</p>` : ''}
@@ -510,7 +515,11 @@ export function analysisEmail({
     ${button('Open this practice in CAIP Analytics', practiceLink, INDIGO)}
   `;
 
-  const footerHtml = `Sent to <strong style="color:${BRAND.slate700};">${escapeHtml(recipient)}</strong> because this address was entered on
+  const footerHtml = subscription
+    ? `Sent to <strong style="color:${BRAND.slate700};">${escapeHtml(recipient)}</strong> because you set up a monthly CAIP Analysis for this practice on
+<a href="${home}" style="color:${BRAND.blue};text-decoration:none;font-weight:600;">caip.app</a>.<br>
+${unsubscribeUrl ? `<a href="${escapeHtml(unsubscribeUrl)}" style="color:${BRAND.slate500};text-decoration:underline;">Stop these monthly emails</a>` : ''}`
+    : `Sent to <strong style="color:${BRAND.slate700};">${escapeHtml(recipient)}</strong> because this address was entered on
 <a href="${home}" style="color:${BRAND.blue};text-decoration:none;font-weight:600;">caip.app</a> to receive this analysis.<br>
 If you weren't expecting it, you can ignore this email. You have not been added to any mailing list.`;
 
@@ -518,6 +527,7 @@ If you weren't expecting it, you can ignore this email. You have not been added 
     'CAIP Analysis',
     `${practice} (${ods})`,
     meta.slice(1).join(' · '),
+    subscription ? `Your monthly analysis. ${monthlyText}` : '',
     isStale ? `Analysis may be outdated. ${staleText}` : '',
     ...sections.map(section => {
       const sectionCtx = { ...ctx, definitions: collectDefinitions(section.tree) };
@@ -528,11 +538,15 @@ If you weren't expecting it, you can ignore this email. You have not been added 
     }),
     aiText,
     `Open this practice in CAIP Analytics: ${practiceLink}`,
-    `Sent to ${recipient} because this address was entered on caip.app to receive this analysis. If you weren't expecting it, you can ignore this email.`,
+    subscription
+      ? `Sent to ${recipient} because you set up a monthly CAIP Analysis for this practice on caip.app.${unsubscribeUrl ? ` Stop these monthly emails: ${unsubscribeUrl}` : ''}`
+      : `Sent to ${recipient} because this address was entered on caip.app to receive this analysis. If you weren't expecting it, you can ignore this email.`,
   ];
 
   return {
-    subject: `CAIP Analysis: ${practice} (${ods})`,
+    subject: subscription && dataMonth
+      ? `Your ${dataMonth} CAIP Analysis: ${practice} (${ods})`
+      : `CAIP Analysis: ${practice} (${ods})`,
     html: layout({
       previewText: escapeHtml(`AI demand & capacity analysis for ${practice}${dataMonth ? `, ${dataMonth} data` : ''}.`),
       bodyHtml: body,

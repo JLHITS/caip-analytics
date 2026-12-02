@@ -1,0 +1,870 @@
+// Monthly scheduled CAIP Analyses.
+//
+// One run per data refresh. The administrator confirms the refresh, which clears
+// every cached analysis and queues one job per scheduled practice (however many
+// people subscribed to it). Each scheduler tick then:
+//
+//   1. submits queued jobs to OpenAI in background mode with a discounted
+//      completion window,
+//   2. polls submitted jobs and saves finished analyses to `caip-analyses`, the
+//      cache the dashboard reads, so the practice's page shows it straight away,
+//   3. emails each finished analysis to every active subscriber of that practice,
+//   4. closes the run and emails the administrator a summary once nothing is left.
+//
+// Ticks run from a Vercel cron and from the admin panel. A Firestore lease keeps
+// two ticks from working on the same jobs.
+
+import process from 'node:process';
+import { randomBytes } from 'node:crypto';
+import { getAdminDb } from './firebaseAdmin.js';
+import { getAppUrl, sendEmail } from './sendEmail.js';
+import { analysisEmail } from './analysisEmail.js';
+import { PROMPT_VERSION } from '../../src/constants/caipAnalysisVersion.js';
+import {
+  buildPracticeAnalysisRequest,
+  loadCaipNationalContext,
+  loadLatestDataMonth,
+} from './caipNationalData.js';
+import {
+  cancelResponse,
+  createBackgroundResponse,
+  extractResponseText,
+  getCaipAiConfig,
+  isPendingStatus,
+  retrieveResponse,
+  summariseUsage,
+} from './openaiBackground.js';
+import {
+  COLLECTIONS,
+  acquireLock,
+  getSchedule,
+  listActiveSchedules,
+  listActiveSubscriptions,
+  releaseLock,
+  toMillis,
+} from './caipScheduleStore.js';
+import { runSummaryEmail, scheduleUnsubscribeUrl } from './caipScheduleEmails.js';
+
+export const ANALYSIS_CACHE_KEY = 'entire_timeframe';
+// Mirrors getDocumentId in src/utils/caipAnalysisStorage.js.
+export const analysisDocumentId = odsCode => `${odsCode}_${ANALYSIS_CACHE_KEY}`;
+
+const DEFAULT_ALERT_RECIPIENT = 'jason.gomez@nhs.net';
+const LOCK_NAME = 'scheduler';
+export const ACTIVE_JOB_STATUSES = Object.freeze(['queued', 'submitting', 'submitted', 'notifying']);
+const RUN_STATUSES_OPEN_TO_JOIN = ['running', 'completed'];
+
+const SUBMIT_LEASE_MS = 5 * 60_000;
+const MAX_SUBMIT_ATTEMPTS = 3;
+const MAX_GENERATION_ATTEMPTS = 2;
+// The 8h window is a target, not a guarantee; allow generous slack before giving up.
+const RESPONSE_TIMEOUT_MS = 30 * 60 * 60_000;
+const MAX_NOTIFY_ATTEMPTS = 3;
+// A new subscriber's practice joins the current run only while its data is recent.
+const JOINABLE_RUN_AGE_MS = 45 * 24 * 60 * 60_000;
+const SUBMIT_CONCURRENCY = 4;
+const POLL_CONCURRENCY = 6;
+const BATCH_LIMIT = 400;
+const EMAIL_GAP_MS = 250;
+
+export class SchedulerError extends Error {
+  constructor(message, code = 'scheduler-error', status = 400) {
+    super(message);
+    this.name = 'SchedulerError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/** Run `worker` over `items` with a concurrency cap, stopping early when told to. */
+async function mapLimit(items, limit, worker, shouldContinue = () => true) {
+  let index = 0;
+  const lane = async () => {
+    while (index < items.length && shouldContinue()) {
+      const item = items[index];
+      index += 1;
+      await worker(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+}
+
+const omit = (object, keys) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
+
+const describeError = error => String(error?.message || error || 'Unknown error').slice(0, 500);
+
+/** Plain JSON for the admin panel: timestamps become milliseconds. */
+function serialise(data) {
+  return Object.fromEntries(Object.entries(data || {}).map(([key, value]) => {
+    const millis = value && typeof value === 'object' && !Array.isArray(value) ? toMillis(value) : null;
+    return [key, millis ?? value];
+  }));
+}
+
+function newJob({ odsCode, practiceName }, nowMs) {
+  return {
+    odsCode,
+    practiceName: practiceName || odsCode,
+    pcnName: '',
+    icbName: '',
+    status: 'queued',
+    attempts: 0,
+    generationAttempts: 0,
+    responseId: null,
+    completionWindow: null,
+    windowFallback: false,
+    submittedAt: null,
+    completedAt: null,
+    leaseUntil: null,
+    error: null,
+    usage: null,
+    evidence: [],
+    reused: false,
+    notifiedSubscriptionIds: [],
+    notifyAttempts: 0,
+    emailFailures: [],
+    createdAt: new Date(nowMs),
+    updatedAt: new Date(nowMs),
+  };
+}
+
+const PUBLIC_JOB_STATUS = {
+  queued: 'preparing',
+  submitting: 'preparing',
+  submitted: 'preparing',
+  notifying: 'sending',
+  completed: 'ready',
+  failed: 'unavailable',
+  skipped: 'unavailable',
+  cancelled: 'unavailable',
+};
+
+export function createCaipScheduler({
+  getDb = getAdminDb,
+  env = process.env,
+  now = () => Date.now(),
+  fetchImpl = fetch,
+  send = sendEmail,
+  loadContext = loadCaipNationalContext,
+  loadLatestMonth = loadLatestDataMonth,
+  appUrl = getAppUrl(),
+  logger = console,
+  emailGapMs = EMAIL_GAP_MS,
+} = {}) {
+  const db = () => getDb();
+  const runRef = runId => db().collection(COLLECTIONS.runs).doc(runId);
+  const jobsCollection = runId => runRef(runId).collection(COLLECTIONS.jobs);
+  const stateRef = () => db().collection(COLLECTIONS.state).doc('current');
+  const analysisRef = odsCode => db().collection(COLLECTIONS.analyses).doc(analysisDocumentId(odsCode));
+  const stamp = () => new Date(now());
+  const alertRecipient = env.CAIP_SCHEDULE_ALERT_EMAIL || DEFAULT_ALERT_RECIPIENT;
+
+  const docsOf = snapshot => snapshot.docs.map(doc => ({ id: doc.id, ref: doc.ref, ...doc.data() }));
+
+  async function sendWithRetry(message, attempts = 3) {
+    let lastError;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        return await send(message);
+      } catch (error) {
+        lastError = error;
+        if (error?.retryable === false || attempt === attempts) break;
+        await sleep(error?.retryAfterMs || 1000 * 2 ** (attempt - 1));
+      }
+    }
+    throw lastError;
+  }
+
+  function scheduledEmailMessage(run, job, saved, subscription) {
+    const unsubscribeUrl = scheduleUnsubscribeUrl(appUrl, subscription.unsubscribeToken);
+    const message = analysisEmail({
+      appUrl,
+      recipient: subscription.email,
+      practiceName: saved.practiceName || job.practiceName,
+      odsCode: job.odsCode,
+      month: saved.month,
+      generatedAt: saved.generatedAt,
+      text: saved.analysis,
+      evidence: job.evidence || [],
+      evidenceMonth: saved.month === run.month ? run.month : null,
+      isStale: saved.promptVersion !== PROMPT_VERSION,
+      subscription: { unsubscribeUrl },
+    });
+    return {
+      to: subscription.email,
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+      headers: {
+        'List-Unsubscribe': `<${unsubscribeUrl}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
+    };
+  }
+
+  function isFreshAnalysis(snapshot, run) {
+    if (!snapshot.exists) return false;
+    const saved = snapshot.data();
+    return typeof saved.analysis === 'string'
+      && saved.analysis.trim().length > 0
+      && saved.month === run.month
+      && saved.promptVersion === PROMPT_VERSION
+      && (toMillis(saved.generatedAt) || 0) >= (toMillis(run.createdAt) || 0);
+  }
+
+  async function deleteAllAnalyses() {
+    const collection = db().collection(COLLECTIONS.analyses);
+    // select() fetches references only, not each analysis's text.
+    const snapshot = await (typeof collection.select === 'function' ? collection.select() : collection).get();
+    for (let index = 0; index < snapshot.docs.length; index += BATCH_LIMIT) {
+      const batch = db().batch();
+      snapshot.docs.slice(index, index + BATCH_LIMIT).forEach(doc => batch.delete(doc.ref));
+      await batch.commit();
+    }
+    return snapshot.docs.length;
+  }
+
+  async function countAnalyses() {
+    const collection = db().collection(COLLECTIONS.analyses);
+    if (typeof collection.count === 'function') {
+      const aggregate = await collection.count().get();
+      return aggregate.data().count;
+    }
+    return (await collection.get()).size;
+  }
+
+  // The lifetime counter the dashboard shows. Left alone if it has never been
+  // seeded, so the browser's one-time seed from the cache still runs.
+  async function incrementTotalAnalyses() {
+    const ref = db().collection(COLLECTIONS.stats).doc('global');
+    await db().runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      const total = snapshot.exists ? snapshot.data().totalAnalyses : undefined;
+      if (typeof total === 'number') transaction.set(ref, { totalAnalyses: total + 1 }, { merge: true });
+    });
+  }
+
+  /* ------------------------------ Starting a run ----------------------------- */
+
+  async function cancelRun(runId, { reason = 'cancelled', by = null } = {}) {
+    const runSnap = await runRef(runId).get();
+    if (!runSnap.exists) throw new SchedulerError('That run no longer exists.', 'not-found', 404);
+    const jobs = docsOf(await jobsCollection(runId).where('status', 'in', ACTIVE_JOB_STATUSES).get());
+    const apiKey = env.OPENAI_KEY;
+    await mapLimit(jobs.filter(job => job.status === 'submitted' && job.responseId), POLL_CONCURRENCY, async (job) => {
+      try {
+        await cancelResponse({ apiKey, id: job.responseId, fetchImpl });
+      } catch (error) {
+        logger.error(`Could not cancel OpenAI response ${job.responseId}:`, describeError(error));
+      }
+    });
+    const message = reason === 'superseded' ? 'Replaced by a newer run for the same month.' : 'Cancelled by an administrator.';
+    for (let index = 0; index < jobs.length; index += BATCH_LIMIT) {
+      const batch = db().batch();
+      jobs.slice(index, index + BATCH_LIMIT).forEach(job => batch.update(job.ref, {
+        status: 'cancelled', error: message, completedAt: stamp(), leaseUntil: null, updatedAt: stamp(),
+      }));
+      await batch.commit();
+    }
+    await runRef(runId).update({
+      status: reason === 'superseded' ? 'superseded' : 'cancelled',
+      cancelledAt: stamp(),
+      cancelledBy: by,
+      updatedAt: stamp(),
+    });
+    return { runId, cancelledJobs: jobs.length };
+  }
+
+  /**
+   * Confirm a data refresh: check the deployed data really is `month`, clear the
+   * cached analyses, and queue one job per scheduled practice.
+   */
+  async function startRun({ month, triggeredBy = null, force = false } = {}) {
+    const config = getCaipAiConfig(env);
+    if (!config.apiKeyConfigured) {
+      throw new SchedulerError('OPENAI_KEY is not set on the server, so no analyses can be generated.', 'not-configured', 503);
+    }
+
+    const latest = await loadLatestMonth({ fetchImpl });
+    if (month && month !== latest.label) {
+      throw new SchedulerError(
+        `The live site’s newest data is ${latest.label}, not ${month}. Wait for the deployment to finish, then reload this page.`,
+        'month-mismatch',
+        409,
+      );
+    }
+
+    const existing = docsOf(await db().collection(COLLECTIONS.runs).where('monthId', '==', latest.id).get())
+      .filter(run => !['cancelled', 'superseded'].includes(run.status));
+    if (existing.length && !force) {
+      throw new SchedulerError(
+        `A run for ${latest.label} has already been started (${existing[0].status}). Tick “Run again” to replace it.`,
+        'run-exists',
+        409,
+      );
+    }
+    for (const run of existing) await cancelRun(run.id, { reason: 'superseded', by: triggeredBy });
+
+    const deletedAnalyses = await deleteAllAnalyses();
+    const schedules = await listActiveSchedules(db());
+    const startedAt = now();
+    const runId = `${latest.id}-${startedAt.toString(36)}${randomBytes(2).toString('hex')}`;
+    const run = {
+      runId,
+      month: latest.label,
+      monthId: latest.id,
+      status: schedules.length ? 'running' : 'completed',
+      triggeredBy,
+      createdAt: new Date(startedAt),
+      updatedAt: new Date(startedAt),
+      completedAt: schedules.length ? null : new Date(startedAt),
+      deletedAnalyses,
+      practiceCount: schedules.length,
+      subscriberCount: schedules.reduce((sum, schedule) => sum + Number(schedule.activeSubscribers || 0), 0),
+      model: config.scheduled.model,
+      reasoningEffort: config.scheduled.reasoningEffort,
+      maxOutputTokens: config.scheduled.maxOutputTokens,
+      completionWindow: config.scheduled.completionWindow,
+      counts: { queued: schedules.length },
+      emailsSent: 0,
+      emailsFailed: 0,
+      usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0 },
+      summaryEmailedAt: null,
+      lastError: null,
+    };
+
+    await runRef(runId).set(run);
+    for (let index = 0; index < schedules.length; index += BATCH_LIMIT) {
+      const batch = db().batch();
+      schedules.slice(index, index + BATCH_LIMIT).forEach(schedule => {
+        batch.set(jobsCollection(runId).doc(schedule.odsCode), newJob(schedule, startedAt));
+      });
+      await batch.commit();
+    }
+    await stateRef().set({ runId, month: latest.label, monthId: latest.id, updatedAt: new Date(startedAt) });
+    logger.info?.('CAIP scheduled run started.', { runId, practices: schedules.length, deletedAnalyses });
+    return serialise(run);
+  }
+
+  /* ------------------------------- Submitting ------------------------------- */
+
+  async function submitJob(run, job, context, config, summary, state) {
+    const request = buildPracticeAnalysisRequest(context, job.odsCode);
+    if (!request) {
+      await job.ref.update({
+        status: 'skipped',
+        error: `${job.odsCode} is not in the ${run.month} appointment data (it may have closed or merged).`,
+        completedAt: stamp(),
+        updatedAt: stamp(),
+      });
+      summary.skipped += 1;
+      return;
+    }
+    const identity = {
+      practiceName: request.practiceName,
+      pcnName: request.pcnName,
+      icbName: request.icbName,
+      evidence: request.evidence,
+    };
+
+    // Someone generated this month's analysis on the dashboard after the refresh:
+    // send that one rather than paying for a second.
+    if (isFreshAnalysis(await analysisRef(job.odsCode).get(), run)) {
+      await job.ref.update({ ...identity, status: 'notifying', reused: true, completedAt: stamp(), error: null, updatedAt: stamp() });
+      summary.reused += 1;
+      return;
+    }
+
+    const attempts = Number(job.attempts || 0) + 1;
+    await job.ref.update({
+      ...identity,
+      status: 'submitting',
+      attempts,
+      leaseUntil: new Date(now() + SUBMIT_LEASE_MS),
+      updatedAt: stamp(),
+    });
+
+    try {
+      const result = await createBackgroundResponse({
+        apiKey: env.OPENAI_KEY,
+        model: run.model || config.scheduled.model,
+        instructions: request.systemPrompt,
+        input: request.userPrompt,
+        reasoningEffort: run.reasoningEffort || config.scheduled.reasoningEffort,
+        maxOutputTokens: run.maxOutputTokens || config.scheduled.maxOutputTokens,
+        completionWindow: run.completionWindow || config.scheduled.completionWindow,
+        metadata: { caip_run: run.id, ods_code: job.odsCode },
+        fetchImpl,
+      });
+      await job.ref.update({
+        status: 'submitted',
+        responseId: result.id,
+        completionWindow: result.completionWindow,
+        windowFallback: result.windowFallback,
+        windowError: result.windowError || null,
+        submittedAt: stamp(),
+        leaseUntil: null,
+        error: null,
+        updatedAt: stamp(),
+      });
+      summary.submitted += 1;
+    } catch (error) {
+      const rateLimited = error?.status === 429;
+      if (rateLimited) state.rateLimited = true;
+      // A 429 is OpenAI's queue being full, not a fault with this practice.
+      const attemptsUsed = rateLimited ? attempts - 1 : attempts;
+      const retry = rateLimited || (error?.retryable !== false && attemptsUsed < MAX_SUBMIT_ATTEMPTS);
+      await job.ref.update({
+        status: retry ? 'queued' : 'failed',
+        attempts: attemptsUsed,
+        leaseUntil: null,
+        error: describeError(error),
+        completedAt: retry ? null : stamp(),
+        updatedAt: stamp(),
+      });
+      if (!retry) summary.failed += 1;
+      logger.error(`CAIP scheduled submission failed for ${job.odsCode}:`, describeError(error));
+    }
+  }
+
+  async function submitQueued(run, deadline, summary, contexts) {
+    const nowMs = now();
+    const jobs = docsOf(await jobsCollection(run.id).where('status', 'in', ['queued', 'submitting']).get())
+      .filter(job => job.status === 'queued' || (toMillis(job.leaseUntil) || 0) < nowMs);
+    if (!jobs.length) return;
+
+    const config = getCaipAiConfig(env);
+    if (!config.apiKeyConfigured) {
+      await runRef(run.id).update({ lastError: 'OPENAI_KEY is not set on the server.', updatedAt: stamp() });
+      return;
+    }
+
+    let context = contexts.get(run.month);
+    if (!context) {
+      try {
+        context = await loadContext({ month: run.month, fetchImpl });
+        contexts.set(run.month, context);
+      } catch (error) {
+        logger.error(`CAIP scheduler could not load ${run.month} data:`, describeError(error));
+        await runRef(run.id).update({ lastError: `Could not load ${run.month} data: ${describeError(error)}`, updatedAt: stamp() });
+        return;
+      }
+    }
+
+    const state = { rateLimited: false };
+    await mapLimit(jobs, SUBMIT_CONCURRENCY, async (job) => {
+      try {
+        await submitJob(run, job, context, config, summary, state);
+      } catch (error) {
+        logger.error(`CAIP scheduled job ${job.odsCode} could not be submitted:`, describeError(error));
+      }
+    }, () => !state.rateLimited && deadline - now() > 30_000);
+  }
+
+  /* -------------------------------- Polling --------------------------------- */
+
+  async function requeueOrFail(job, message, summary, { allowRetry = true, usage = null } = {}) {
+    const generationAttempts = Number(job.generationAttempts || 0) + 1;
+    const retry = allowRetry && generationAttempts < MAX_GENERATION_ATTEMPTS;
+    await job.ref.update({
+      status: retry ? 'queued' : 'failed',
+      generationAttempts,
+      attempts: 0,
+      responseId: retry ? null : job.responseId,
+      error: message.slice(0, 500),
+      completedAt: retry ? null : stamp(),
+      ...(usage ? { usage } : {}),
+      updatedAt: stamp(),
+    });
+    if (!retry) summary.failed += 1;
+  }
+
+  async function saveAnalysis(run, job, text, response) {
+    const generatedAt = stamp();
+    await analysisRef(job.odsCode).set({
+      odsCode: job.odsCode,
+      practiceName: job.practiceName || job.odsCode,
+      month: run.month,
+      cacheKey: ANALYSIS_CACHE_KEY,
+      scope: ANALYSIS_CACHE_KEY,
+      analysis: text,
+      generatedAt,
+      promptVersion: PROMPT_VERSION,
+      source: 'scheduled',
+      model: response.model || run.model,
+      runId: run.id,
+    });
+    // Best effort, as on the dashboard: the analysis is saved either way.
+    try {
+      await db().collection(COLLECTIONS.analysisEvents).add({
+        odsCode: job.odsCode,
+        practiceName: job.practiceName || job.odsCode,
+        pcnName: job.pcnName || '',
+        icbName: job.icbName || '',
+        month: run.month,
+        scope: ANALYSIS_CACHE_KEY,
+        promptVersion: PROMPT_VERSION,
+        source: 'scheduled',
+        createdAt: generatedAt,
+      });
+      await incrementTotalAnalyses();
+      await db().collection(COLLECTIONS.schedules).doc(job.odsCode).set(
+        { lastRunMonth: run.month, lastAnalysisAt: generatedAt, updatedAt: generatedAt },
+        { merge: true },
+      );
+    } catch (error) {
+      logger.error(`CAIP analytics for ${job.odsCode} not recorded:`, describeError(error));
+    }
+  }
+
+  async function pollJob(run, job, summary) {
+    let response;
+    try {
+      response = await retrieveResponse({ apiKey: env.OPENAI_KEY, id: job.responseId, fetchImpl });
+    } catch (error) {
+      if (error?.status === 404) {
+        await requeueOrFail(job, 'OpenAI no longer has this response.', summary);
+      } else {
+        logger.error(`CAIP poll for ${job.odsCode} failed; will retry:`, describeError(error));
+      }
+      return;
+    }
+
+    if (isPendingStatus(response.status)) {
+      if (now() - (toMillis(job.submittedAt) || now()) > RESPONSE_TIMEOUT_MS) {
+        try {
+          await cancelResponse({ apiKey: env.OPENAI_KEY, id: job.responseId, fetchImpl });
+        } catch { /* it may have just finished; the job is retried either way */ }
+        await requeueOrFail(job, 'OpenAI did not finish within 30 hours.', summary);
+      }
+      return;
+    }
+
+    const usage = summariseUsage(response);
+    if (response.status === 'completed') {
+      const text = extractResponseText(response);
+      if (!text) {
+        await requeueOrFail(job, 'OpenAI returned a completed response with no text.', summary, { usage });
+        return;
+      }
+      await saveAnalysis(run, job, text, response);
+      await job.ref.update({
+        status: 'notifying',
+        completedAt: stamp(),
+        usage,
+        model: response.model || run.model,
+        error: null,
+        updatedAt: stamp(),
+      });
+      summary.completed += 1;
+      return;
+    }
+
+    const reason = response.status === 'incomplete'
+      ? `incomplete (${response.incomplete_details?.reason || 'unknown reason'})`
+      : (response.error?.message || response.status);
+    await requeueOrFail(job, `OpenAI response ${response.status}: ${reason}`, summary, {
+      // Retrying cannot help a cancelled response or one that ran out of tokens.
+      allowRetry: response.status !== 'cancelled' && response.incomplete_details?.reason !== 'max_output_tokens',
+      usage,
+    });
+  }
+
+  async function pollSubmitted(run, deadline, summary) {
+    const jobs = docsOf(await jobsCollection(run.id).where('status', '==', 'submitted').get());
+    await mapLimit(jobs, POLL_CONCURRENCY, async (job) => {
+      try {
+        await pollJob(run, job, summary);
+      } catch (error) {
+        logger.error(`CAIP scheduled job ${job.odsCode} could not be checked:`, describeError(error));
+      }
+    }, () => deadline - now() > 15_000);
+  }
+
+  /* ------------------------------- Notifying -------------------------------- */
+
+  async function notifyJob(run, job, summary) {
+    const savedSnap = await analysisRef(job.odsCode).get();
+    const saved = savedSnap.exists ? savedSnap.data() : null;
+    if (!saved?.analysis || saved.month !== run.month) {
+      await job.ref.update({
+        status: 'failed',
+        error: 'The saved analysis was removed before it could be emailed.',
+        updatedAt: stamp(),
+      });
+      summary.failed += 1;
+      return;
+    }
+
+    const already = new Set(job.notifiedSubscriptionIds || []);
+    const seenEmails = new Set();
+    const pending = (await listActiveSubscriptions(db(), job.odsCode)).filter((subscription) => {
+      if (already.has(subscription.id) || seenEmails.has(subscription.email)) return false;
+      seenEmails.add(subscription.email);
+      return true;
+    });
+
+    const sent = [];
+    const failures = [];
+    for (const subscription of pending) {
+      try {
+        await sendWithRetry(scheduledEmailMessage(run, job, saved, subscription));
+        sent.push(subscription.id);
+      } catch (error) {
+        failures.push({ subscriptionId: subscription.id, error: describeError(error).slice(0, 300) });
+        logger.error(`CAIP scheduled email for ${job.odsCode} failed:`, describeError(error));
+      }
+      if (emailGapMs) await sleep(emailGapMs);
+    }
+
+    const notifyAttempts = Number(job.notifyAttempts || 0) + 1;
+    const done = failures.length === 0 || notifyAttempts >= MAX_NOTIFY_ATTEMPTS;
+    await job.ref.update({
+      notifiedSubscriptionIds: [...already, ...sent],
+      notifyAttempts,
+      emailFailures: failures,
+      status: done ? 'completed' : 'notifying',
+      notifiedAt: done ? stamp() : null,
+      updatedAt: stamp(),
+    });
+    summary.notified += sent.length;
+  }
+
+  async function notifyReady(run, deadline, summary) {
+    const jobs = docsOf(await jobsCollection(run.id).where('status', '==', 'notifying').get());
+    for (const job of jobs) {
+      if (deadline - now() < 15_000) break;
+      try {
+        await notifyJob(run, job, summary);
+      } catch (error) {
+        logger.error(`CAIP scheduled job ${job.odsCode} could not be emailed:`, describeError(error));
+      }
+    }
+  }
+
+  /* ------------------------------ Finishing a run ---------------------------- */
+
+  async function refreshRun(run) {
+    const jobs = docsOf(await jobsCollection(run.id).get());
+    const counts = { queued: 0, submitting: 0, submitted: 0, notifying: 0, completed: 0, failed: 0, skipped: 0, cancelled: 0 };
+    const usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0 };
+    let emailsSent = 0;
+    let emailsFailed = 0;
+    jobs.forEach((job) => {
+      counts[job.status] = (counts[job.status] || 0) + 1;
+      Object.keys(usage).forEach((key) => { usage[key] += Number(job.usage?.[key] || 0); });
+      emailsSent += (job.notifiedSubscriptionIds || []).length;
+      if (job.status === 'completed') emailsFailed += (job.emailFailures || []).length;
+    });
+    const open = ACTIVE_JOB_STATUSES.reduce((sum, status) => sum + counts[status], 0);
+
+    const current = (await runRef(run.id).get()).data();
+    if (current?.status !== 'running') return { id: run.id, status: current?.status, counts };
+
+    const update = { counts, usage, emailsSent, emailsFailed, practiceCount: jobs.length, updatedAt: stamp() };
+    if (open === 0) {
+      update.status = 'completed';
+      update.completedAt = stamp();
+    }
+    await runRef(run.id).update(update);
+
+    if (open === 0 && !current.summaryEmailedAt && jobs.length > 0) {
+      try {
+        const message = runSummaryEmail({ appUrl, run: { ...current, ...update }, jobs });
+        await sendWithRetry({ to: alertRecipient, subject: message.subject, html: message.html, text: message.text });
+        await runRef(run.id).update({ summaryEmailedAt: stamp() });
+      } catch (error) {
+        logger.error('CAIP run summary email failed:', describeError(error));
+      }
+    }
+    return { id: run.id, status: update.status || 'running', counts };
+  }
+
+  /**
+   * One scheduler tick, bounded by `budgetMs` so it ends well inside the
+   * function's time limit. Anything unfinished waits for the next tick.
+   */
+  async function advance({ budgetMs = 240_000 } = {}) {
+    const startedAt = now();
+    const deadline = startedAt + budgetMs;
+    const running = docsOf(await db().collection(COLLECTIONS.runs).where('status', '==', 'running').get());
+    if (!running.length) return { idle: true };
+
+    const holder = randomBytes(8).toString('hex');
+    const locked = await acquireLock(db(), LOCK_NAME, { holder, leaseMs: budgetMs + 60_000, now: startedAt });
+    if (!locked) return { locked: true };
+
+    const summary = { submitted: 0, reused: 0, completed: 0, failed: 0, skipped: 0, notified: 0, runs: [] };
+    const contexts = new Map();
+    try {
+      for (const run of running) {
+        await submitQueued(run, deadline, summary, contexts);
+        await pollSubmitted(run, deadline, summary);
+        await notifyReady(run, deadline, summary);
+        summary.runs.push(await refreshRun(run));
+      }
+    } finally {
+      await releaseLock(db(), LOCK_NAME, holder).catch(error => logger.error('CAIP scheduler lock release failed:', describeError(error)));
+    }
+    return summary;
+  }
+
+  /* ------------------------------ Subscribers ------------------------------- */
+
+  /**
+   * A subscription was just confirmed. Decide how this person gets their first
+   * analysis: straight away if this month's is already done, with the rest of
+   * the practice's subscribers if it is in progress, or by adding the practice
+   * to the current run if it is new to it. Returns 'sent-now', 'in-progress'
+   * or 'next-release'.
+   */
+  async function onSubscriptionConfirmed({ odsCode, subscriptionId }) {
+    const stateSnap = await stateRef().get();
+    if (!stateSnap.exists) return 'next-release';
+    const { runId } = stateSnap.data();
+    const runSnap = await runRef(runId).get();
+    if (!runSnap.exists) return 'next-release';
+    const run = { id: runId, ...runSnap.data() };
+    if (!RUN_STATUSES_OPEN_TO_JOIN.includes(run.status)) return 'next-release';
+
+    const jobRef = jobsCollection(runId).doc(odsCode);
+    const jobSnap = await jobRef.get();
+    if (jobSnap.exists) {
+      const job = { id: odsCode, ref: jobRef, ...jobSnap.data() };
+      if (ACTIVE_JOB_STATUSES.includes(job.status)) return 'in-progress';
+      if (job.status !== 'completed') return 'next-release';
+
+      const savedSnap = await analysisRef(odsCode).get();
+      const saved = savedSnap.exists ? savedSnap.data() : null;
+      if (!saved?.analysis || saved.month !== run.month) return 'next-release';
+      const subscription = (await listActiveSubscriptions(db(), odsCode)).find(item => item.id === subscriptionId);
+      if (!subscription) return 'next-release';
+      try {
+        await sendWithRetry(scheduledEmailMessage(run, job, saved, subscription));
+      } catch (error) {
+        logger.error(`First CAIP analysis email for ${odsCode} failed:`, describeError(error));
+        return 'next-release';
+      }
+      await db().runTransaction(async (transaction) => {
+        const fresh = await transaction.get(jobRef);
+        const ids = new Set(fresh.data()?.notifiedSubscriptionIds || []);
+        ids.add(subscriptionId);
+        transaction.update(jobRef, { notifiedSubscriptionIds: [...ids], updatedAt: stamp() });
+      });
+      return 'sent-now';
+    }
+
+    if (now() - (toMillis(run.createdAt) || 0) > JOINABLE_RUN_AGE_MS) return 'next-release';
+    if (!getCaipAiConfig(env).apiKeyConfigured) return 'next-release';
+    const schedule = await getSchedule(db(), odsCode);
+    await jobRef.set(newJob({ odsCode, practiceName: schedule?.practiceName }, now()));
+    await runRef(runId).update({
+      status: 'running',
+      completedAt: null,
+      practiceCount: Number(run.practiceCount || 0) + 1,
+      updatedAt: stamp(),
+    });
+    return 'in-progress';
+  }
+
+  /** What the dashboard may show about a practice: no personal details. */
+  async function getPracticeStatus(odsCode) {
+    const [schedule, stateSnap] = await Promise.all([getSchedule(db(), odsCode), stateRef().get()]);
+    let currentRun = null;
+    if (stateSnap.exists) {
+      const { runId } = stateSnap.data();
+      const runSnap = await runRef(runId).get();
+      const run = runSnap.exists ? runSnap.data() : null;
+      if (run && RUN_STATUSES_OPEN_TO_JOIN.includes(run.status)) {
+        const jobSnap = await jobsCollection(runId).doc(odsCode).get();
+        currentRun = {
+          month: run.month,
+          status: jobSnap.exists ? (PUBLIC_JOB_STATUS[jobSnap.data().status] || 'unavailable') : 'not-included',
+        };
+      }
+    }
+    return {
+      odsCode,
+      scheduled: Boolean(schedule?.active && Number(schedule.activeSubscribers || 0) > 0),
+      lastAnalysisMonth: schedule?.lastRunMonth || null,
+      currentRun,
+    };
+  }
+
+  /** Everything the admin panel shows. Subscriber addresses are admin-only. */
+  async function getOverview() {
+    const config = getCaipAiConfig(env);
+    const [latest, schedules, subscriptions, runsSnap, stateSnap, analysesCount] = await Promise.all([
+      loadLatestMonth({ fetchImpl }).catch(error => ({ error: describeError(error) })),
+      listActiveSchedules(db()),
+      listActiveSubscriptions(db()),
+      db().collection(COLLECTIONS.runs).orderBy('createdAt', 'desc').limit(8).get(),
+      stateRef().get(),
+      countAnalyses().catch(() => null),
+    ]);
+
+    const byPractice = new Map();
+    subscriptions.forEach((subscription) => {
+      const list = byPractice.get(subscription.odsCode) || [];
+      list.push({ id: subscription.id, email: subscription.email, confirmedAt: toMillis(subscription.confirmedAt) });
+      byPractice.set(subscription.odsCode, list);
+    });
+
+    const runs = docsOf(runsSnap).map(run => serialise(omit(run, ['ref'])));
+    const currentRunId = stateSnap.exists ? stateSnap.data().runId : null;
+    let currentRun = runs.find(run => run.id === currentRunId) || null;
+    if (currentRunId && !currentRun) {
+      const snapshot = await runRef(currentRunId).get();
+      currentRun = snapshot.exists ? serialise({ id: currentRunId, ...snapshot.data() }) : null;
+    }
+    if (currentRun) {
+      const jobs = docsOf(await jobsCollection(currentRun.id).get());
+      currentRun.jobs = jobs
+        .map(job => serialise({
+          ...omit(job, ['ref', 'evidence', 'notifiedSubscriptionIds', 'emailFailures']),
+          emailsSent: (job.notifiedSubscriptionIds || []).length,
+          emailsFailed: (job.emailFailures || []).length,
+        }))
+        .sort((a, b) => String(a.practiceName).localeCompare(String(b.practiceName)));
+    }
+
+    const latestRunForMonth = latest?.id
+      ? runs.find(run => run.monthId === latest.id && !['cancelled', 'superseded'].includes(run.status)) || null
+      : null;
+
+    return {
+      config,
+      latestDataMonth: latest,
+      analysesCount,
+      totals: {
+        practices: schedules.length,
+        subscribers: subscriptions.length,
+      },
+      schedules: schedules
+        .map(schedule => ({
+          odsCode: schedule.odsCode,
+          practiceName: schedule.practiceName,
+          activeSubscribers: Number(schedule.activeSubscribers || 0),
+          lastRunMonth: schedule.lastRunMonth || null,
+          lastAnalysisAt: toMillis(schedule.lastAnalysisAt),
+          createdAt: toMillis(schedule.createdAt),
+          subscribers: byPractice.get(schedule.odsCode) || [],
+        }))
+        .sort((a, b) => String(a.practiceName).localeCompare(String(b.practiceName))),
+      runs,
+      currentRun,
+      latestRunForMonth: latestRunForMonth ? { id: latestRunForMonth.id, status: latestRunForMonth.status } : null,
+    };
+  }
+
+  return {
+    advance,
+    cancelRun,
+    getOverview,
+    getPracticeStatus,
+    onSubscriptionConfirmed,
+    startRun,
+  };
+}

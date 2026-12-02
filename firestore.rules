@@ -371,5 +371,37 @@ service cloud.firestore {
     match /notificationDispatches/{doc} {
       allow read, write: if false;
     }
+
+    // Monthly scheduled CAIP Analyses. Subscriber addresses, confirmation
+    // codes, run progress and send counters are handled only by the server's
+    // Admin SDK (api/caip-schedule.js, api/caip-admin.js and the scheduler
+    // cron). Browsers, administrator sessions included, never touch them.
+    match /caipScheduleSubscriptions/{doc} {
+      allow read, write: if false;
+    }
+
+    match /caipSchedules/{doc} {
+      allow read, write: if false;
+    }
+
+    match /caipScheduleRuns/{runId} {
+      allow read, write: if false;
+
+      match /jobs/{odsCode} {
+        allow read, write: if false;
+      }
+    }
+
+    match /caipScheduleState/{doc} {
+      allow read, write: if false;
+    }
+
+    match /caipScheduleRateLimits/{doc} {
+      allow read, write: if false;
+    }
+
+    match /caipScheduleLocks/{doc} {
+      allow read, write: if false;
+    }
   }
 }
