@@ -8,6 +8,7 @@ import {
 import AdminDashboard from './AdminDashboard';
 import GameAnalytics from './GameAnalytics';
 import CaipMonthlyRuns, { AiModelPanel } from './CaipMonthlyRuns';
+import CachedAnalysisMonths from './CachedAnalysisMonths';
 const SystmOneTemplateCreator = lazy(() => import('./SystmOneTemplateCreator.jsx'));
 import logo from '../../assets/logo.png';
 import {
@@ -987,6 +988,9 @@ const AdminPage = () => {
                   </div>
                 </div>
 
+                {/* Archive or delete one month of analyses */}
+                <CachedAnalysisMonths refreshToken={analyses} onChanged={fetchAnalyses} />
+
                 {/* Delete practice analyses */}
                 <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 space-y-3">
                   <p className="text-sm font-semibold text-amber-900">Delete practice analysis</p>
@@ -1044,11 +1048,11 @@ const AdminPage = () => {
                 {/* Clear all analyses */}
                 <div className="bg-red-50 border border-red-200 rounded-lg p-4 space-y-3">
                   <p className="text-sm font-semibold text-red-900">Clear all AI analyses</p>
-                  <p className="text-xs text-red-700">Clears the {analyses.length} cached analyses so every practice regenerates a fresh one. This only empties the regeneration cache.</p>
+                  <p className="text-xs text-red-700">Clears all {analyses.length} cached analyses, every month, so every practice regenerates a fresh one. Nothing is archived. To keep the other months, archive or delete one month under Analyses by month instead.</p>
                   <p className="text-xs text-indigo-700">
                     For the monthly data refresh, use{' '}
                     <button type="button" onClick={() => selectTab('caip-runs')} className="font-semibold underline">Monthly CAIP Runs</button>
-                    {' '}instead: it clears the cache too, then generates and emails every scheduled practice’s analysis.
+                    {' '}instead: it archives earlier months’ analyses, then generates and emails every scheduled practice’s analysis.
                   </p>
                   <p className="text-xs text-emerald-700 flex items-center gap-1.5">
                     <CheckCircle size={13} className="shrink-0" />

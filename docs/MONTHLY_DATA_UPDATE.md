@@ -244,8 +244,8 @@ Check locally that:
 Once the new data is live on caip.app, open the admin panel → **Management →
 Monthly CAIP Runs** and press **Confirm <month> refresh & run monthly
 analyses**. This replaces the old monthly **Clear all AI analyses** step. It
-checks the live month, moves every cached analysis into history (so practices
-can still read last month's and see what changed), and generates and emails
+checks the live month, moves earlier months' cached analyses into history (so
+practices can still read last month's and see what changed), and generates and emails
 each scheduled practice's or PCN's analysis through OpenAI's discounted
 background mode. Choose how many of the most-viewed practices to prepare as
 well (the last run's number is the default). Progress is collected every 15

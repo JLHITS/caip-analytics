@@ -79,6 +79,36 @@ test('starting a run passes the administrator and month through, and scheduler e
   assert.equal(badRun.statusCode, 400);
 });
 
+test('one month of cached analyses can be listed, archived or deleted', async () => {
+  const calls = [];
+  const scheduler = {
+    summariseCachedMonths: async () => ({ latestDataMonth: 'October 2026', total: 3, months: [], comparison: null }),
+    archiveCachedMonth: async (args) => { calls.push(['archive', args]); return { month: args.month, archived: 2, cleared: 2 }; },
+    deleteCachedMonth: async (args) => { calls.push(['delete', args]); return { month: args.month, deleted: 1 }; },
+  };
+  const handler = createCaipAdminHandler({ authenticate: admin, scheduler, logger: { info() {}, error() {} } });
+
+  const summary = await call(handler, { method: 'GET', query: { view: 'cached-months' }, headers: {} });
+  assert.equal(summary.statusCode, 200);
+  assert.equal(summary.body.latestDataMonth, 'October 2026');
+
+  const archived = await call(handler, { method: 'POST', body: { action: 'archive-month', month: 'September 2026' }, headers: {} });
+  assert.equal(archived.statusCode, 200);
+  assert.deepEqual(archived.body.result, { month: 'September 2026', archived: 2, cleared: 2 });
+
+  const deleted = await call(handler, { method: 'POST', body: { action: 'delete-month', month: '' }, headers: {} });
+  assert.equal(deleted.statusCode, 200, 'analyses saved without a month can be deleted');
+
+  for (const body of [{ action: 'archive-month', month: '' }, { action: 'archive-month' }, { action: 'delete-month', month: 'next month' }]) {
+    const res = await call(handler, { method: 'POST', body, headers: {} });
+    assert.equal(res.statusCode, 400, JSON.stringify(body));
+  }
+  assert.deepEqual(calls, [
+    ['archive', { month: 'September 2026', by: 'admin@nhs.net' }],
+    ['delete', { month: '', by: 'admin@nhs.net' }],
+  ]);
+});
+
 test('the cron tick requires CRON_SECRET when one is configured', async () => {
   let ticks = 0;
   const scheduler = { advance: async () => { ticks += 1; return { idle: true }; } };

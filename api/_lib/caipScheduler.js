@@ -1,8 +1,9 @@
 // Monthly scheduled CAIP Analyses.
 //
-// One run per data refresh. The administrator confirms the refresh, which clears
-// every cached analysis and queues one job per scheduled practice (however many
-// people subscribed to it). Each scheduler tick then:
+// One run per data refresh. The administrator confirms the refresh, which moves
+// the earlier months' cached analyses into history and queues one job per
+// scheduled practice (however many people subscribed to it). Each scheduler
+// tick then:
 //
 //   1. submits queued jobs to OpenAI in background mode with a discounted
 //      completion window,
@@ -21,7 +22,7 @@ import { getAppUrl, sendEmail } from './sendEmail.js';
 import { analysisEmail } from './analysisEmail.js';
 import { listActiveNewsAdmin } from './newsStoreAdmin.js';
 import { PROMPT_VERSION } from '../../src/constants/caipAnalysisVersion.js';
-import { analysisHistoryId, previousMonthLabel } from '../../src/utils/caipAnalysisHistory.js';
+import { analysisHistoryId, analysisMonthId, previousMonthLabel } from '../../src/utils/caipAnalysisHistory.js';
 import { compareAnalysisEvidence } from '../../src/utils/nationalAnalysisPresentation.js';
 import {
   buildEntityAnalysisRequest,
@@ -239,16 +240,26 @@ export function createCaipScheduler({
       && (toMillis(saved.generatedAt) || 0) >= (toMillis(run.createdAt) || 0);
   }
 
+  /** Cached analyses, all of them or one month's ('' for those saved without a month). */
+  async function cachedAnalyses(month = null) {
+    const collection = db().collection(COLLECTIONS.analyses);
+    if (month) return docsOf(await collection.where('month', '==', month).get());
+    const docs = docsOf(await collection.get());
+    return month === '' ? docs.filter(doc => !doc.month) : docs;
+  }
+
   /**
-   * Clear the analysis cache for the new month, keeping each analysis in
-   * `caip-analysis-history` with the figures it was written from, so practices
-   * can read last month's and see what changed. Analyses saved without figures
-   * (those generated on the dashboard) have them worked out from their month's
-   * published data.
+   * Move cached analyses out of the cache into `caip-analysis-history`, with the
+   * figures each was written from, so practices can read last month's and see
+   * what changed. Analyses saved without figures (those generated on the
+   * dashboard) have them worked out from their month's published data.
+   *
+   * A run moves every month but its own (`keepMonth`): analyses already written
+   * from the new data stay where the dashboard finds them. An administrator can
+   * also move a single month (`month`).
    */
-  async function archiveAnalyses(runId) {
-    const snapshot = await db().collection(COLLECTIONS.analyses).get();
-    const docs = docsOf(snapshot);
+  async function archiveAnalyses({ runId = null, by = null, month = null, keepMonth = null } = {}) {
+    const docs = (await cachedAnalyses(month)).filter(doc => !keepMonth || doc.month !== keepMonth);
     const archivable = new Map();
     docs.forEach((doc) => {
       const code = String(doc.odsCode || '').toUpperCase();
@@ -301,6 +312,7 @@ export function createCaipScheduler({
             evidence: Array.isArray(doc.evidence) && doc.evidence.length ? doc.evidence : (evidence.get(doc.id) || []),
             archivedAt,
             archivedByRun: runId,
+            ...(by ? { archivedBy: by } : {}),
           });
         }
         batch.delete(doc.ref);
@@ -308,6 +320,75 @@ export function createCaipScheduler({
       await batch.commit();
     }
     return { archived: archivable.size, cleared: docs.length };
+  }
+
+  function checkCachedMonth(month) {
+    if (month !== '' && !analysisMonthId(month)) {
+      throw new SchedulerError('month must look like "September 2026".', 'invalid-month', 400);
+    }
+  }
+
+  /** Archive one month's cached analyses by hand, leaving every other month in place. */
+  async function archiveCachedMonth({ month, by = null } = {}) {
+    checkCachedMonth(month);
+    if (month === '') throw new SchedulerError('Analyses saved without a month can be deleted but not archived.', 'invalid-month', 400);
+    const result = await archiveAnalyses({ month, by });
+    logger.info?.('CAIP analyses archived by an administrator.', { month, ...result, by });
+    return { month, ...result };
+  }
+
+  /** Delete one month's cached analyses outright, without keeping them in history. */
+  async function deleteCachedMonth({ month, by = null } = {}) {
+    checkCachedMonth(month);
+    const docs = await cachedAnalyses(month);
+    for (let index = 0; index < docs.length; index += BATCH_LIMIT) {
+      const batch = db().batch();
+      docs.slice(index, index + BATCH_LIMIT).forEach(doc => batch.delete(doc.ref));
+      await batch.commit();
+    }
+    logger.info?.('CAIP analyses deleted by an administrator.', { month, deleted: docs.length, by });
+    return { month, deleted: docs.length };
+  }
+
+  async function countHistory(month) {
+    const query = db().collection(COLLECTIONS.history).where('month', '==', month);
+    if (typeof query.count === 'function') return (await query.count().get()).data().count;
+    return (await query.get()).size;
+  }
+
+  /**
+   * The cached analyses month by month, newest first, with how many of each
+   * month are already archived, and the newest data month on the live site.
+   */
+  async function summariseCachedMonths() {
+    const [latest, docs] = await Promise.all([
+      loadLatestMonth({ fetchImpl }).catch(() => null),
+      cachedAnalyses(),
+    ]);
+    const groups = new Map();
+    docs.forEach((doc) => {
+      const month = typeof doc.month === 'string' ? doc.month : '';
+      const group = groups.get(month) || { month, count: 0, scheduled: 0, firstGeneratedAt: null, lastGeneratedAt: null };
+      const generatedAt = toMillis(doc.generatedAt);
+      group.count += 1;
+      if (doc.source === 'scheduled') group.scheduled += 1;
+      if (generatedAt) {
+        group.firstGeneratedAt = Math.min(group.firstGeneratedAt ?? generatedAt, generatedAt);
+        group.lastGeneratedAt = Math.max(group.lastGeneratedAt ?? generatedAt, generatedAt);
+      }
+      groups.set(month, group);
+    });
+
+    const latestMonth = latest?.label || null;
+    const comparisonMonth = latestMonth ? previousMonthLabel(latestMonth) : null;
+    const months = [...groups.values()].sort((a, b) => String(analysisMonthId(b.month) || '').localeCompare(String(analysisMonthId(a.month) || '')));
+    await Promise.all(months.map(async (group) => {
+      group.archived = analysisMonthId(group.month) ? await countHistory(group.month).catch(() => null) : null;
+    }));
+    const comparison = comparisonMonth
+      ? { month: comparisonMonth, archived: months.find(group => group.month === comparisonMonth)?.archived ?? await countHistory(comparisonMonth).catch(() => null) }
+      : null;
+    return { latestDataMonth: latestMonth, total: docs.length, months, comparison };
   }
 
   /**
@@ -453,7 +534,7 @@ export function createCaipScheduler({
     const scheduledCodes = new Set(schedules.map(schedule => schedule.odsCode));
     const popularRequested = Math.max(0, Math.min(MAX_POPULAR_PRACTICES, Math.floor(Number(popularCount) || 0)));
     const popular = (await listPopularPractices(popularRequested)).filter(item => !scheduledCodes.has(item.odsCode));
-    const { archived, cleared } = await archiveAnalyses(runId);
+    const { archived, cleared } = await archiveAnalyses({ runId, keepMonth: latest.label });
     const jobCount = schedules.length + popular.length;
     const run = {
       runId,
@@ -1025,10 +1106,13 @@ export function createCaipScheduler({
 
   return {
     advance,
+    archiveCachedMonth,
     cancelRun,
+    deleteCachedMonth,
     getOverview,
     getPracticeStatus,
     onSubscriptionConfirmed,
     startRun,
+    summariseCachedMonths,
   };
 }

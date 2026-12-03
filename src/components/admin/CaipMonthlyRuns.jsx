@@ -11,7 +11,7 @@ import { COMPLETION_WINDOW_LABELS as WINDOW_LABELS } from '../../utils/caipSched
  * Monthly scheduled CAIP Analyses, for administrators.
  *
  * After a national data refresh is deployed, the administrator confirms it
- * here. That moves every cached analysis into history (so practices can read
+ * here. That moves earlier months' cached analyses into history (so practices can read
  * last month's and see what changed), queues one OpenAI background job per
  * scheduled practice or PCN, plus optionally the most-viewed practices, and as
  * each finishes, emails it to its subscribers. Progress is collected by a cron
@@ -290,7 +290,7 @@ export default function CaipMonthlyRuns() {
           <div className="space-y-3 rounded-lg border border-indigo-200 bg-white p-3">
             <p className="text-sm font-semibold text-slate-800">This will:</p>
             <ol className="list-decimal space-y-1 pl-5 text-xs text-slate-700">
-              <li>Move all {overview.analysesCount ?? ''} cached CAIP analyses into history, so every practice gets one written from {latest.label} data while last month’s stays readable, with what changed.</li>
+              <li>Move the cached CAIP analyses from earlier months into history, so every practice gets one written from {latest.label} data while last month’s stays readable, with what changed. Analyses already written from {latest.label} data stay as they are.</li>
               <li>Queue {overview.totals.practices} scheduled practice{overview.totals.practices === 1 ? '' : 's'} and PCNs, plus {popularPreview.length} of the most-viewed practices, with <span className="font-mono">{overview.config.scheduled.model}</span> in background mode ({WINDOW_LABELS[overview.config.scheduled.completionWindow]}).</li>
               <li>Email each of the {overview.totals.subscribers} subscriber{overview.totals.subscribers === 1 ? '' : 's'} as their analysis finishes, and email you a summary at the end. Most-viewed practices are only prepared, not emailed.</li>
             </ol>

@@ -208,6 +208,66 @@ test('last month’s analyses are archived with the figures they were written fr
   assert.deepEqual(h.archiveLoads, [{ month: 'September 2026', includeHistory: false }]);
 });
 
+test('a run leaves analyses already written from the new month’s data in the cache', async () => {
+  const h = harness({
+    initial: seed({
+      'caip-analyses/C83001_entire_timeframe': {
+        odsCode: 'C83001', practiceName: 'HILLTOP PRACTICE', month: MONTH, analysis: 'october', generatedAt: new Date(START - 3_600_000),
+      },
+    }),
+  });
+  const run = await h.scheduler.startRun({ month: MONTH });
+
+  assert.equal(run.archivedAnalyses, 2);
+  assert.deepEqual(h.db.list('caip-analyses').map(doc => doc.id), ['C83001_entire_timeframe']);
+  assert.deepEqual(h.db.list('caip-analysis-history').map(doc => doc.id).sort(), ['A81002_2026-09', 'B82005_2026-09']);
+});
+
+test('an administrator can archive or delete one month of cached analyses and leave the rest', async () => {
+  const october = (odsCode, practiceName) => ({
+    odsCode, practiceName, month: MONTH, analysis: 'october', generatedAt: new Date(START - 3_600_000), source: 'dashboard',
+  });
+  const h = harness({
+    initial: seed({
+      'caip-analyses/A81002_entire_timeframe': october('A81002', 'QUEENS PARK MEDICAL CENTRE'),
+      'caip-analyses/A81002_August_2026': { odsCode: 'A81002', month: 'August 2026', analysis: 'august' },
+      'caip-analyses/legacy': { odsCode: 'D84001', analysis: 'no month' },
+    }),
+  });
+
+  const before = await h.scheduler.summariseCachedMonths();
+  assert.equal(before.latestDataMonth, MONTH);
+  assert.equal(before.total, 5);
+  assert.deepEqual(before.months.map(group => [group.month, group.count, group.archived]), [
+    [MONTH, 1, 0],
+    ['September 2026', 2, 0],
+    ['August 2026', 1, 0],
+    ['', 1, null],
+  ]);
+  assert.deepEqual(before.comparison, { month: 'September 2026', archived: 0 });
+
+  const archived = await h.scheduler.archiveCachedMonth({ month: 'September 2026', by: 'admin@nhs.net' });
+  assert.deepEqual(archived, { month: 'September 2026', archived: 2, cleared: 2 });
+  assert.deepEqual(h.db.list('caip-analysis-history').map(doc => doc.id).sort(), ['B82005_2026-09', 'C83001_2026-09']);
+  const history = h.db.get('caip-analysis-history/B82005_2026-09');
+  assert.equal(history.archivedBy, 'admin@nhs.net');
+  assert.equal(history.archivedByRun, null);
+  assert.ok(history.evidence.length > 0, 'figures are worked out from September’s data');
+  assert.deepEqual(h.archiveLoads, [{ month: 'September 2026', includeHistory: false }]);
+
+  const deleted = await h.scheduler.deleteCachedMonth({ month: 'August 2026' });
+  assert.deepEqual(deleted, { month: 'August 2026', deleted: 1 });
+  assert.deepEqual(await h.scheduler.deleteCachedMonth({ month: '' }), { month: '', deleted: 1 });
+  assert.deepEqual(h.db.list('caip-analyses').map(doc => doc.id), ['A81002_entire_timeframe'], 'October is untouched');
+
+  const after = await h.scheduler.summariseCachedMonths();
+  assert.deepEqual(after.months.map(group => [group.month, group.count]), [[MONTH, 1]]);
+  assert.deepEqual(after.comparison, { month: 'September 2026', archived: 2 });
+
+  await assert.rejects(() => h.scheduler.archiveCachedMonth({ month: '' }), { code: 'invalid-month' });
+  await assert.rejects(() => h.scheduler.deleteCachedMonth({ month: 'Smarch 2026' }), { code: 'invalid-month' });
+});
+
 test('the most viewed practices can be prepared in advance without emailing anyone', async () => {
   const recent = new Date(START - 5 * 86_400_000);
   const h = harness({

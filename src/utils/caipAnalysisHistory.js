@@ -23,6 +23,15 @@ export function analysisHistoryId(code, monthLabel) {
   }
 }
 
+/** "October 2026" → "2026-10", or null for an unrecognised month. Sorts chronologically. */
+export function analysisMonthId(monthLabel) {
+  try {
+    return monthLabelToIso(monthLabel);
+  } catch {
+    return null;
+  }
+}
+
 /** "November 2026" → "October 2026"; "January 2027" → "December 2026". Null if unrecognised. */
 export function previousMonthLabel(monthLabel) {
   try {

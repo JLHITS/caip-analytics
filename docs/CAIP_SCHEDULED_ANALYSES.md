@@ -47,10 +47,12 @@ run monthly analyses**. The button:
 
 1. checks that the live site's newest appointment month is the one being confirmed,
    so it can't run against the previous month's data mid-deploy;
-2. moves every cached analysis in `caip-analyses` into `caip-analysis-history`
-   (`{code}_{YYYY-MM}`), with the figures it was written from. Analyses saved on
-   the dashboard don't carry figures, so they are worked out from that month's
-   published data (`buildEntityEvidence`), then the cache is cleared;
+2. moves the cached analyses from earlier months in `caip-analyses` into
+   `caip-analysis-history` (`{code}_{YYYY-MM}`), with the figures each was
+   written from. Analyses saved on the dashboard don't carry figures, so they are
+   worked out from that month's published data (`buildEntityEvidence`), then they
+   leave the cache. Analyses already written from the confirmed month's data stay
+   in the cache;
 3. creates a run (`caipScheduleRuns/{runId}`) with one job per scheduled practice
    or PCN, plus the **N most-viewed practices** the administrator chose (ranked by
    `practiceUsage.count` among practices opened in the last 60 days; jobs marked
@@ -59,6 +61,20 @@ run monthly analyses**. The button:
 
 A second run for the same month needs **Run again** ticked; it cancels the
 earlier run and its pending OpenAI responses.
+
+### One month at a time
+
+**Management → CAIP AI Analyses → Analyses by month** lists the cache month by
+month (`GET /api/caip-admin?view=cached-months`) with how many of each month are
+already archived. Each month can be:
+
+- **archived** (`archive-month`): the same move into `caip-analysis-history` a
+  run makes, for that month only. Archive the month before the live one to switch
+  on "What changed since <month>" for analyses written from the live data
+  without waiting for the next run;
+- **deleted** (`delete-month`): removed from the cache without keeping them.
+
+Other months are left alone, unlike **Clear all AI analyses**.
 
 `/api/caip-scheduler-tick` runs every 15 minutes (Vercel cron in `vercel.json`),
 and **Check progress now** runs the same tick on demand. Each tick:

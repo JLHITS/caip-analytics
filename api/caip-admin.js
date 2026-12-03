@@ -8,7 +8,10 @@ import { getCaipAiConfig } from './_lib/openaiBackground.js';
 // Administrator controls for CAIP Analyses and the monthly scheduled runs.
 //
 //   GET  ?view=config                       the AI model and settings in force
+//   GET  ?view=cached-months                the cached analyses month by month
 //   GET                                     everything the Monthly CAIP Runs tab shows
+//   POST { action: 'archive-month', month } move one month's cached analyses into history
+//   POST { action: 'delete-month', month }  delete one month's cached analyses ('' for those without a month)
 //   POST { action: 'start-run', month, force, popularCount }   confirm a data refresh and queue the runs
 //   POST { action: 'advance' }              run one scheduler tick now
 //   POST { action: 'cancel-run', runId }
@@ -37,6 +40,7 @@ export function createCaipAdminHandler({
     try {
       if (req.method === 'GET') {
         if (req.query?.view === 'config') return res.status(200).json({ config: getCaipAiConfig(env) });
+        if (req.query?.view === 'cached-months') return res.status(200).json(await getScheduler().summariseCachedMonths());
         return res.status(200).json(await getScheduler().getOverview());
       }
 
@@ -58,6 +62,17 @@ export function createCaipAdminHandler({
           const run = await getScheduler().startRun({ month: body.month, triggeredBy, force: body.force === true, popularCount });
           logger.info?.('CAIP monthly run started by an administrator.', { runId: run.runId, triggeredBy });
           return res.status(200).json({ run });
+        }
+        case 'archive-month':
+        case 'delete-month': {
+          const month = typeof body.month === 'string' ? body.month : null;
+          const allowed = body.action === 'delete-month' ? month === '' || MONTH.test(month || '') : MONTH.test(month || '');
+          if (!allowed) return res.status(400).json({ error: 'month must look like "September 2026".' });
+          const scheduler = getScheduler();
+          const result = body.action === 'archive-month'
+            ? await scheduler.archiveCachedMonth({ month, by: triggeredBy })
+            : await scheduler.deleteCachedMonth({ month, by: triggeredBy });
+          return res.status(200).json({ result });
         }
         case 'advance':
           return res.status(200).json({ result: await getScheduler().advance({ budgetMs: 240_000 }) });
