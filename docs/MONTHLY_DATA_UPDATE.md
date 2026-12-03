@@ -254,7 +254,9 @@ minutes and you are emailed a summary at the end. See
 
 Press it only after the deployment carrying the new artifacts is live. The
 server refuses to start if the live site's newest month differs from the one
-shown on the button.
+shown on the button. It is needed once per data month: after that the panel
+shows the month as confirmed until the next month's data goes live. Tell the
+administrator when the deploy is live, since they press it.
 
 ## Troubleshooting
 

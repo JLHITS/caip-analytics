@@ -58,7 +58,7 @@ export function scheduleCodeEmail({ appUrl, code, practiceName, odsCode, expires
 const FIRST_ANALYSIS_TEXT = {
   'sent-now': 'This month’s analysis is already ready, so we’ve emailed it to you separately.',
   'in-progress': 'This month’s analysis is being prepared now. It usually arrives within a few hours.',
-  'next-release': 'Your first analysis will arrive after NHS England’s next monthly data release.',
+  'next-release': 'Your first analysis will arrive after NHS England’s next monthly data release. Until then you can generate this month’s on CAIP.app at any time.',
 };
 
 export function scheduleWelcomeEmail({ appUrl, recipient, practiceName, odsCode, unsubscribeUrl, joinedExisting, firstAnalysis }) {

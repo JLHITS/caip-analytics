@@ -64,7 +64,7 @@ export async function fetchPracticeScheduleStatus(odsCode, { signal } = {}) {
 export const FIRST_ANALYSIS_MESSAGES = Object.freeze({
   'sent-now': 'This month’s analysis was already ready, so it’s on its way to your inbox now.',
   'in-progress': 'This month’s analysis is being prepared and will be emailed to you within a few hours.',
-  'next-release': 'Your first analysis will arrive after NHS England’s next monthly data release.',
+  'next-release': 'Your first email arrives after NHS England’s next monthly data release. You can still generate this month’s analysis on this page now.',
 });
 
 /** How each OpenAI completion window is described to administrators. */

@@ -468,6 +468,65 @@ test('an analysis generated on the dashboard after the refresh is emailed instea
   assert.equal(jobs(h, run.runId).A81002.reused, true);
 });
 
+test('an analysis a practice generated before the run is sent rather than paid for again; Run again regenerates it', async () => {
+  const generated = {
+    odsCode: 'A81002',
+    practiceName: 'QUEENS PARK MEDICAL CENTRE',
+    month: MONTH,
+    cacheKey: 'entire_timeframe',
+    analysis: ANALYSIS_TEXT,
+    generatedAt: new Date(START - 86_400_000),
+    promptVersion: PROMPT_VERSION,
+  };
+  const h = harness({ initial: seed({ 'caip-analyses/A81002_entire_timeframe': generated }) });
+  const run = await h.scheduler.startRun({ month: MONTH });
+  const result = await h.scheduler.advance();
+  assert.equal(result.reused, 1);
+  assert.deepEqual(h.openai.created.map(item => item.body.metadata.ods_code), ['B82005']);
+  assert.ok(jobs(h, run.runId).A81002.evidence.length > 0, 'the email carries this month’s figures');
+  assert.deepEqual(h.sent.map(message => message.to).sort(), ['jo@nhs.net', 'sam@nhs.net']);
+
+  h.tick();
+  const again = await h.scheduler.startRun({ month: MONTH, force: true });
+  await h.scheduler.advance();
+  assert.equal(h.db.get(`caipScheduleRuns/${again.runId}`).force, true);
+  assert.deepEqual(h.openai.created.slice(1).map(item => item.body.metadata.ods_code).sort(), ['A81002', 'B82005']);
+});
+
+test('subscribing after generating this month’s analysis emails it now, and the run does not send it again', async () => {
+  const h = harness({
+    initial: seed({
+      'caip-analyses/A81002_entire_timeframe': {
+        odsCode: 'A81002', practiceName: 'QUEENS PARK MEDICAL CENTRE', month: MONTH, analysis: ANALYSIS_TEXT,
+        generatedAt: new Date(START - 3_600_000), promptVersion: PROMPT_VERSION,
+      },
+    }),
+  });
+
+  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'A81002', subscriptionId: 's1' }), 'sent-now');
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].to, 'jo@nhs.net');
+  assert.match(h.sent[0].html, /QUEENS PARK MEDICAL CENTRE/);
+  assert.equal(h.db.get('caipScheduleSubscriptions/s1').lastEmailedMonth, MONTH);
+  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'B82005', subscriptionId: 's3' }), 'next-release', 'B82005 only has September’s');
+
+  await h.scheduler.startRun({ month: MONTH });
+  await h.scheduler.advance();
+  assert.deepEqual(h.sent.map(message => message.to), ['jo@nhs.net', 'sam@nhs.net'], 'sam gets it from the run; jo is not sent it twice');
+});
+
+test('a subscriber does not join last month’s run once newer data is live', async () => {
+  const latest = { id: '2026-10', label: MONTH };
+  const h = harness({ latest });
+  const run = await h.scheduler.startRun({ month: MONTH });
+  h.db.store.set('caipSchedules/C83001', { odsCode: 'C83001', practiceName: 'HILLTOP PRACTICE', active: true, activeSubscribers: 1 });
+  latest.id = '2026-11';
+  latest.label = 'November 2026';
+
+  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'C83001', subscriptionId: 's10' }), 'next-release');
+  assert.equal(jobs(h, run.runId).C83001, undefined);
+});
+
 test('a failed generation is retried once, then reported to the administrator', async () => {
   const h = harness();
   const run = await h.scheduler.startRun({ month: MONTH });

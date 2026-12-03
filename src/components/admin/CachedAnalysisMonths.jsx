@@ -91,8 +91,9 @@ export default function CachedAnalysisMonths({ refreshToken = null, onChanged })
   };
 
   const latest = summary?.latestDataMonth || null;
+  const months = Array.isArray(summary?.months) ? summary.months : [];
   const comparison = summary?.comparison || null;
-  const comparisonCached = comparison ? summary.months.find(group => group.month === comparison.month) : null;
+  const comparisonCached = comparison ? months.find(group => group.month === comparison.month) : null;
 
   return (
     <section className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50/60 p-4" aria-labelledby="cached-months-heading">
@@ -132,7 +133,7 @@ export default function CachedAnalysisMonths({ refreshToken = null, onChanged })
         <p className="text-xs text-slate-500">Loading months…</p>
       ) : loadError ? (
         <p className="text-xs text-red-700">{loadError}</p>
-      ) : summary.months.length === 0 ? (
+      ) : months.length === 0 ? (
         <p className="text-xs text-slate-500">No analyses are cached.</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
@@ -147,7 +148,7 @@ export default function CachedAnalysisMonths({ refreshToken = null, onChanged })
               </tr>
             </thead>
             <tbody>
-              {summary.months.map((group) => {
+              {months.map((group) => {
                 const isLive = group.month === latest;
                 const working = busy?.month === group.month;
                 const confirming = confirm?.month === group.month ? confirm.action : null;

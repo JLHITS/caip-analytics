@@ -271,20 +271,35 @@ export default function CaipMonthlyRuns() {
           ))}
         </div>
 
-        {needsRunAgain && (
-          <p className="flex items-start gap-1.5 text-xs text-amber-800">
-            <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-            A run for {latest.label} has already been started ({existing.status}).
+        {latest?.label && (needsRunAgain ? (
+          <p className="flex items-start gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-900" data-testid="monthly-run-status">
+            <CheckCircle size={14} className="mt-0.5 shrink-0" />
+            <span>
+              <strong>{latest.label} is confirmed</strong> ({existing.status === 'running' ? 'analyses in progress' : 'all done'}).
+              Nothing to do until NHS England’s next data is live on caip.app; this panel will ask again then.
+            </span>
           </p>
-        )}
+        ) : (
+          <p className="flex items-start gap-1.5 rounded-lg border border-indigo-200 bg-white p-2.5 text-xs text-indigo-950" data-testid="monthly-run-status">
+            <CalendarClock size={14} className="mt-0.5 shrink-0 text-indigo-600" />
+            <span>
+              <strong>Once for {latest.label}:</strong> its data is live but the monthly analyses haven’t been sent.
+              Confirm below and the rest is automatic. You’re asked once per data month, not every time you sign in.
+              Practices can still generate their own analysis on the dashboard at any time.
+            </span>
+          </p>
+        ))}
 
         {!confirming ? (
           <button
             onClick={() => { setConfirming(true); setResult(null); }}
             disabled={!latest?.label || Boolean(busy)}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
+            className={needsRunAgain
+              ? 'inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40'
+              : 'inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40'}
           >
-            <Play size={14} /> Confirm {latest?.label || 'data'} refresh &amp; run monthly analyses
+            <Play size={14} />
+            {needsRunAgain ? `Run ${latest.label} again…` : `Confirm ${latest?.label || 'data'} refresh & run monthly analyses`}
           </button>
         ) : (
           <div className="space-y-3 rounded-lg border border-indigo-200 bg-white p-3">
@@ -292,6 +307,9 @@ export default function CaipMonthlyRuns() {
             <ol className="list-decimal space-y-1 pl-5 text-xs text-slate-700">
               <li>Move the cached CAIP analyses from earlier months into history, so every practice gets one written from {latest.label} data while last month’s stays readable, with what changed. Analyses already written from {latest.label} data stay as they are.</li>
               <li>Queue {overview.totals.practices} scheduled practice{overview.totals.practices === 1 ? '' : 's'} and PCNs, plus {popularPreview.length} of the most-viewed practices, with <span className="font-mono">{overview.config.scheduled.model}</span> in background mode ({WINDOW_LABELS[overview.config.scheduled.completionWindow]}).</li>
+              <li>{needsRunAgain
+                ? `Regenerate every analysis, even those already written from ${latest.label} data.`
+                : `Send, rather than pay for again, any ${latest.label} analysis a practice has already generated on the dashboard.`}</li>
               <li>Email each of the {overview.totals.subscribers} subscriber{overview.totals.subscribers === 1 ? '' : 's'} as their analysis finishes, and email you a summary at the end. Most-viewed practices are only prepared, not emailed.</li>
             </ol>
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700">

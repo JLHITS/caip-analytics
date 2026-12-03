@@ -230,14 +230,18 @@ export function createCaipScheduler({
     };
   }
 
+  // An analysis already written from the run's month of data (a practice that
+  // generated its own on the dashboard) is sent as it is, not paid for twice.
+  // "Run again" regenerates instead: only analyses saved after it started count.
   function isFreshAnalysis(snapshot, run) {
     if (!snapshot.exists) return false;
     const saved = snapshot.data();
+    const since = run.force ? (toMillis(run.createdAt) || 0) : 0;
     return typeof saved.analysis === 'string'
       && saved.analysis.trim().length > 0
       && saved.month === run.month
       && saved.promptVersion === PROMPT_VERSION
-      && (toMillis(saved.generatedAt) || 0) >= (toMillis(run.createdAt) || 0);
+      && (toMillis(saved.generatedAt) || 0) >= since;
   }
 
   /** Cached analyses, all of them or one month's ('' for those saved without a month). */
@@ -541,6 +545,7 @@ export function createCaipScheduler({
       month: latest.label,
       monthId: latest.id,
       status: jobCount ? 'running' : 'completed',
+      force: Boolean(force),
       triggeredBy,
       createdAt: new Date(startedAt),
       updatedAt: new Date(startedAt),
@@ -837,6 +842,8 @@ export function createCaipScheduler({
     const seenEmails = new Set();
     const pending = (await listActiveSubscriptions(db(), job.odsCode)).filter((subscription) => {
       if (already.has(subscription.id) || seenEmails.has(subscription.email)) return false;
+      // Emailed this month's analysis when they signed up, before the run began.
+      if (!run.force && subscription.lastEmailedMonth === run.month) return false;
       seenEmails.add(subscription.email);
       return true;
     });
@@ -958,7 +965,58 @@ export function createCaipScheduler({
    * to the current run if it is new to it. Returns 'sent-now', 'in-progress'
    * or 'next-release'.
    */
+  /**
+   * A new subscriber's first analysis. If this month's run covers their practice
+   * they get it from the run (now, if it's finished). Otherwise, if the practice
+   * already has an analysis written from the live month's data (generated on the
+   * dashboard), it's emailed straight away. Failing both, it arrives with the
+   * next data release.
+   */
   async function onSubscriptionConfirmed({ odsCode, subscriptionId }) {
+    const latest = await loadLatestMonth({ fetchImpl }).catch(() => null);
+    const outcome = await joinCurrentRun({ odsCode, subscriptionId, liveMonth: latest?.label || null });
+    if (outcome === 'send-failed') return 'next-release';
+    if (outcome !== 'next-release' || !latest) return outcome;
+    return (await sendSavedAnalysis({ odsCode, subscriptionId, month: latest.label })) ? 'sent-now' : 'next-release';
+  }
+
+  /** Email the analysis already saved for the live month, with its figures. */
+  async function sendSavedAnalysis({ odsCode, subscriptionId, month }) {
+    const savedSnap = await analysisRef(odsCode).get();
+    const saved = savedSnap.exists ? savedSnap.data() : null;
+    if (typeof saved?.analysis !== 'string' || !saved.analysis.trim()) return false;
+    if (saved.month !== month || saved.promptVersion !== PROMPT_VERSION) return false;
+    const subscription = (await listActiveSubscriptions(db(), odsCode)).find(item => item.id === subscriptionId);
+    if (!subscription) return false;
+
+    let evidence = Array.isArray(saved.evidence) ? saved.evidence : [];
+    if (!evidence.length) {
+      try {
+        evidence = buildEntityEvidence(await loadContext({ month, fetchImpl, includeHistory: false }), odsCode) || [];
+      } catch (error) {
+        logger.error(`Figures for ${odsCode}'s ${month} analysis could not be worked out:`, describeError(error));
+      }
+    }
+    const run = { month };
+    const job = {
+      odsCode,
+      practiceName: saved.practiceName || odsCode,
+      entityType: isPcnEntityCode(odsCode) ? 'pcn' : 'practice',
+      evidence,
+    };
+    try {
+      const extras = await emailExtras(run, job, await activeNews());
+      await sendWithRetry(scheduledEmailMessage(run, job, saved, subscription, extras));
+    } catch (error) {
+      logger.error(`First CAIP analysis email for ${odsCode} failed:`, describeError(error));
+      return false;
+    }
+    // So this month's run, if one starts later, doesn't send it to them again.
+    await db().collection(COLLECTIONS.subscriptions).doc(subscriptionId).update({ lastEmailedMonth: month, updatedAt: stamp() });
+    return true;
+  }
+
+  async function joinCurrentRun({ odsCode, subscriptionId, liveMonth }) {
     const stateSnap = await stateRef().get();
     if (!stateSnap.exists) return 'next-release';
     const { runId } = stateSnap.data();
@@ -966,6 +1024,8 @@ export function createCaipScheduler({
     if (!runSnap.exists) return 'next-release';
     const run = { id: runId, ...runSnap.data() };
     if (!RUN_STATUSES_OPEN_TO_JOIN.includes(run.status)) return 'next-release';
+    // Newer data is live than the last run used: that run is last month's.
+    if (liveMonth && run.month !== liveMonth) return 'next-release';
 
     const jobRef = jobsCollection(runId).doc(odsCode);
     const jobSnap = await jobRef.get();
@@ -984,7 +1044,7 @@ export function createCaipScheduler({
         await sendWithRetry(scheduledEmailMessage(run, job, saved, subscription, extras));
       } catch (error) {
         logger.error(`First CAIP analysis email for ${odsCode} failed:`, describeError(error));
-        return 'next-release';
+        return 'send-failed';
       }
       await db().runTransaction(async (transaction) => {
         const fresh = await transaction.get(jobRef);

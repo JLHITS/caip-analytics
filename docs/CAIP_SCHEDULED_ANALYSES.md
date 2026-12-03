@@ -31,7 +31,15 @@ gets the monthly CAIP Analysis for the same practice.
    - If this month's run already finished the practice, the new subscriber is
      emailed that analysis straight away.
    - If the practice is new to the current run, it is added to it, so the first
-     analysis arrives within the completion window rather than next month.
+     analysis arrives within the completion window rather than next month. A run
+     for an older month than the live data is never joined.
+   - Otherwise, if the practice already generated its analysis from the live
+     month's data on the dashboard, that analysis is emailed straight away, with
+     its figures, and `lastEmailedMonth` on the subscription keeps a later run
+     for the same month from sending it twice.
+
+Subscribing never stops anyone generating an analysis instantly on the
+dashboard; it only adds the monthly email.
 4. Every monthly email has a **Stop these monthly emails** link and RFC 8058
    one-click `List-Unsubscribe` headers. Opening the link only shows a
    confirmation page in the app (`/?caipUnsubscribe=TOKEN`), because NHSmail
@@ -79,8 +87,10 @@ Other months are left alone, unlike **Clear all AI analyses**.
 `/api/caip-scheduler-tick` runs every 15 minutes (Vercel cron in `vercel.json`),
 and **Check progress now** runs the same tick on demand. Each tick:
 
-- submits queued jobs. If someone generated this month's analysis on the
-  dashboard after the refresh, that one is emailed instead of paying for another;
+- submits queued jobs. If the practice already has an analysis written from
+  this month's data (generated on the dashboard, before or after the refresh was
+  confirmed), that one is emailed instead of paying for another. **Run again**
+  regenerates: only analyses saved after it started are reused;
 - polls submitted responses and saves finished ones to `caip-analyses` (the
   dashboard shows them at once), logs an `analysisEvents` entry, and bumps the
   lifetime analysis counter;
