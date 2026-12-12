@@ -2436,9 +2436,9 @@ export default function App() {
           >
             <img src={logo} alt="CAIP Logo" className="h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-lg object-cover" />
             <div className="text-left min-w-0">
-              {/* Title must stay on one line: the header is a fixed h-16 row, so
-                  wrapping pushes content out of the bar on narrow screens. */}
-              <h1 className="text-base sm:text-xl font-bold text-slate-900 leading-tight whitespace-nowrap">
+              {/* On the smallest phones let the name fit on two compact lines
+                  to keep it clear of the action buttons in the fixed-height header. */}
+              <h1 className="text-base sm:text-xl font-bold text-slate-900 leading-tight min-[375px]:whitespace-nowrap max-[374px]:text-xs">
                 CAIP Analytics
                 <span className="hidden sm:inline-block text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full align-middle ml-2">{APP_VERSION}</span>
               </h1>

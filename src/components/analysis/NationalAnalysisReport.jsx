@@ -1,7 +1,7 @@
 import React, { useId, useMemo, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ArrowRight, ArrowUpRight, CalendarClock, CheckCircle2, ChevronDown, ChevronUp, Copy, History, Info, Lightbulb, Mail, Sparkles, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, CheckCircle2, ChevronDown, ChevronUp, Copy, History, Info, Lightbulb, Mail, Sparkles, TrendingUp } from 'lucide-react';
 import {
   METRIC_SOURCES,
   buildAnalysisEvidence,
@@ -30,36 +30,25 @@ function EvidenceChart({ metric, month, entityLabel, onOpenMetric }) {
     minimumFractionDigits: metric.decimals,
     maximumFractionDigits: metric.decimals,
   });
-  const x = 12 + percentile * 2.96;
   const source = onOpenMetric ? METRIC_SOURCES[metric.key] : null;
   return (
     <figure className="analysis-evidence" aria-label={metric.label}>
       <figcaption>
-        <span className="analysis-evidence-context">Related figure{month ? ` · ${month}` : ''}</span>
-        <span className="analysis-evidence-title">{metric.label}</span>
+        <span className="sr-only">Related figure{month ? ` · ${month}` : ''}</span>
+        {source ? (
+          <button type="button" className="analysis-evidence-link" onClick={() => onOpenMetric(metric.key)} title={`See it in ${source.label}`}>
+            <span>{metric.label}</span><ArrowUpRight size={14} aria-hidden="true" />
+            <span className="sr-only">See it in {source.label}</span>
+          </button>
+        ) : metric.label}
       </figcaption>
-      <div className="analysis-evidence-values">
-        <span className="analysis-evidence-value">{value}<span>{metric.unit}</span></span>
-        <span className="analysis-evidence-rank">{ordinal(percentile)}<span>national percentile</span></span>
+      <span className="analysis-evidence-value">{value}<span>{metric.unit}</span></span>
+      <div className="analysis-evidence-scale">
+        <div className="analysis-evidence-track" role="img" aria-label={`${metric.label}: ${value}${metric.unit || ''}; ${ordinal(percentile)} national percentile. Scale from 0 to 100; midpoint 50.`}>
+          <span style={{ width: `${percentile}%` }} />
+        </div>
+        <span className="analysis-evidence-rank"><span className="sr-only">{entityLabel} position</span> {ordinal(percentile)} percentile</span>
       </div>
-      <svg viewBox="0 0 320 69" role="img" aria-label={`${metric.label}: ${value}${metric.unit || ''}; ${ordinal(percentile)} national percentile. Scale from 0 to 100; midpoint 50.`}>
-        <rect x="12" y="14" width="296" height="12" rx="6" fill="#e2e8f0" />
-        <rect x="12" y="14" width={percentile * 2.96} height="12" rx="6" fill="#a5b4fc" />
-        {[0, 25, 50, 75, 100].map(tick => (
-          <g key={tick}>
-            <line x1={12 + tick * 2.96} x2={12 + tick * 2.96} y1="31" y2="36" stroke="#94a3b8" />
-            <text x={12 + tick * 2.96} y="52" textAnchor="middle" fill="#64748b" fontSize="12">{tick}</text>
-          </g>
-        ))}
-        <line x1="160" x2="160" y1="8" y2="30" stroke="#64748b" strokeDasharray="3 3" />
-        <circle cx={x} cy="20" r="7" fill="#4338ca" stroke="white" strokeWidth="3" />
-      </svg>
-      <div className="analysis-evidence-legend"><span><i />{entityLabel} position</span><span>50 = national midpoint</span></div>
-      {source && (
-        <button type="button" className="analysis-evidence-link" onClick={() => onOpenMetric(metric.key)}>
-          See it in {source.label}<ArrowRight size={14} aria-hidden="true" />
-        </button>
-      )}
     </figure>
   );
 }
@@ -67,11 +56,11 @@ function EvidenceChart({ metric, month, entityLabel, onOpenMetric }) {
 function EvidenceAside({ node, evidence, month, entityLabel, onOpenMetric }) {
   const keys = String(node.properties['data-metric-keys'] || node.properties.dataMetricKeys || '').split(',');
   return (
-    <aside className="analysis-evidence-stack" aria-label="Figures for this finding">
+    <div className="analysis-evidence-stack" role="group" aria-label="Figures for this finding">
       {evidence.filter(metric => keys.includes(metric.key)).map(metric => (
         <EvidenceChart key={metric.key} metric={metric} month={month} entityLabel={entityLabel} onOpenMetric={onOpenMetric} />
       ))}
-    </aside>
+    </div>
   );
 }
 
@@ -251,7 +240,7 @@ export default function NationalAnalysisReport({
         {monthMismatch ? (
           <div className="analysis-notice" role="note"><Info size={18} aria-hidden="true" /><p>This saved analysis uses {analysisMonth} data. Related charts are hidden because the selected data is for {metricMonth}.</p></div>
         ) : hasEvidence && (
-          <div className="analysis-notice" role="note"><Info size={18} aria-hidden="true" /><p>Figures sit beside the findings they support. Percentiles show national position, not quality; interpret them alongside the analysis.{onOpenMetric ? ' Each figure links to the tab that charts it.' : ''}</p></div>
+          <div className="analysis-notice" role="note"><Info size={18} aria-hidden="true" /><p>Each dot shows the {entityLabel.toLowerCase()}’s national percentile{metricMonth ? ` for ${metricMonth}` : ''}. The centre mark is the 50th percentile. A higher value does not always mean better performance.{onOpenMetric ? ' Select a figure to explore the data.' : ''}</p></div>
         )}
 
         {showChanges && (

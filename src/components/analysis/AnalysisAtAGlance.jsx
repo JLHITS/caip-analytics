@@ -73,7 +73,7 @@ export default function AnalysisAtAGlance({
                     <Icon size={14} aria-hidden="true" />
                   </span>
                   {title}
-                  <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">{items.length}</span>
+                  <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{items.length}</span>
                 </p>
                 <ul className="mt-2 space-y-1.5">
                   {items.slice(0, LEADS_PER_COLUMN).map(item => (
@@ -81,7 +81,7 @@ export default function AnalysisAtAGlance({
                   ))}
                 </ul>
                 {items.length > LEADS_PER_COLUMN && (
-                  <p className="mt-1.5 text-xs text-slate-400">+{items.length - LEADS_PER_COLUMN} more in the report</p>
+                  <p className="mt-1.5 text-xs text-slate-600">+{items.length - LEADS_PER_COLUMN} more in the report</p>
                 )}
               </div>
             );
@@ -98,7 +98,7 @@ export default function AnalysisAtAGlance({
               <span className="font-semibold text-slate-900">
                 {row.percentileChange > 0 ? '▲' : row.percentileChange < 0 ? '▼' : '•'} {Math.abs(row.percentileChange)}
               </span>
-              <span className="text-slate-400">pctl</span>
+              <span className="text-slate-600">pctl</span>
             </span>
           ))}
         </div>

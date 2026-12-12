@@ -4,7 +4,8 @@ import {
   Search, X, Loader2, Calendar, Phone, Monitor, TrendingUp, Users,
   BarChart3, AlertTriangle, Info, Star, StarOff, ChevronDown, ExternalLink,
   Share2, Copy, Sparkles, Activity, Clock, UserCheck, Trophy,
-  ChevronUp, ChevronRight, ArrowUp, ArrowDown, HeartPulse, CalendarClock, Mail
+  ChevronUp, ChevronRight, ArrowUp, ArrowDown, HeartPulse, CalendarClock, Mail,
+  LayoutDashboard, PanelsTopLeft, ListTree, ArrowLeft
 } from 'lucide-react';
 
 // Analytics imports
@@ -20,6 +21,7 @@ import MetricCard from './ui/MetricCard';
 import Toast from './ui/Toast';
 import NationalLoader from './ui/NationalLoader';
 import NhsDataNotes from './ui/NhsDataNotes';
+import './national/navigation.css';
 import AnalysisAtAGlance from './analysis/AnalysisAtAGlance';
 import PreviousAnalysisDialog from './analysis/PreviousAnalysisDialog';
 import NationalTelephony from './NationalTelephony';
@@ -102,6 +104,7 @@ import { NHS_DATA_DATASETS, getNhsDataNotes } from '../constants/nhsDataNotes';
 import { commonOptions, donutOptions, gpBandOptions } from '../constants/chartConfigs';
 
 const NationalAnalysisReport = lazy(() => import('./analysis/NationalAnalysisReport'));
+const NationalDashboard = lazy(() => import('./national/NationalDashboard'));
 
 /**
  * National Demand & Capacity Analysis Component
@@ -444,7 +447,13 @@ const NationalDemandCapacity = ({
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
 
   // Sub-tab navigation
-  const [activeSubTab, setActiveSubTab] = useState('appointments');
+  // The redesigned dashboard is opt-in for this visit. Never persist it in a link
+  // or in the practice preferences shared with other tools.
+  const [newView, setNewView] = useState(false);
+  const viewSwitchRef = useRef(null);
+  const [selectedTab, setSelectedTab] = useState('appointments');
+  const [showFullData, setShowFullData] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
 
   // Workforce cross-over metrics (exposed from NationalWorkforce component)
   const [loadedWorkforceMetrics, setLoadedWorkforceMetrics] = useState(null);
@@ -485,6 +494,10 @@ const NationalDemandCapacity = ({
   const analysisInfoRef = useRef(null);
   const [savedAnalysis, setSavedAnalysis] = useState(null);
   const [hasExistingAnalysis, setHasExistingAnalysis] = useState(false);
+  const section = selectedTab === 'analysis' && !hasExistingAnalysis
+    ? (newView ? 'overview' : 'appointments') : selectedTab;
+  const dashboardSection = newView && (section === 'overview' || (!showFullData && NHS_DATA_DATASETS.includes(section)));
+  const activeSubTab = dashboardSection ? null : section;
   const [isAnalysisStale, setIsAnalysisStale] = useState(false);
   const [isAiMinimized, setIsAiMinimized] = useState(false);
   const [showEmailModal, setShowEmailModal] = useState(false);
@@ -519,13 +532,15 @@ const NationalDemandCapacity = ({
       { id: 'compare', label: 'Compare', icon: Users, color: 'blue' },
     ];
 
-    // Add Analysis tab if there's an existing analysis
-    if (hasExistingAnalysis) {
+    // In the new view, Analysis is always available through the header.
+    if (newView) {
+      tabs.unshift({ id: 'overview', label: 'Overview', icon: LayoutDashboard });
+    } else if (hasExistingAnalysis) {
       tabs.push({ id: 'analysis', label: 'Analysis', icon: Sparkles, color: 'purple' });
     }
 
     return tabs;
-  }, [hasExistingAnalysis]);
+  }, [hasExistingAnalysis, newView]);
 
   // ========================================
   // DATA LOADING
@@ -944,6 +959,12 @@ const NationalDemandCapacity = ({
   // NHS England publication notes for the figures on the active tab. Dataset tabs
   // show the selected month; the multi-month tabs show every month in the range.
   const activeNhsDataNotes = useMemo(() => {
+    if (dashboardSection) {
+      return getNhsDataNotes({
+        months: section === 'workforce' ? [selectedMonth] : timeRangeMonths,
+        datasets: section === 'overview' ? NHS_DATA_DATASETS : [section],
+      });
+    }
     if (NHS_DATA_DATASETS.includes(activeSubTab)) {
       return getNhsDataNotes({ months: [selectedMonth], datasets: [activeSubTab] });
     }
@@ -951,7 +972,7 @@ const NationalDemandCapacity = ({
       return getNhsDataNotes({ months: timeRangeMonths });
     }
     return getNhsDataNotes({ months: [selectedMonth] });
-  }, [activeSubTab, selectedMonth, timeRangeMonths]);
+  }, [activeSubTab, dashboardSection, section, selectedMonth, timeRangeMonths]);
 
   const requestEntityAppointmentSeries = useCallback((entity, months, options = {}) => {
     if (entity?.isPcnAggregate) {
@@ -1608,6 +1629,16 @@ const NationalDemandCapacity = ({
     );
     if (pcnPractices.length === 0) return null;
 
+    if (dashboardSection && !isPcnSelected && selectedEntityForMonth.pcnCode) {
+      // Apply the same availability criteria locally as in the national distributions.
+      const samples = collectPracticeNationalArrays({
+        practices: pcnPractices, telephonyByOds, ocByOds, workforceByOds, month: selectedMonth,
+      });
+      return Object.fromEntries(Object.entries(samples).map(([key, values]) => [
+        key, values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null,
+      ]));
+    }
+
     // Average each metric over the practices that actually have it, so
     // missing data (null) is excluded rather than counted as zero.
     const metricKeys = ['gpApptPerDayPct', 'gpApptOrOCPerDayPct', 'gpApptsPer1000', 'dnaPct', 'sameDayPct'];
@@ -1631,7 +1662,7 @@ const NationalDemandCapacity = ({
       key,
       totals[key].count > 0 ? totals[key].sum / totals[key].count : null,
     ]));
-  }, [appointmentData, selectedMonth, selectedPractice, selectedEntityForMonth, telephonyByOds, ocByOds]);
+  }, [appointmentData, selectedMonth, selectedPractice, selectedEntityForMonth, telephonyByOds, ocByOds, dashboardSection, isPcnSelected, workforceByOds]);
 
   // National PCN averages (mean across every PCN) — used as the comparison
   // baseline when a PCN is selected, instead of the (circular) average of the
@@ -1899,7 +1930,7 @@ const NationalDemandCapacity = ({
 
     // If already have analysis, switch to analysis tab
     if (hasExistingAnalysis && aiReport) {
-      setActiveSubTab('analysis');
+      setSelectedTab('analysis');
       return;
     }
 
@@ -2071,7 +2102,7 @@ const NationalDemandCapacity = ({
         generatedAt: new Date(),
         promptVersion: PROMPT_VERSION,
       });
-      setActiveSubTab('analysis');
+      setSelectedTab('analysis');
       setIsAiLoading(false);
       setPendingAnalysisEmail(null);
 
@@ -2144,15 +2175,19 @@ const NationalDemandCapacity = ({
   // A figure in the CAIP Analysis opens the tab (and appointments sub-tab)
   // that charts it, so the analysis always leads back to the data.
   const subTabBarRef = useRef(null);
-  const handleOpenMetric = useCallback((metricKey) => {
+  const openMetric = useCallback((metricKey) => {
     const source = METRIC_SOURCES[metricKey];
     if (!source) return;
     setShowPreviousAnalysis(false);
-    setActiveSubTab(source.tab);
+    setShowFullData(true);
+    setSelectedTab(source.tab);
     if (source.subTab) setAppointmentSubTab(source.subTab);
-    trackEvent('caip_analysis_figure_opened', { metric: metricKey, tab: source.tab });
     requestAnimationFrame(() => subTabBarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }, []);
+  const handleOpenMetric = useCallback((metricKey) => {
+    openMetric(metricKey);
+    trackEvent('caip_analysis_figure_opened', { metric: metricKey, tab: METRIC_SOURCES[metricKey]?.tab });
+  }, [openMetric]);
 
   // Note: the 'leaderboards' sub-tab is intentionally hidden. Its render block is
   // kept below so it can be restored by adding the entry back to this list.
@@ -2236,7 +2271,12 @@ const NationalDemandCapacity = ({
           metricPoint.gaps.forEach(gap => {
             gaps.push({ month, error: gap.error, dataset: gap.dataset });
           });
-          dataPoints.push({ month, ...metricPoint.metrics });
+          dataPoints.push({
+            month, ...metricPoint.metrics,
+            hasStaffBreakdown: Boolean(point.record.staffBreakdown),
+            ocClinicalSubmissions: metricPoint.oc?.clinicalSubmissions,
+            ocAdminSubmissions: metricPoint.oc?.adminSubmissions,
+          });
         });
 
         if (isCurrentRequest()) {
@@ -2286,12 +2326,118 @@ const NationalDemandCapacity = ({
     ? historicalTimelineData
     : (practiceMetrics ? [{ month: selectedMonth, ...practiceMetrics }] : []);
 
+  const switchView = (next) => {
+    if (next === newView) return;
+    setNewView(next);
+    // The two header layouts remount. Retain keyboard focus on the chosen view.
+    requestAnimationFrame(() => viewSwitchRef.current?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true }));
+    setShowNotes(false);
+    setShowFullData(false);
+    if (next) setSelectedTab('overview');
+    else if (section === 'overview') {
+      setSelectedTab('appointments');
+      setAppointmentSubTab('overview');
+    }
+  };
+
+  const clearSelection = () => {
+    setSelectedPractice(null);
+    setSearchQuery('');
+    setSelectedTab('appointments');
+    setAppointmentSubTab('overview');
+    setNewView(false);
+    setShowFullData(false);
+    setShowNotes(false);
+  };
+
+  const openSection = (tab) => {
+    setShowFullData(false);
+    setSelectedTab(tab);
+    trackTabView('national', tab);
+    if (tab === 'compare' && selectedPractice && !comparePractices.some(p => p.odsCode === selectedPractice.odsCode)) {
+      setComparePractices(prev => [selectedPractice, ...prev]);
+    }
+  };
+
+  const analysisDigest = hasExistingAnalysis && analysisInsights?.digest && (
+    <AnalysisAtAGlance
+      digest={analysisInsights.digest}
+      month={savedAnalysis?.month}
+      selectedMonth={selectedMonth}
+      entityLabel={analysisEntityLabel}
+      changes={(analysisInsights.changes?.rows || []).filter(row => row.percentileChange !== 0).slice(0, 4)}
+      previousMonth={analysisInsights.changes?.month || null}
+      onOpen={() => {
+        setSelectedTab('analysis');
+        if (newView) subTabBarRef.current?.scrollIntoView({ block: 'start' });
+        trackEvent('caip_analysis_opened', { ods_code: selectedPractice.odsCode, source: 'overview' });
+      }}
+    />
+  );
+
+  const sourceLinks = (
+    <div className={newView ? 'dc-sources' : 'mt-4 pt-3 border-t border-white/20 flex flex-wrap justify-center gap-4'}>
+      <a
+        href="https://digital.nhs.uk/data-and-information/publications/statistical/appointments-in-general-practice"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
+      >
+        <Calendar size={12} />
+        Appointments Data
+        <ExternalLink size={10} />
+      </a>
+      <a
+        href="https://digital.nhs.uk/data-and-information/publications/statistical/cloud-based-telephony-data-in-general-practice"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
+      >
+        <Phone size={12} />
+        Telephony Data
+        <ExternalLink size={10} />
+      </a>
+      <a
+        href="https://digital.nhs.uk/data-and-information/publications/statistical/submissions-via-online-consultation-systems-in-general-practice"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
+      >
+        <Monitor size={12} />
+        Online Consultations Data
+        <ExternalLink size={10} />
+      </a>
+      <a
+        href="https://digital.nhs.uk/data-and-information/publications/statistical/patients-registered-at-a-gp-practice"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
+      >
+        <Users size={12} />
+        Patient List Sizes
+        <ExternalLink size={10} />
+      </a>
+      <a
+        href="https://digital.nhs.uk/data-and-information/publications/statistical/general-and-personal-medical-services"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
+      >
+        <UserCheck size={12} />
+        Workforce Data
+        <ExternalLink size={10} />
+      </a>
+    </div>
+  );
+
+  const Header = newView ? 'header' : Card;
+
   // ========================================
   // RENDER
   // ========================================
 
   return (
-    <div className="space-y-6">
+    <div className={newView ? 'dc-view' : 'space-y-6'}>
       {/* Loading screen - child components mount below (hidden) so background loads continue */}
       {isLoading && (
         <NationalLoader
@@ -2322,9 +2468,11 @@ const NationalDemandCapacity = ({
         <>
       {/* Main Content - Only shown after loading completes */}
       {/* Header with Practice Search - z-20 ensures dropdown overlays content below */}
-      <Card className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white relative z-20 overflow-visible">
-        <div className="flex flex-col lg:flex-row lg:items-center gap-4">
-          <div className="flex-1">
+      <Header className={newView ? 'dc-header' : 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white relative z-20 overflow-visible'}>
+        <div className={newView ? 'contents' : 'flex flex-col lg:flex-row lg:items-center gap-4'}>
+          {newView ? (
+            <div className="dc-tool-name"><Activity size={18} aria-hidden="true" />National demand &amp; capacity</div>
+          ) : <div className="flex-1">
             <h2 className="text-2xl font-bold flex items-center gap-2">
               <Activity size={28} />
               National Demand & Capacity Analysis
@@ -2332,10 +2480,10 @@ const NationalDemandCapacity = ({
             <p className="text-blue-100 mt-1">
               Comprehensive analysis combining appointments, telephony, and online consultations
             </p>
-          </div>
+          </div>}
 
           {/* Timeframe + Share */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className={newView ? 'dc-calendar' : 'flex flex-col sm:flex-row sm:items-center gap-3'}>
             <div className="flex items-center gap-2">
               <Calendar size={18} className="text-blue-200" />
               <select
@@ -2352,8 +2500,9 @@ const NationalDemandCapacity = ({
               </select>
             </div>
             {timeRangePreset === 'custom' && (
-              <div className="flex items-center gap-2 text-sm text-blue-100">
+              <div className="flex flex-wrap items-center gap-2 text-sm text-blue-100">
                 <select
+                  aria-label="Start month"
                   value={customStartMonth}
                   onChange={(e) => setCustomStartMonth(e.target.value)}
                   className="px-3 py-2 rounded-lg bg-white/20 text-white border border-white/30 text-sm focus:outline-none focus:ring-2 focus:ring-white/50"
@@ -2366,6 +2515,7 @@ const NationalDemandCapacity = ({
                 </select>
                 <span>to</span>
                 <select
+                  aria-label="End month"
                   value={customEndMonth}
                   onChange={(e) => setCustomEndMonth(e.target.value)}
                   className="px-3 py-2 rounded-lg bg-white/20 text-white border border-white/30 text-sm focus:outline-none focus:ring-2 focus:ring-white/50"
@@ -2381,15 +2531,16 @@ const NationalDemandCapacity = ({
             <button
               onClick={copyPracticeLink}
               disabled={!selectedPractice || isPcnSelected}
-              title={isPcnSelected ? 'Shareable links are available for individual practices' : undefined}
-              className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              title={isPcnSelected ? 'Shareable links are available for individual practices' : 'Copy practice link'}
+              aria-label="Share practice"
+              className={newView ? 'dc-icon-button' : `inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                 selectedPractice && !isPcnSelected
                   ? 'bg-white/20 text-white hover:bg-white/30'
                   : 'bg-white/10 text-white/50 cursor-not-allowed'
               }`}
             >
               <Share2 size={16} />
-              Share
+              {!newView && 'Share'}
             </button>
           </div>
         </div>
@@ -2398,7 +2549,7 @@ const NationalDemandCapacity = ({
             single month — the latest one inside the range — so without this line
             the presets look like they do nothing: every preset ends on the newest
             published month. */}
-        {timeRangeMonths.length > 0 && (
+        {!newView && timeRangeMonths.length > 0 && (
           <p className="mt-3 text-xs sm:text-sm text-blue-100" data-testid="timeframe-summary">
             Headline figures are for{' '}
             <span className="font-semibold text-white">{selectedMonth}</span>
@@ -2417,10 +2568,10 @@ const NationalDemandCapacity = ({
         )}
 
         {/* Practice Search + view toggle */}
-        <div className="mt-4 relative">
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-blue-200" />
+        <div className={newView ? 'dc-tools relative' : 'mt-4 relative'}>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="relative flex-1 min-w-0">
+              <Search size={18} className={`absolute left-3 top-1/2 -translate-y-1/2 ${newView ? 'text-slate-500' : 'text-blue-200'}`} />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -2433,18 +2584,31 @@ const NationalDemandCapacity = ({
                     setShowSearchDropdown(true);
                   }
                 }}
-                placeholder="Search by practice name or ODS code..."
-                className="w-full pl-10 pr-4 py-3 rounded-lg bg-white/20 text-white placeholder-blue-200 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                aria-label="Search practices and PCNs"
+                onKeyDown={event => { if (event.key === 'Escape') setShowSearchDropdown(false); }}
+                placeholder={newView ? 'Find a practice or PCN' : 'Search by practice name or ODS code...'}
+                className={newView ? 'dc-search' : 'w-full pl-10 pr-4 py-3 rounded-lg bg-white/20 text-white placeholder-blue-200 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50'}
               />
               {searchQuery && (
                 <button
                   onClick={() => { setSearchQuery(''); setSearchResults([]); }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-200 hover:text-white"
+                  aria-label="Clear search"
+                  className={`absolute right-3 top-1/2 -translate-y-1/2 ${newView ? 'text-slate-500' : 'text-blue-200 hover:text-white'}`}
                 >
                   <X size={18} />
                 </button>
               )}
             </div>
+            {selectedPractice && (
+              <div ref={viewSwitchRef} className="dc-switch" role="group" aria-label="Dashboard view">
+                <button type="button" aria-pressed={!newView} onClick={() => switchView(false)}>
+                  <PanelsTopLeft size={15} aria-hidden="true" />Old view
+                </button>
+                <button type="button" aria-pressed={newView} onClick={() => switchView(true)}>
+                  <LayoutDashboard size={15} aria-hidden="true" />New view
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Search Results & Bookmarks Dropdown */}
@@ -2560,8 +2724,18 @@ const NationalDemandCapacity = ({
 
         {/* Selected Practice / PCN Info */}
         {selectedPractice && (
-          <div className="mt-4 p-3 bg-white/10 rounded-lg flex items-center justify-between">
-            <div className="min-w-0">
+          <div className={newView ? 'contents' : 'mt-4 p-3 bg-white/10 rounded-lg flex flex-wrap items-center justify-between gap-2'}>
+            {newView ? (
+              <div className="dc-identity">
+                <h2>{selectedEntityForMonth.gpName}</h2>
+                <div>
+                  <span>{isPcnSelected ? selectedPractice.pcnCode : selectedPractice.odsCode}</span>
+                  {practiceMetrics?.listSize > 0 && <span><Users size={14} />{practiceMetrics.listSize.toLocaleString('en-GB')} patients</span>}
+                  <span>{isPcnSelected ? `${selectedEntityForMonth.memberCount} practices` : selectedEntityForMonth.pcnName}</span>
+                  <span>{selectedEntityForMonth.subICBName}</span>
+                </div>
+              </div>
+            ) : <div className="min-w-0">
               <p className="font-bold flex items-center gap-2">
                 {isPcnSelected && (
                   <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-400/30 text-violet-50 border border-violet-200/40">PCN</span>
@@ -2575,15 +2749,15 @@ const NationalDemandCapacity = ({
                   <>{selectedEntityForMonth.odsCode} • {selectedEntityForMonth.pcnName || 'Unknown PCN'} • {selectedEntityForMonth.subICBName || 'Unknown ICB'}</>
                 )}
               </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
+            </div>}
+            <div className={newView ? 'dc-actions' : 'flex items-center gap-2 shrink-0'}>
               {!isPcnSelected && (
                 <button
                   onClick={toggleBookmark}
-                  className="p-2 rounded-full hover:bg-white/20 transition-colors"
+                  className={newView ? 'dc-icon-button' : 'p-2 rounded-full hover:bg-white/20 transition-colors'}
                   title={isBookmarked ? 'Remove bookmark' : 'Add bookmark'}
                 >
-                  {isBookmarked ? <Star size={20} fill="currentColor" /> : <StarOff size={20} />}
+                  {isBookmarked ? <Star size={20} fill="currentColor" /> : newView ? <Star size={20} /> : <StarOff size={20} />}
                 </button>
               )}
               {scheduleOdsCode && (
@@ -2594,76 +2768,33 @@ const NationalDemandCapacity = ({
                     trackEvent('caip_schedule_opened', { ods_code: scheduleOdsCode, source: 'header' });
                   }}
                   title={`Get this ${analysisEntityLabel}’s CAIP Analysis by email every month`}
-                  className="inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg border border-white/30 bg-white/15 text-white hover:bg-white/25 transition-colors"
+                  className={newView ? 'dc-icon-button' : 'inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg border border-white/30 bg-white/15 text-white hover:bg-white/25 transition-colors'}
                 >
                   <Mail size={16} aria-hidden="true" />
-                  {scheduleStatus?.scheduled ? 'Join monthly emails' : 'Subscribe'}
+                  <span className={newView ? 'sr-only' : ''}>{scheduleStatus?.scheduled ? 'Join monthly emails' : 'Subscribe'}</span>
                 </button>
               )}
               <button
-                onClick={() => { setSelectedPractice(null); setSearchQuery(''); }}
-                className="p-2 rounded-full hover:bg-white/20 transition-colors"
+                onClick={clearSelection}
+                aria-label="Clear selection"
+                title="Clear selection"
+                className={newView ? 'dc-icon-button' : 'p-2 rounded-full hover:bg-white/20 transition-colors'}
               >
                 <X size={20} />
               </button>
+              {newView && (
+                <button type="button" className="dc-ai" disabled={isCAIPAnalysisDisabled} aria-busy={isAiLoading}
+                  aria-pressed={section === 'analysis'} onClick={handleCAIPAnalysisClick}>
+                  {isAiLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+                  {isAiLoading ? 'Generating…' : hasExistingAnalysis ? 'View CAIP Analysis' : 'CAIP AI Analysis'}
+                </button>
+              )}
             </div>
           </div>
         )}
 
-        {/* Data Source Links */}
-        <div className="mt-4 pt-3 border-t border-white/20 flex flex-wrap justify-center gap-4">
-          <a
-            href="https://digital.nhs.uk/data-and-information/publications/statistical/appointments-in-general-practice"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
-          >
-            <Calendar size={12} />
-            Appointments Data
-            <ExternalLink size={10} />
-          </a>
-          <a
-            href="https://digital.nhs.uk/data-and-information/publications/statistical/cloud-based-telephony-data-in-general-practice"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
-          >
-            <Phone size={12} />
-            Telephony Data
-            <ExternalLink size={10} />
-          </a>
-          <a
-            href="https://digital.nhs.uk/data-and-information/publications/statistical/submissions-via-online-consultation-systems-in-general-practice"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
-          >
-            <Monitor size={12} />
-            Online Consultations Data
-            <ExternalLink size={10} />
-          </a>
-          <a
-            href="https://digital.nhs.uk/data-and-information/publications/statistical/patients-registered-at-a-gp-practice"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
-          >
-            <Users size={12} />
-            Patient List Sizes
-            <ExternalLink size={10} />
-          </a>
-          <a
-            href="https://digital.nhs.uk/data-and-information/publications/statistical/general-and-personal-medical-services"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
-          >
-            <UserCheck size={12} />
-            Workforce Data
-            <ExternalLink size={10} />
-          </a>
-        </div>
-      </Card>
+        {!newView && sourceLinks}
+      </Header>
 
       {appointmentSnapshotError && (
         <Card className="bg-red-50 border-red-200">
@@ -2758,7 +2889,7 @@ const NationalDemandCapacity = ({
               <p className="font-semibold text-amber-800">No matching workforce month</p>
               <p className="text-sm text-amber-700 mt-1">
                 Workforce is available for {workforceDataMetadata.effectiveMonth}, not {selectedMonth}.
-                The Workforce tab labels that fallback; combined Overview, Compare and AI metrics omit it.
+                {newView ? 'Open Workforce and select Full data and tools to see the available month.' : 'The Workforce tab labels that fallback. Overview, Compare and AI metrics omit it.'}
               </p>
             </div>
           </div>
@@ -2795,7 +2926,7 @@ const NationalDemandCapacity = ({
       )}
 
       {/* CAIP AI Analysis Banner - prominent call-to-action above the tab menu */}
-      {selectedPractice && (
+      {selectedPractice && !newView && (
         <div className="relative">
           <button
             onClick={handleCAIPAnalysisClick}
@@ -2964,10 +3095,10 @@ const NationalDemandCapacity = ({
       )}
 
       {/* Sub-Tab Navigation */}
-      <div ref={subTabBarRef} className="flex flex-wrap gap-1.5 items-center bg-slate-100 p-1 rounded-xl scroll-mt-4">
+      <nav ref={subTabBarRef} aria-label="National data" className={newView ? 'dc-nav' : 'flex flex-wrap gap-1.5 items-center bg-slate-100 p-1 rounded-xl scroll-mt-20'}>
         {SUB_TABS.map(tab => {
           const Icon = tab.icon;
-          const isActive = activeSubTab === tab.id;
+          const isActive = section === tab.id;
           // Disable data tabs until a practice is selected
           const requiresPractice = ['appointments', 'telephony', 'online-consultations', 'workforce', 'trends', 'forecasting', 'compare'].includes(tab.id);
           const isDisabled = tab.disabled || (requiresPractice && !selectedPractice);
@@ -2975,18 +3106,10 @@ const NationalDemandCapacity = ({
           return (
             <button
               key={tab.id}
-              onClick={() => {
-                if (!isDisabled) {
-                  setActiveSubTab(tab.id);
-                  trackTabView('national', tab.id);
-                  // Auto-add selected practice to comparison when entering Compare tab
-                  if (tab.id === 'compare' && selectedPractice && !comparePractices.some(p => p.odsCode === selectedPractice.odsCode)) {
-                    setComparePractices(prev => [selectedPractice, ...prev]);
-                  }
-                }
-              }}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => openSection(tab.id)}
               disabled={isDisabled}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium transition-all text-sm ${
+              className={newView ? 'dc-nav-item' : `flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium transition-all text-sm ${
                 isActive
                   ? 'bg-white text-blue-600 shadow-sm'
                   : isDisabled
@@ -3004,10 +3127,68 @@ const NationalDemandCapacity = ({
             </button>
           );
         })}
-      </div>
+      </nav>
+
+      {newView && (
+        <div className="dc-context">
+          <div data-testid="timeframe-summary"><Calendar size={15} />{selectedMonth}
+            {section !== 'workforce' && timeRangeMonths.length > 1 && <span>Trends from {timeRangeMonths[0]}</span>}
+          </div>
+          <button type="button" className="dc-notes-button" aria-expanded={showNotes} onClick={() => setShowNotes(value => !value)}>
+            <Info size={14} />NHS sources &amp; notes{activeNhsDataNotes.length > 0 && ` (${activeNhsDataNotes.length})`}
+            <ChevronDown size={14} />
+          </button>
+          {NHS_DATA_DATASETS.includes(section) && (
+            <button type="button" className="dc-link" onClick={() => setShowFullData(!showFullData)}>
+              {showFullData ? <ArrowLeft size={15} /> : <ListTree size={15} />}
+              {showFullData ? 'Back to charts' : 'Full data and tools'}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* NHS England notes on the data behind the active tab (practices and PCNs) */}
-      {selectedPractice && <NhsDataNotes notes={activeNhsDataNotes} />}
+      {newView && showNotes && sourceLinks}
+      {selectedPractice && (!newView || showNotes) && <NhsDataNotes notes={activeNhsDataNotes} />}
+
+      {newView && isAiLoading && (
+        <p className="dc-status" role="status">Generating CAIP Analysis. Please keep this page open.{pendingAnalysisEmail && ` It will be emailed to ${pendingAnalysisEmail} when ready.`}</p>
+      )}
+
+      {dashboardSection && (
+        practiceMetrics ? (
+          <Suspense fallback={<p className="dc-status" role="status">Loading dashboard…</p>}>
+            <NationalDashboard
+              key={`${selectedPractice.odsCode}-${section}`}
+              section={section}
+              month={selectedMonth}
+              metrics={practiceMetrics}
+              timeline={historicalTimelineData}
+              loading={historicalLoading}
+              national={nationalMetricArrays}
+              averages={comparisonAverages}
+              england={nationalUrgency}
+              workforce={analysisWorkforceMetrics}
+              workforceFallback={workforceDataMetadata?.fallback}
+              workforceRecord={isPcnSelected ? pcnWorkforceRecord : workforceByOds.get(selectedPractice.odsCode)}
+              onSection={tab => {
+                openSection(tab);
+                subTabBarRef.current?.scrollIntoView({ block: 'nearest' });
+              }}
+              onOpenMetric={openMetric}
+            />
+          </Suspense>
+        ) : !appointmentSnapshotError && (
+          <p className="dc-status" role="status">No appointment record for this {analysisEntityLabel} in {selectedMonth}. Choose a different end month or open a source tab for full data.</p>
+        )
+      )}
+
+      {newView && section === 'overview' && analysisDigest}
+      {newView && section === 'overview' && !hasExistingAnalysis && previousAnalysis && (
+        <button type="button" className="dc-link" onClick={() => setShowPreviousAnalysis(true)}>
+          <CalendarClock size={16} aria-hidden="true" />Read the {previousAnalysis.month} analysis
+        </button>
+      )}
 
       {/* No Practice Selected Message - z-0 ensures it stays below search dropdown */}
       {!selectedPractice && (
@@ -3076,21 +3257,7 @@ const NationalDemandCapacity = ({
           {/* OVERVIEW SUB-TAB */}
           {appointmentSubTab === 'overview' && (
             <>
-              {/* The CAIP Analysis in brief, leading into the full report */}
-              {hasExistingAnalysis && analysisInsights?.digest && (
-                <AnalysisAtAGlance
-                  digest={analysisInsights.digest}
-                  month={savedAnalysis?.month}
-                  selectedMonth={selectedMonth}
-                  entityLabel={analysisEntityLabel}
-                  changes={(analysisInsights.changes?.rows || []).filter(row => row.percentileChange !== 0).slice(0, 4)}
-                  previousMonth={analysisInsights.changes?.month || null}
-                  onOpen={() => {
-                    setActiveSubTab('analysis');
-                    trackEvent('caip_analysis_opened', { ods_code: selectedPractice.odsCode, source: 'overview' });
-                  }}
-                />
-              )}
+              {analysisDigest}
 
               {/* Core Metrics Grid */}
               <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
@@ -6645,7 +6812,7 @@ const NationalDemandCapacity = ({
             if (practice) {
               handleSelectPractice(practice);
             } else {
-              setSelectedPractice(null);
+              clearSelection();
             }
           }}
           sharedBookmarks={sharedBookmarks}
@@ -6683,7 +6850,7 @@ const NationalDemandCapacity = ({
             if (practice) {
               handleSelectPractice(practice);
             } else {
-              setSelectedPractice(null);
+              clearSelection();
             }
           }}
           sharedBookmarks={sharedBookmarks}

@@ -81,6 +81,17 @@ Actions / Considerations
     expect(screen.getByRole('img', { name: /DNA.*4.25%.*50th national percentile/ })).toBeTruthy();
   });
 
+  it('groups related figures in one finding with individual, accessible links to their data', () => {
+    const onOpenMetric = vi.fn();
+    render(<NationalAnalysisReport {...baseProps} text="Compare inbound calls, the missed call rate and the DNA rate." onOpenMetric={onOpenMetric} />);
+    const group = screen.getByRole('group', { name: 'Figures for this finding' });
+    expect(within(group).getAllByRole('figure')).toHaveLength(3);
+    const link = within(group).getByRole('button', { name: /Missed call rate.*See it in Telephony/ });
+    fireEvent.click(link);
+    expect(onOpenMetric).toHaveBeenCalledWith('missedCallPct');
+    expect(within(group).getByRole('img', { name: /Missed call rate.*75th national percentile/ })).toBeTruthy();
+  });
+
   it('preserves nested lists, wrapped paragraphs, tables and reference links', () => {
     render(<NationalAnalysisReport {...baseProps} text={`Whats working well
 - **Attendance:** the DNA rate is 4.25%,

@@ -1,0 +1,168 @@
+.dc-switch {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 4px;
+  gap: 2px;
+  border-radius: 10px;
+  background: #eff3fa;
+  color: #475569;
+  box-shadow: inset 0 0 0 1px #dbe3ef;
+}
+.dc-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: 1 0 auto;
+  padding: 6px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.dc-switch button:hover { color: #1746bf; }
+.dc-switch button[aria-pressed="true"] { background: white; color: #1849c3; box-shadow: 0 1px 4px #152a5a24; }
+.dc-view {
+  --dc-ink: #102445;
+  --dc-muted: #546781;
+  --dc-blue: #1c55d4;
+  --dc-rule: #dce4ef;
+  color: var(--dc-ink);
+}
+.dc-view > * + * { margin-top: 16px; }
+.dc-view :is(button, input, select, [tabindex]):focus-visible, .dc-switch button:focus-visible {
+  outline: 3px solid #4e85ff;
+  outline-offset: 2px;
+}
+.dc-header {
+  display: grid;
+  align-items: center;
+  gap: 19px 8px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "name tools tools" "practice calendar actions";
+  position: relative;
+  z-index: 20;
+}
+.dc-tool-name, .dc-actions, .dc-calendar, .dc-identity > div, .dc-identity span,
+.dc-plot-controls, .dc-context, .dc-context > div, .dc-context button, .dc-link,
+.dc-icon-button, .dc-ai, .dc-nav-item, .dc-sources {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dc-tool-name { grid-area: name; font-size: 12px; text-transform: uppercase; font-weight: 750; letter-spacing: .095em; color: var(--dc-blue); }
+.dc-tools { grid-area: tools; justify-self: end; width: min(100%, 510px); }
+.dc-identity { grid-area: practice; min-width: 0; }
+.dc-identity h2 { font-size: clamp(22px, 2.1vw, 30px); letter-spacing: -.035em; font-weight: 720; line-height: 1.2; overflow-wrap: anywhere; }
+.dc-identity > div { margin-top: 7px; gap: 5px 12px; font-size: 12px; line-height: 1.45; color: var(--dc-muted); flex-wrap: wrap; }
+.dc-identity span { gap: 5px; min-width: 0; }
+.dc-identity span:first-child { font-weight: 650; color: #344968; }
+.dc-identity span + span { border-left: 1px solid #cbd5e1; padding-left: 12px; }
+.dc-calendar { grid-area: calendar; flex-wrap: wrap; justify-content: flex-end; max-width: 345px; }
+.dc-calendar > div { color: var(--dc-muted); }
+.dc-calendar > div:first-child { position: relative; }
+.dc-calendar > div:first-child svg { pointer-events: none; position: absolute; left: 12px; color: #526681; }
+.dc-calendar > div:first-child select { padding-left: 37px; }
+.dc-calendar > div:nth-child(2) { order: 3; width: 100%; flex-wrap: nowrap; }
+.dc-calendar > div:nth-child(2) select { min-width: 0; flex: 1; }
+.dc-calendar select, .dc-search, .dc-icon-button, .dc-panel select {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #d4ddeb;
+  border-radius: 9px;
+  background: white;
+  color: #324765;
+  font-size: 13px;
+  font-weight: 550;
+  box-shadow: 0 1px 2px #10244506;
+}
+.dc-search { padding: 0 36px 0 39px; width: 100%; font-weight: 400; }
+.dc-search::placeholder { color: #677990; }
+.dc-icon-button { width: 38px; justify-content: center; padding: 0; }
+.dc-icon-button svg { width: 17px; height: 17px; }
+.dc-icon-button:disabled { opacity: .5; cursor: not-allowed; }
+.dc-icon-button:enabled:hover, .dc-panel select:hover, .dc-calendar select:hover { background: #f3f7ff; color: var(--dc-blue); border-color: #a9bef0; }
+.dc-actions { grid-area: actions; }
+.dc-ai {
+  height: 38px;
+  padding: 0 15px;
+  background: #254ed2;
+  color: white;
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 13px;
+  box-shadow: 0 2px 3px #1e46c125;
+}
+.dc-ai:hover, .dc-ai[aria-pressed="true"] { background: #1438aa; }
+.dc-sources { gap: 10px 20px; flex-wrap: wrap; }
+.dc-sources a, .dc-link { color: var(--dc-blue); font-weight: 600; font-size: 12px; }
+.dc-sources a:hover, .dc-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dc-nav {
+  scroll-margin-top: 76px;
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 2vw, 32px);
+  border-bottom: 1px solid #d4dfec;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.dc-nav-item {
+  color: var(--dc-muted);
+  flex-shrink: 0;
+  padding: 11px 1px 13px;
+  border-bottom: 3px solid transparent;
+  font-size: 14px;
+  font-weight: 550;
+}
+.dc-nav-item[aria-current], .dc-nav-item:hover { color: var(--dc-blue); }
+.dc-nav-item[aria-current] { border-color: var(--dc-blue); font-weight: 650; }
+.dc-nav .dc-nav-item:focus-visible { outline-offset: -3px; }
+.dc-context { flex-wrap: wrap; gap: 8px 18px; font-size: 13px; }
+.dc-context > div { margin-right: auto; font-weight: 650; }
+.dc-context > div span { margin-left: 5px; color: var(--dc-muted); font-weight: 400; font-size: 12px; }
+.dc-notes-button { color: #805111; font-size: 12px; font-weight: 550; padding: 4px 0; }
+.dc-notes-button:hover { text-decoration: underline; }
+.dc-notes-button[aria-expanded="true"] svg:last-child, .dc-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.dc-status { background: white; border-radius: 10px; border: 1px solid var(--dc-rule); padding: 18px; font-size: 14px; }
+
+@media (max-width: 1080px) {
+  .dc-header { grid-template-columns: 1fr auto; grid-template-areas: "name tools" "practice practice" "calendar actions"; gap: 14px; }
+  .dc-calendar { justify-content: flex-start; }
+  .dc-actions { justify-content: flex-end; }
+  .dc-tools { width: 445px; max-width: 100%; }
+  .dc-identity > div { margin-top: 5px; }
+  .dc-nav-item { font-size: 13px; gap: 6px; }
+}
+@media (max-width: 800px) {
+  .dc-header { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name name" "tools tools" "practice practice" "calendar actions"; }
+  .dc-tools { width: 100%; }
+}
+@media (max-width: 929px) {
+  .dc-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding-bottom: 8px; }
+  .dc-nav-item { font-size: 12px; justify-content: center; padding: 8px 2px; border-bottom: 0; border-radius: 7px; }
+  .dc-nav-item[aria-current] { background: #e2ecff; }
+}
+@media (max-width: 740px) {
+  .dc-nav-item { flex-direction: column; font-size: 11px; line-height: 1.25; }
+  .dc-nav-item span:first-of-type { display: none; }
+  .dc-nav-item span:last-of-type { display: inline; }
+}
+@media (max-width: 639px) {
+  .dc-header { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "tools" "practice" "calendar" "actions"; gap: 12px; }
+  .dc-identity > div { gap: 4px 10px; }
+  .dc-identity span:last-child { display: none; }
+  .dc-calendar { max-width: none; }
+  .dc-calendar > div:first-child, .dc-ai { flex: 1; justify-content: center; }
+  .dc-calendar > div:first-child select { width: 100%; }
+  .dc-calendar > div:nth-child(2) select { padding: 0 5px; }
+  .dc-actions { gap: 6px; }
+  .dc-ai { padding: 0 9px; gap: 6px; font-size: 12px; }
+  .dc-tools .dc-switch { order: -1; }
+  .dc-nav { margin-top: 10px; }
+  .dc-context { margin-top: 10px; gap: 4px 12px; }
+  .dc-context > div { width: 100%; }
+  .dc-tool-name { font-size: 11px; }
+}
+@media (max-width: 359px) {
+  .dc-nav-item { font-size: 10px; }
+}
