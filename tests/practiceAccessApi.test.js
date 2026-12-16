@@ -378,6 +378,29 @@ test('fresh inspection streams ordered progress/result, caches, persists and rel
   assert.equal(store.calls.releases[0].owner, 'owner-1');
 });
 
+test('a fresh check ignores the recent result, still counts towards the website limit and refreshes the cache', async () => {
+  const store = fakeStore({ cached: { reportId: 'last-week', status: 'complete', normalizedUrl: 'https://examplepractice.nhs.uk/' } });
+  const handler = handlerFor({
+    store,
+    inspect: async (input) => {
+      assert.equal(await input.onResolvedWebsite('https://examplepractice.nhs.uk/'), null);
+      await input.beforeCrawl({ finalUrl: 'https://examplepractice.nhs.uk/' });
+      return { reportId: 'today', status: 'complete' };
+    },
+  });
+  const res = new FakeResponse();
+  await handler(request({ body: { url: 'examplepractice.nhs.uk', fresh: true } }), res);
+
+  assert.equal(res.events().at(-1).report.reportId, 'today');
+  assert.equal(store.calls.cacheReads.length, 0);
+  assert.equal(store.calls.rates.length, 3);
+  assert.equal(store.calls.cacheWrites[0].report.reportId, 'today');
+
+  const loose = new FakeResponse();
+  await handler(request({ body: { url: 'examplepractice.nhs.uk', fresh: 'true' } }), loose);
+  assert.equal(loose.events().at(-1).report.reportId, 'last-week', 'only a real true asks for a fresh check');
+});
+
 test('validation-failed results are streamed but not cached or persisted', async () => {
   const store = fakeStore();
   const handler = handlerFor({

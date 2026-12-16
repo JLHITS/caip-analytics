@@ -3,39 +3,42 @@ import assert from 'node:assert/strict';
 
 import { DISCLAIMER, RULE_SET_VERSION } from '../api/_lib/practiceAccess/constants.js';
 import {
-  buildExecutiveSummary,
   buildInspectionReport,
   buildPriorityActions,
   buildValidationFailedReport,
+  enforceReportSize,
   londonTimeContext,
   privacySafeUrl,
 } from '../api/_lib/practiceAccess/report.js';
+import { CRITERIA } from '../src/utils/practiceWebsite/criteria.js';
 
+const SITE = 'https://examplepractice.nhs.uk/';
 const validation = {
   state: 'verified',
   label: 'Verified GP practice',
   evidence: ['The domain matches the active ODS record.'],
-  practice: {
-    name: 'Example Medical Practice',
-    odsCode: 'A12345',
-    postcode: 'NG1 1AA',
-  },
+  practice: { name: 'Example Medical Practice', odsCode: 'A12345', postcode: 'NG1 1AA' },
 };
-
-const finding = (overrides = {}) => ({
-  id: 'PAI-ROUTES-003',
+const POSITIVE = { rating: 'well', passfail: 'pass', advisory: 'found' };
+const findings = (overrides = {}) => CRITERIA.map((criterion) => ({
+  id: criterion.id,
   version: RULE_SET_VERSION,
-  checkName: 'Non-digital contact remains available',
-  category: 'access_routes',
-  categoryLabel: 'Access routes',
-  status: 'significant_issue',
-  importance: 'high',
-  evidence: 'No clear telephone contact route was detected.',
-  pageUrl: 'https://examplepractice.nhs.uk/contact?utm_source=test#number',
-  explanation: 'Patients who cannot use online services need an alternative.',
-  recommendedAction: 'Publish a clear telephone route.',
-  manualVerificationRequired: false,
-  ...overrides,
+  checkName: criterion.title,
+  category: criterion.category,
+  section: criterion.section,
+  importance: criterion.importance,
+  owner: criterion.owner,
+  status: POSITIVE[criterion.scale],
+  evidence: 'Found on the homepage.',
+  pageUrl: `${SITE}contact?utm_source=test#number`,
+  provisional: false,
+  ...overrides[criterion.id],
+}));
+const crawl = (overrides = {}) => ({
+  pages: [{ url: `${SITE}?page=home` }], attempted: [SITE], failures: [], externalChecks: [], limits: { maxPages: 40 }, ...overrides,
+});
+const build = (overrides = {}) => buildInspectionReport({
+  submittedUrl: SITE, normalizedUrl: SITE, validation, crawl: crawl(), findings: findings(), inspectedAt: new Date('2026-08-05T10:00:00.000Z'), ...overrides,
 });
 
 test('report URLs remove credentials, query strings and fragments', () => {
@@ -45,145 +48,78 @@ test('report URLs remove credentials, query strings and fragments', () => {
   );
   assert.equal(privacySafeUrl('javascript:alert(1)'), null);
 
-  const report = buildInspectionReport({
-    submittedUrl: 'https://examplepractice.nhs.uk/?utm_source=test',
-    normalizedUrl: 'https://examplepractice.nhs.uk/',
-    validation,
-    inspectedAt: new Date('2026-08-05T10:00:00.000Z'),
-    crawl: {
-      pages: [{ url: 'https://examplepractice.nhs.uk/?page=home' }],
-      attempted: ['https://examplepractice.nhs.uk/'],
-      failures: [],
-      externalChecks: [],
-      limits: { maxPages: 20 },
-    },
-    findings: [finding()],
-  });
-
-  assert.equal(report.submittedUrl, 'https://examplepractice.nhs.uk/');
-  assert.equal(report.pages.inspectedUrls[0], 'https://examplepractice.nhs.uk/');
-  assert.equal(report.findings[0].pageUrl, 'https://examplepractice.nhs.uk/contact');
-  assert.equal(report.ruleSetVersion, RULE_SET_VERSION);
+  const report = build({ submittedUrl: `${SITE}?utm_source=test` });
+  assert.equal(report.submittedUrl, SITE);
+  assert.equal(report.pages.inspectedUrls[0], SITE);
+  assert.equal(report.findings[0].pageUrl, `${SITE}contact`);
   assert.equal(report.findings[0].version, report.ruleSetVersion);
   assert.equal(JSON.stringify(report).includes('utm_source'), false);
-  assert.equal(JSON.stringify(report).includes('token=secret'), false);
 });
 
-test('validation failure stops with no score/findings and includes the product disclaimer', () => {
+test('validation failure stops with no score or findings and says why', () => {
   const report = buildValidationFailedReport({
     submittedUrl: 'https://unrelated.example.com/',
     normalizedUrl: 'https://unrelated.example.com/',
-    validation: {
-      state: 'unable',
-      label: 'Unable to verify',
-      reason: 'No active GP practice match was found.',
-      evidence: [],
-    },
-    inspectedAt: new Date('2026-08-05T10:00:00.000Z'),
+    validation: { state: 'unable', label: 'Unable to verify', reason: 'No active GP practice match was found.', evidence: [] },
   });
-
   assert.equal(report.status, 'validation_failed');
   assert.equal(report.overallScore, null);
   assert.deepEqual(report.findings, []);
   assert.deepEqual(report.priorityActions, []);
-  assert.equal(report.limitations.includes(DISCLAIMER), true);
-  assert.match(report.executiveSummary.limitations.join(' '), /crawl stopped after the homepage/i);
+  assert.ok(report.limitations.includes(DISCLAIMER));
+  assert.ok(report.limitations.includes('No active GP practice match was found.'));
+  assert.match(report.limitations.join(' '), /crawl stopped after the homepage/i);
 });
 
-test('executive summary describes priority issues with observed evidence rather than positive check wording', () => {
-  const summary = buildExecutiveSummary([
-    finding({
-      id: 'PAI-A11Y-003',
-      checkName: 'Pages have one clear main heading',
-      status: 'significant_issue',
-      evidence: '4 page(s) did not have exactly one H1 heading.',
-      explanation: 'A predictable heading structure supports scanning and assistive navigation.',
-    }),
-    finding({
-      id: 'PAI-URGENT-005',
-      checkName: 'Opening-time differences need manual review',
-      status: 'manual_review',
-      evidence: 'Different hours may describe separate sites or services.',
-      manualVerificationRequired: true,
-    }),
-  ]);
-
-  assert.deepEqual(summary.barriers, [
-    'Significant issue. Observed: 4 page(s) did not have exactly one H1 heading. Why this matters: A predictable heading structure supports scanning and assistive navigation.',
-  ]);
-  assert.equal(summary.barriers[0].startsWith('Pages have one clear main heading'), false);
-  assert.equal(summary.barriers.some((item) => /opening-time differences/i.test(item)), false);
+test('a report carries the counts, the score and what to fix', () => {
+  const report = build({ findings: findings({
+    'NHSE-02': { status: 'inadequate', evidence: 'No link called “Appointments” was found.' },
+    'NHSE-04': { status: 'adequate' },
+    'COMP-71': { status: 'fail' },
+  }) });
+  assert.equal(report.status, 'complete');
+  assert.equal(report.overallScore, 97);
+  assert.equal(report.summary.usability.well, 48);
+  assert.equal(report.summary.compliance.fail, 1);
+  assert.equal(report.priorityActions[0].findingId, 'NHSE-02');
+  assert.equal(report.priorityActions[0].evidence, 'No link called “Appointments” was found.');
+  assert.ok(report.priorityActions[0].suggestedImprovement && report.priorityActions[0].owner);
+  assert.equal(report.priorityActions.some((action) => action.findingId === 'NHSE-04'), false);
 });
 
-test('partial reports retain structured evidence and deterministic priority ordering', () => {
-  const findings = [
-    finding({
-      id: 'PAI-CONTENT-001',
-      checkName: 'Metadata needs attention',
-      category: 'content_quality',
-      categoryLabel: 'Content quality',
-      status: 'needs_attention',
-      importance: 'low',
-    }),
-    finding(),
-    finding({
-      id: 'PAI-URGENT-001',
-      checkName: 'NHS 111 is signposted',
-      category: 'urgent_out_of_hours',
-      categoryLabel: 'Urgent and out-of-hours information',
-      status: 'good',
-      importance: 'high',
-    }),
-    finding({
-      id: 'PAI-A11Y-004',
-      checkName: 'Keyboard review',
-      category: 'accessibility_usability',
-      categoryLabel: 'Accessibility and usability',
-      status: 'manual_review',
-      importance: 'high',
-      manualVerificationRequired: true,
-    }),
-  ];
-  const report = buildInspectionReport({
-    submittedUrl: 'https://examplepractice.nhs.uk/',
-    normalizedUrl: 'https://examplepractice.nhs.uk/',
-    validation,
-    crawl: {
-      pages: [{ url: 'https://examplepractice.nhs.uk/' }],
-      attempted: ['https://examplepractice.nhs.uk/', 'https://examplepractice.nhs.uk/contact'],
-      failures: [{ url: 'https://examplepractice.nhs.uk/contact', code: 'request_timeout' }],
-      externalChecks: [],
-      limits: { maxPages: 20 },
-    },
-    findings,
-    inspectedAt: new Date('2026-08-05T10:00:00.000Z'),
-  });
+test('a deleted page is a fault on the website, not an incomplete inspection', () => {
+  const failure = (status) => ({ url: `${SITE}page-${status}`, status });
+  assert.equal(build({ crawl: crawl({ failures: [failure(404), failure(404), failure(410), failure(404)] }) }).status, 'complete');
+  const partial = build({ crawl: crawl({ failures: [503, 500, 502].map(failure) }) });
+  assert.equal(partial.status, 'partial');
+  assert.ok(partial.limitations.includes('3 pages could not be read automatically.'));
+  assert.equal(build({ crawl: crawl({ stoppedReason: 'The time limit was reached.' }) }).status, 'partial');
+});
 
-  assert.equal(report.status, 'partial');
-  assert.equal(report.pages.failed, 1);
-  assert.deepEqual(report.priorityActions.map((action) => action.findingId), [
-    'PAI-ROUTES-003',
-    'PAI-CONTENT-001',
-  ]);
-  assert.equal(report.positiveFindings.includes('NHS 111 is signposted'), true);
-  assert.equal(report.executiveSummary.barriers.length >= 2, true);
-  assert.match(report.executiveSummary.barriers[0], /^Significant issue\. Observed: No clear telephone contact route/i);
+test('a report with too few ratings says there is no score yet', () => {
+  const unrated = Object.fromEntries(CRITERIA.filter((criterion) => criterion.scale === 'rating').slice(0, 30).map((criterion) => [criterion.id, { status: 'to_check' }]));
+  const report = build({ findings: findings(unrated) });
   assert.equal(report.overallScore, null);
-  assert.equal(report.scoreBand, 'Not scored');
-  assert.equal(report.scoring.coverage.headlineScoreAvailable, false);
+  assert.match(report.limitations.join(' '), /no progress score yet, because only 20 of 50/);
+});
+
+test('a self-declared practice is labelled as unconfirmed', () => {
+  assert.match(build({ validation: { ...validation, selfDeclared: true } }).limitations.join(' '), /practice name and ODS code as unconfirmed/);
+});
+
+test('an oversized report shortens its evidence but never drops a finding', () => {
+  const report = build({ findings: findings(Object.fromEntries(CRITERIA.map((criterion) => [criterion.id, { evidence: 'long text '.repeat(60) }]))) });
+  const full = JSON.stringify(report).length;
+  const smaller = enforceReportSize(report, Math.round(full * 0.6));
+  assert.equal(smaller.findings.length, CRITERIA.length);
+  assert.ok(JSON.stringify(smaller).length < full * 0.6);
+  assert.throws(() => enforceReportSize(report, 500), RangeError);
 });
 
 test('separate reports receive unique archive identifiers even for the same hour', () => {
-  const input = {
-    submittedUrl: 'https://examplepractice.nhs.uk/',
-    normalizedUrl: 'https://examplepractice.nhs.uk/',
-    validation,
-    inspectedAt: new Date('2026-08-05T10:00:00.000Z'),
-  };
-  const first = buildValidationFailedReport(input);
-  const second = buildValidationFailedReport(input);
+  const first = build();
+  const second = build();
   assert.match(first.inspectionId, /^[a-f0-9]{24}$/);
-  assert.match(second.inspectionId, /^[a-f0-9]{24}$/);
   assert.notEqual(first.inspectionId, second.inspectionId);
 });
 
@@ -192,21 +128,10 @@ test('time context records Europe/London core-hours observation without claiming
   assert.equal(weekday.timezone, 'Europe/London');
   assert.equal(weekday.insideCoreHours, true);
   assert.equal(weekday.requiresRepeatedTesting, true);
-
-  const weekend = londonTimeContext(new Date('2026-08-09T10:00:00.000Z'));
-  assert.equal(weekend.insideCoreHours, false);
+  assert.equal(londonTimeContext(new Date('2026-08-09T10:00:00.000Z')).insideCoreHours, false);
 });
 
-test('priority actions only include actionable findings and respect the configured cap', () => {
-  const findings = [
-    finding({ id: 'good', status: 'good' }),
-    finding({ id: 'manual', status: 'manual_review' }),
-    ...Array.from({ length: 10 }, (_, index) => finding({
-      id: `issue-${String(index).padStart(2, '0')}`,
-      status: index % 2 ? 'needs_attention' : 'significant_issue',
-    })),
-  ];
-  const actions = buildPriorityActions(findings, 3);
-  assert.equal(actions.length, 3);
-  assert.equal(actions.every((action) => action.findingId.startsWith('issue-')), true);
+test('priority actions respect the configured cap', () => {
+  const failing = Object.fromEntries(['NHSE-02', 'NHSE-03', 'NHSE-04', 'NHSE-05'].map((id) => [id, { status: 'inadequate' }]));
+  assert.equal(buildPriorityActions(findings(failing), 3).length, 3);
 });

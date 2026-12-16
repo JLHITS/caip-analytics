@@ -269,6 +269,7 @@ export async function inspectPracticeWebsite({
   url,
   odsCode = '',
   selfVerification = null,
+  fresh = false,
   signal,
   onProgress,
 } = {}) {
@@ -299,6 +300,7 @@ export async function inspectPracticeWebsite({
       url: urlValidation.submitted,
       ...(odsValidation.odsCode ? { odsCode: odsValidation.odsCode } : {}),
       ...(selfValidation.selfVerification ? { selfVerification: selfValidation.selfVerification } : {}),
+      ...(fresh ? { fresh: true } : {}),
     }),
     signal,
   });

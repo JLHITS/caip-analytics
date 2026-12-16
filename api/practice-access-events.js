@@ -168,7 +168,7 @@ const escapeHtml = (value) => String(value ?? '')
 
 function feedbackEmail(feedback) {
   const rating = feedback.usefulness === 'useful' ? 'Useful' : 'Not useful';
-  const subject = `[CAIP.app] Practice Access feedback - ${rating}`;
+  const subject = `[CAIP.app] Practice Website Inspector feedback - ${rating}`;
   const rows = [
     ['Rating', rating],
     ['Practice', feedback.practiceName || 'Not recorded'],
@@ -181,8 +181,8 @@ function feedbackEmail(feedback) {
   return {
     to: FEEDBACK_RECIPIENT,
     subject,
-    html: `<div style="font-family:Arial,sans-serif;line-height:1.5;color:#0f172a"><h2 style="color:#005eb8">Practice Access Inspector feedback</h2><table style="border-collapse:collapse;margin-bottom:18px">${rows}</table><h3>Anonymous feedback</h3><div style="white-space:pre-wrap;border:1px solid #e2e8f0;border-radius:8px;padding:12px;background:#f8fafc">${escapeHtml(feedback.feedback)}</div><p style="font-size:12px;color:#64748b">This message contains no account identity, IP address or full browser user-agent.</p></div>`,
-    text: `Practice Access Inspector feedback\n\nRating: ${rating}\nPractice: ${feedback.practiceName || 'Not recorded'}\nODS code: ${feedback.odsCode || 'Not recorded'}\nWebsite domain: ${feedback.domain || 'Not recorded'}\nInspection ID: ${feedback.inspectionId || 'Not recorded'}\nAnonymous browser ID: ${feedback.visitorId}\n\nFeedback:\n${feedback.feedback}`,
+    html: `<div style="font-family:Arial,sans-serif;line-height:1.5;color:#0f172a"><h2 style="color:#005eb8">Practice Website Inspector feedback</h2><table style="border-collapse:collapse;margin-bottom:18px">${rows}</table><h3>Anonymous feedback</h3><div style="white-space:pre-wrap;border:1px solid #e2e8f0;border-radius:8px;padding:12px;background:#f8fafc">${escapeHtml(feedback.feedback)}</div><p style="font-size:12px;color:#64748b">This message contains no account identity, IP address or full browser user-agent.</p></div>`,
+    text: `Practice Website Inspector feedback\n\nRating: ${rating}\nPractice: ${feedback.practiceName || 'Not recorded'}\nODS code: ${feedback.odsCode || 'Not recorded'}\nWebsite domain: ${feedback.domain || 'Not recorded'}\nInspection ID: ${feedback.inspectionId || 'Not recorded'}\nAnonymous browser ID: ${feedback.visitorId}\n\nFeedback:\n${feedback.feedback}`,
     headers: { 'X-CAIP-Feedback-ID': feedback.feedbackId },
   };
 }
@@ -282,7 +282,7 @@ async function consumeDurableTextFeedbackRate({
   limit = TEXT_FEEDBACK_RATE_LIMIT,
 }) {
   if (!db) return;
-  if (!salt) throw Object.assign(new Error('Practice Access feedback rate limiting is not configured.'), { status: 503 });
+  if (!salt) throw Object.assign(new Error('Practice Website Inspector feedback rate limiting is not configured.'), { status: 503 });
 
   const windowStart = Math.floor(now / TEXT_FEEDBACK_RATE_WINDOW_MS) * TEXT_FEEDBACK_RATE_WINDOW_MS;
   const subject = createHmac('sha256', salt)
@@ -321,7 +321,7 @@ function resolveDb(getDb, production) {
   } catch (error) {
     if (production) throw error;
   }
-  if (production) throw new Error('Durable Practice Access analytics storage is not configured.');
+  if (production) throw new Error('Durable Practice Website Inspector analytics storage is not configured.');
   return null;
 }
 
@@ -600,14 +600,14 @@ export function createPracticeAccessEventsHandler({
             emailSent = true;
           } catch (error) {
             emailError = error;
-            console.error('Practice Access feedback email failed:', error?.message || error);
+            console.error('Practice Website Inspector feedback email failed:', error?.message || error);
             await markEmailFailed(error?.message || 'Email delivery failed.').catch(() => {});
           }
           if (emailSent) {
             // If this metadata update fails, leave the original `sending`
             // claim intact. Retrying the request then cannot send a duplicate.
             await markEmailSent().catch((error) => {
-              console.error('Practice Access feedback email status update failed:', error?.message || error);
+              console.error('Practice Website Inspector feedback email status update failed:', error?.message || error);
             });
           }
         }
@@ -629,9 +629,9 @@ export function createPracticeAccessEventsHandler({
     } catch (error) {
       const status = Number(error?.status) || 500;
       if (status === 429 && error.retryAfterSeconds) res.setHeader('Retry-After', String(error.retryAfterSeconds));
-      if (status >= 500) console.error('Practice Access analytics error:', error?.message || error);
+      if (status >= 500) console.error('Practice Website Inspector analytics error:', error?.message || error);
       return res.status(status).json({
-        error: status >= 500 ? 'Practice Access analytics could not be recorded.' : error.message,
+        error: status >= 500 ? 'Practice Website Inspector analytics could not be recorded.' : error.message,
       });
     }
   };

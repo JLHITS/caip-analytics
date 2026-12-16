@@ -9,7 +9,7 @@ content-hashed JSON under `public/data/v2/`.
 If the refresh will leave production part-updated for any length of time, set
 `SPLASH_SCREEN=enabled` in Vercel and redeploy before you start. Every national
 route then shows a maintenance page that offers email alerts for the relaunch
-and points people at the local tools and the Practice Access Inspector, which
+and points people at the local tools and the Practice Website Inspector, which
 are unaffected.
 
 Set it back to `disabled` and redeploy once the new artifacts are published and

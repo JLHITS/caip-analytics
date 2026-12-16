@@ -1,223 +1,101 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  scoreBand,
-  scoreCategory,
-  scoreFindings,
-} from '../api/_lib/practiceAccess/scoring.js';
-import { CATEGORY_DEFINITIONS } from '../api/_lib/practiceAccess/constants.js';
+import { CRITERIA, CRITERIA_BY_ID, SCALE_STATUSES, SECTION_DEFINITIONS, statusAllowed } from '../src/utils/practiceWebsite/criteria.js';
+import { bandFor, categoryResults, priorityFindings, summariseFindings } from '../src/utils/practiceWebsite/scoring.js';
 
-const category = { id: 'access_routes', label: 'Access routes', weight: 15 };
-const finding = (status, importance = 'high', overrides = {}) => ({
-  id: `${status}-${importance}`,
-  category: category.id,
-  status,
-  importance,
-  ...overrides,
+const POSITIVE = { rating: 'well', passfail: 'pass', advisory: 'found' };
+const findingsWith = (overrides = {}) => CRITERIA.map((criterion) => ({
+  id: criterion.id, status: overrides[criterion.id] || POSITIVE[criterion.scale],
+}));
+const ids = (findings) => findings.map((finding) => finding.id);
+
+test('the criteria cover every row of the NHS England tool, in its own groups', () => {
+  const items = CRITERIA.filter((criterion) => criterion.id.startsWith('NHSE-')).map((criterion) => criterion.item);
+  assert.deepEqual(items, Array.from({ length: 50 }, (_, index) => index + 1));
+  const rows = CRITERIA.filter((criterion) => /^(?:COMP|ADVISORY)-/.test(criterion.id)).map((criterion) => criterion.row);
+  // Row 105 of NHS England's sheet is a heading.
+  assert.deepEqual(rows, Array.from({ length: 45 }, (_, index) => index + 71).filter((row) => row !== 105));
+  assert.equal(CRITERIA.filter((criterion) => criterion.section === 'patient').length, 36);
+  assert.equal(CRITERIA.filter((criterion) => criterion.section === 'practice').length, 14);
 });
 
-test('a serious access failure materially reduces its category score', () => {
-  const result = scoreCategory([
-    finding('good'),
-    finding('significant_issue', 'high'),
-  ], category);
-
-  assert.equal(result.score, 62);
-  assert.equal(result.materialPenalty, 38);
-  assert.equal(result.scoredChecks, 2);
-});
-
-test('many low-importance observations cannot outweigh a serious access failure', () => {
-  const minorFindings = Array.from({ length: 20 }, (_, index) => finding(
-    'needs_attention',
-    'low',
-    { id: `minor-${index}` },
-  ));
-  const minor = scoreCategory(minorFindings, category);
-  const serious = scoreCategory([finding('significant_issue', 'high')], category);
-
-  assert.equal(minor.minorPenalty, 12);
-  assert.equal(minor.score, 88);
-  assert.equal(serious.score < minor.score, true);
-});
-
-test('manual, unable and not-applicable checks are neutral rather than automatic failures', () => {
-  const neutralOnly = scoreCategory([
-    finding('manual_review'),
-    finding('unable_to_test'),
-    finding('not_applicable'),
-  ], category);
-  assert.equal(neutralOnly.score, null);
-  assert.equal(neutralOnly.neutralChecks, 3);
-  assert.equal(neutralOnly.scoredChecks, 0);
-
-  const alongsideGood = scoreCategory([
-    finding('good'),
-    finding('manual_review'),
-    finding('unable_to_test'),
-  ], category);
-  assert.equal(alongsideGood.score, 100);
-});
-
-test('calculated score remains deterministic when thin coverage withholds the headline score', () => {
-  const categories = [
-    { id: 'identity_trust', label: 'Identity', weight: 1 },
-    { id: 'access_routes', label: 'Access', weight: 3 },
-    { id: 'online_services', label: 'Online', weight: 50 },
-  ];
-  const result = scoreFindings([
-    finding('significant_issue', 'high', { id: 'identity', category: 'identity_trust' }),
-    finding('good', 'high', { id: 'access', category: 'access_routes' }),
-    finding('unable_to_test', 'high', { id: 'online', category: 'online_services' }),
-  ], { categories });
-
-  assert.equal(result.categoryScores[0].score, 62);
-  assert.equal(result.categoryScores[1].score, 100);
-  assert.equal(result.categoryScores[2].score, null);
-  assert.equal(result.calculatedOverallScore, 91);
-  assert.equal(result.overallScore, null);
-  assert.equal(result.scoreBand, 'Not scored');
-  assert.equal(result.coverage.headlineScoreAvailable, false);
-  assert.deepEqual(result.coverage.failures, [
-    'insufficient_scored_category_weight',
-    'required_categories_unscored',
-  ]);
-  assert.equal(result.methodology.manualAndUnableAreNeutral, true);
-  assert.deepEqual(result.methodology.coverage, result.coverage);
-});
-
-test('headline score is available at the inclusive coverage thresholds', () => {
-  const categories = [
-    { id: 'identity_trust', label: 'Identity', weight: 30 },
-    { id: 'access_routes', label: 'Access', weight: 20 },
-    { id: 'urgent_out_of_hours', label: 'Urgent', weight: 20 },
-    { id: 'digital_inclusion', label: 'Inclusion', weight: 20 },
-    { id: 'online_services', label: 'Online', weight: 10 },
-  ];
-  const result = scoreFindings([
-    finding('good', 'high', { id: 'access', category: 'access_routes' }),
-    finding('good', 'high', { id: 'urgent', category: 'urgent_out_of_hours' }),
-    finding('good', 'high', { id: 'inclusion', category: 'digital_inclusion' }),
-    finding('good', 'high', { id: 'online', category: 'online_services' }),
-    finding('manual_review', 'high', { id: 'identity-1', category: 'identity_trust' }),
-    finding('unable_to_test', 'high', { id: 'identity-2', category: 'identity_trust' }),
-    finding('manual_review', 'high', { id: 'identity-3', category: 'identity_trust' }),
-    finding('unable_to_test', 'high', { id: 'identity-4', category: 'identity_trust' }),
-  ], { categories });
-
-  assert.equal(result.coverage.observedChecks, 4);
-  assert.equal(result.coverage.applicableChecks, 8);
-  assert.equal(result.coverage.observedCheckRatio, 0.5);
-  assert.equal(result.coverage.scoredCategoryWeight, 70);
-  assert.equal(result.coverage.totalCategoryWeight, 100);
-  assert.equal(result.coverage.scoredCategoryWeightRatio, 0.7);
-  assert.equal(result.coverage.requiredCategoriesScored, true);
-  assert.equal(result.coverage.headlineScoreAvailable, true);
-  assert.equal(result.calculatedOverallScore, 100);
-  assert.equal(result.overallScore, 100);
-  assert.equal(result.scoreBand, 'Strong');
-});
-
-test('each coverage requirement independently withholds the headline score', () => {
-  const categories = [
-    { id: 'identity_trust', label: 'Identity', weight: 20 },
-    { id: 'access_routes', label: 'Access', weight: 20 },
-    { id: 'urgent_out_of_hours', label: 'Urgent', weight: 20 },
-    { id: 'digital_inclusion', label: 'Inclusion', weight: 20 },
-    { id: 'online_services', label: 'Online', weight: 20 },
-  ];
-  const requiredObserved = [
-    finding('good', 'high', { id: 'access', category: 'access_routes' }),
-    finding('good', 'high', { id: 'urgent', category: 'urgent_out_of_hours' }),
-    finding('good', 'high', { id: 'inclusion', category: 'digital_inclusion' }),
-  ];
-  const cases = [
-    {
-      expectedFailure: 'insufficient_observed_checks',
-      findings: [
-        ...requiredObserved,
-        finding('good', 'high', { id: 'online', category: 'online_services' }),
-        ...Array.from({ length: 5 }, (_, index) => finding('manual_review', 'high', {
-          id: `identity-manual-${index}`,
-          category: 'identity_trust',
-        })),
-      ],
-    },
-    {
-      expectedFailure: 'insufficient_scored_category_weight',
-      findings: [
-        ...requiredObserved,
-        finding('manual_review', 'high', { id: 'identity-manual', category: 'identity_trust' }),
-        finding('unable_to_test', 'high', { id: 'online-unable', category: 'online_services' }),
-      ],
-    },
-    {
-      expectedFailure: 'required_categories_unscored',
-      findings: [
-        finding('good', 'high', { id: 'identity', category: 'identity_trust' }),
-        finding('good', 'high', { id: 'access', category: 'access_routes' }),
-        finding('good', 'high', { id: 'urgent', category: 'urgent_out_of_hours' }),
-        finding('good', 'high', { id: 'online', category: 'online_services' }),
-        finding('manual_review', 'high', { id: 'inclusion-manual', category: 'digital_inclusion' }),
-      ],
-    },
-  ];
-
-  for (const item of cases) {
-    const result = scoreFindings(item.findings, { categories });
-    assert.equal(Number.isFinite(result.calculatedOverallScore), true);
-    assert.equal(result.overallScore, null);
-    assert.equal(result.scoreBand, 'Not scored');
-    assert.equal(result.coverage.headlineScoreAvailable, false);
-    assert.equal(result.coverage.failures.includes(item.expectedFailure), true);
+test('every criterion says what each rating means and who can fix it', () => {
+  assert.equal(new Set(ids(CRITERIA)).size, CRITERIA.length);
+  for (const criterion of CRITERIA) {
+    assert.ok(criterion.title && criterion.owner && SECTION_DEFINITIONS.some((section) => section.id === criterion.section), criterion.id);
+    for (const status of SCALE_STATUSES[criterion.scale]) {
+      assert.ok(criterion[status === 'not_found' ? 'notFound' : status], `${criterion.id} does not define ${status}`);
+    }
+    if (criterion.scale !== 'advisory' && !criterion.informational) assert.ok(criterion.action, `${criterion.id} has no action`);
   }
+  assert.equal(statusAllowed('NHSE-01', 'pass'), false);
+  assert.equal(statusAllowed('NHSE-01', 'to_check'), true);
 });
 
-test('a technically clean report with critical categories unobserved cannot be labelled Strong', () => {
-  const observedCategories = new Set([
-    'identity_trust',
-    'accessibility_usability',
-    'technical_health',
-    'content_quality',
-  ]);
-  const findings = CATEGORY_DEFINITIONS.map((definition) => finding(
-    observedCategories.has(definition.id) ? 'good' : 'manual_review',
-    'high',
-    { id: definition.id, category: definition.id },
-  ));
-  const result = scoreFindings(findings);
-
-  assert.equal(result.calculatedOverallScore, 100);
-  assert.equal(result.overallScore, null);
-  assert.equal(result.scoreBand, 'Not scored');
-  assert.equal(result.coverage.headlineScoreAvailable, false);
-  assert.equal(result.coverage.observedCheckRatio, 0.4);
-  assert.deepEqual(
-    result.coverage.requiredCategories.filter((item) => !item.scored).map((item) => item.id),
-    ['access_routes', 'urgent_out_of_hours', 'digital_inclusion'],
-  );
+test('the progress score weighs all 50 usability standards equally', () => {
+  assert.equal(summariseFindings(findingsWith()).overallScore, 100);
+  const halves = Object.fromEntries(CRITERIA.filter((criterion) => criterion.scale === 'rating').map((criterion) => [criterion.id, 'adequate']));
+  assert.equal(summariseFindings(findingsWith(halves)).overallScore, 50);
+  assert.equal(summariseFindings(findingsWith({ 'NHSE-02': 'inadequate' })).overallScore, 98);
+  assert.equal(summariseFindings(findingsWith({ 'NHSE-50': 'inadequate' })).overallScore, 98);
 });
 
-test('scores remain in range and bands have stable boundary behaviour', () => {
-  const result = scoreCategory(Array.from({ length: 10 }, (_, index) => finding(
-    'significant_issue',
-    'high',
-    { id: `serious-${index}` },
-  )), category);
-  assert.equal(result.score, 0);
-  assert.deepEqual(
-    [100, 85, 84, 70, 69, 50, 49, 0].map((score) => scoreBand(score)),
-    [
-      'Strong',
-      'Strong',
-      'Generally good',
-      'Generally good',
-      'Improvement needed',
-      'Improvement needed',
-      'Significant access concerns',
-      'Significant access concerns',
-    ],
-  );
-  assert.equal(scoreBand(null), 'Not scored');
+test('compliance, technical and optional checks never raise or lower the progress score', () => {
+  const failed = Object.fromEntries(CRITERIA.filter((criterion) => criterion.scale !== 'rating')
+    .map((criterion) => [criterion.id, criterion.scale === 'passfail' ? 'fail' : 'not_found']));
+  const summary = summariseFindings(findingsWith(failed));
+  assert.equal(summary.overallScore, 100);
+  assert.equal(summary.compliance.fail, 34);
+});
+
+test('checks waiting for a person are left out of the score and never counted as passes', () => {
+  const summary = summariseFindings(findingsWith({ 'NHSE-01': 'to_check', 'NHSE-02': 'not_applicable', 'NHSE-03': 'inadequate' }));
+  assert.equal(summary.usability.rated, 48);
+  assert.equal(summary.usability.to_check, 1);
+  assert.equal(summary.usability.well, 47);
+  assert.equal(summary.overallScore, Math.round((47 / 48) * 100));
+});
+
+test('there is no score until enough standards have been rated', () => {
+  const unrated = Object.fromEntries(CRITERIA.filter((criterion) => criterion.scale === 'rating').slice(0, 21).map((criterion) => [criterion.id, 'to_check']));
+  const summary = summariseFindings(findingsWith(unrated));
+  assert.equal(summary.usability.rated, 29);
+  assert.equal(summary.overallScore, null);
+  assert.equal(summary.scoreBand, 'Not scored');
+});
+
+test('a critical fault caps the band however good the rest of the site is', () => {
+  const summary = summariseFindings(findingsWith({ 'TECH-01': 'fail' }));
+  assert.equal(summary.overallScore, 100);
+  assert.equal(summary.scoreBand, 'Needs improvement');
+  assert.deepEqual(summary.criticalIssues, ['TECH-01']);
+  assert.deepEqual([85, 84, 70, 69, 50, 49].map((score) => bandFor(score)), ['Strong', 'Good', 'Good', 'Needs improvement', 'Needs improvement', 'Needs urgent improvement']);
+  assert.equal(bandFor(20, { critical: true }), 'Needs urgent improvement');
+});
+
+test('priorities run from critical faults to Inadequate patient priorities, then the rest', () => {
+  const ordered = ids(priorityFindings(findingsWith({
+    'NHSE-49': 'inadequate', 'NHSE-32': 'inadequate', 'COMP-78': 'fail', 'TECH-05': 'fail', 'NHSE-04': 'adequate', 'ADVISORY-107': 'not_found',
+  })));
+  assert.equal(ordered[0], 'TECH-05');
+  assert.equal(ordered[1], 'NHSE-32');
+  assert.deepEqual(new Set(ordered.slice(2)), new Set(['NHSE-49', 'COMP-78']));
+});
+
+test('a compliance row is not listed twice when the rating it repeats is already listed', () => {
+  const repeated = CRITERIA.find((criterion) => criterion.covers?.length);
+  const rated = repeated.covers[0];
+  const status = CRITERIA_BY_ID[rated].scale === 'rating' ? 'inadequate' : 'fail';
+  assert.equal(ids(priorityFindings(findingsWith({ [repeated.id]: 'fail', [rated]: status }))).includes(repeated.id), false);
+  assert.equal(ids(priorityFindings(findingsWith({ [repeated.id]: 'fail' }))).includes(repeated.id), true);
+});
+
+test('category results count each scale in its own words', () => {
+  const results = categoryResults(findingsWith({ 'NHSE-02': 'adequate', 'COMP-71': 'fail' }));
+  const appointments = results.find((category) => category.id === 'appointments');
+  const compliance = results.find((category) => category.id === 'compliance');
+  assert.equal(appointments.adequate, 1);
+  assert.equal(compliance.fail, 1);
+  assert.equal(compliance.score, null);
 });

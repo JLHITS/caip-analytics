@@ -205,6 +205,27 @@ function statesOwnName(page) {
   return nameSearchQueries(page).some((name) => nameTokens(name).size > 0);
 }
 
+// The words of a name with spelling, case and punctuation differences removed:
+// "The Caen Medical Centre" and "CAEN MEDICAL CENTER" give the same key.
+function exactNameKey(value) {
+  return clean(value).toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9\s]/g, '')
+    .split(/\s+/)
+    .filter((word) => word && word !== 'the')
+    .map((word) => (word === 'center' ? 'centre' : word))
+    .join(' ');
+}
+
+// A page that calls itself exactly what the NHS record is called is a strong
+// match however short the distinctive word is. Names made only of generic
+// words ("The Surgery") identify nobody, so they are excluded.
+export function exactNameMatch(page, organisation) {
+  if (!nameTokens(organisation?.name).size) return false;
+  const key = exactNameKey(organisation.name);
+  return nameSearchQueries(page).some((name) => exactNameKey(name) === key);
+}
+
 export function scorePracticeEvidence({ page, websiteUrl, organisation, uniqueCandidate = false }) {
   const publishedPostcodes = pagePostcodes(page);
   const pagePostcodeKeys = new Set(publishedPostcodes.map(postcodeKey));
@@ -229,9 +250,10 @@ export function scorePracticeEvidence({ page, websiteUrl, organisation, uniqueCa
   const organisationNameTokens = nameTokens(organisation?.name);
   const sharedNameTokens = [...pageNameTokens].filter((token) => organisationNameTokens.has(token)).length;
   const nameEvidenceEligible = pageNameTokens.size >= 1 && organisationNameTokens.size >= 1;
-  const strongNameMatch = nameEvidenceEligible
+  const exactName = exactNameMatch(page, organisation);
+  const strongNameMatch = exactName || (nameEvidenceEligible
     && similarity >= MATCH_THRESHOLDS.strongNameSimilarity
-    && sharedNameTokens >= 2;
+    && sharedNameTokens >= 2);
   // Many practice names reduce to a single distinctive word once generic
   // words are removed ("Hollybush Surgery"). Requiring two shared tokens made
   // name evidence unavailable to those practices entirely.
@@ -309,6 +331,7 @@ export function scorePracticeEvidence({ page, websiteUrl, organisation, uniqueCa
     nameSimilarity: similarity,
     sharedNameTokens,
     nameEvidenceEligible,
+    exactNameMatch: exactName,
     strongNameMatch,
     distinctiveTokenNameMatch,
     partialNameMatch,
@@ -432,10 +455,16 @@ function evaluateCandidate(page, websiteUrl, organisation, {
   const threshold = suppliedCode
     ? MATCH_THRESHOLDS.likelyWithSuppliedOdsCode
     : MATCH_THRESHOLDS.likely;
+  // The code a person types in is itself an independent identifier. When the
+  // record it names has the website's full postcode or its exact name, two
+  // separate sources agree, even if ODS lists the practice under a partner.
+  const requiredSignals = suppliedCode && (match.exactPostcode || match.exactNameMatch)
+    ? 1
+    : MATCH_THRESHOLDS.minEvidenceSignals;
   if (
     match.score >= threshold
     && match.directIdentityLink
-    && match.signalCount >= MATCH_THRESHOLDS.minEvidenceSignals
+    && match.signalCount >= requiredSignals
     && serviceSignalCount >= MATCH_THRESHOLDS.minServiceSignals
   ) {
     return {

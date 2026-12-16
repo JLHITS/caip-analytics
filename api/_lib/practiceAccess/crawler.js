@@ -5,6 +5,9 @@ import { extractPage, linkPriority, prioritizedSameSiteLinks } from './pageParse
 import { isSameWebsite, normalizeUrlKey } from './urlSafety.js';
 import { isAutomatedChallengeResponse } from './challengeRecovery.js';
 
+// Requests kept back so the links patients depend on are always tested.
+const EXTERNAL_REQUEST_RESERVE = 20;
+
 const clean = (value, max = 300) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 function publicFetch(response) {
@@ -30,10 +33,18 @@ function publicError(error) {
   return { code, message: messageByCode[code] || 'The page could not be inspected safely.' };
 }
 
-export function classifyExternalResponse(status) {
+// Some online forms are single-page apps that send the working app with a 404
+// status. The page has scripts but almost no words until a browser runs it.
+function isAppShell(body) {
+  const html = String(body || '');
+  const words = html.replace(/<(script|style|noscript|svg)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').match(/[\p{L}\p{N}]+/gu) || [];
+  return /<script\b/i.test(html) && words.length < 15;
+}
+
+export function classifyExternalResponse(status, body = '') {
   const code = Number(status || 0);
   if (code >= 200 && code < 400) return 'reachable';
-  if ([404, 410].includes(code)) return 'unreachable';
+  if ([404, 410].includes(code)) return isAppShell(body) ? 'indeterminate' : 'unreachable';
   // Authentication, anti-bot and throttling responses prove that a server
   // answered, not that the patient-facing destination is broken. Other 4xx
   // and 5xx responses may likewise be contextual or transient.
@@ -79,6 +90,19 @@ async function inspectResponse(response, {
   return page;
 }
 
+// A patient task with no page opened yet always comes before another page about
+// a task already covered, so news posts cannot crowd out the complaints page.
+function nextBatch(queue, size, covered) {
+  const batch = [];
+  while (batch.length < size && queue.length) {
+    const fresh = queue.findIndex((item) => item.topics.some((topic) => !covered.has(topic)));
+    const [item] = queue.splice(Math.max(0, fresh), 1);
+    for (const topic of item.topics) covered.add(topic);
+    batch.push(item);
+  }
+  return batch;
+}
+
 function enqueueLinks(queue, page, rootUrl, depth, seen) {
   for (const link of prioritizedSameSiteLinks(page, rootUrl)) {
     let key;
@@ -89,11 +113,22 @@ function enqueueLinks(queue, page, rootUrl, depth, seen) {
     }
     if (!seen.has(key)) {
       seen.add(key);
-      queue.push({ url: link.url, depth, priority: linkPriority(link) });
+      queue.push({ url: link.url, depth, priority: linkPriority(link), topics: link.topics || [] });
     }
   }
   queue.sort((left, right) => left.depth - right.depth || left.priority - right.priority || left.url.localeCompare(right.url));
 }
+
+const TESTED_ANYWHERE = new Set([
+  'online_consultation', 'urgent', 'registration', 'appointments', 'cancel_appointment', 'prescriptions',
+  'test_results', 'fit_notes', 'online_services', 'accessibility', 'friends_family',
+]);
+// The order in which links are tested when there are more than the limit.
+const EXTERNAL_ORDER = ['online_consultation', 'urgent', 'registration', 'appointments', 'prescriptions', 'test_results'];
+const externalRank = (link) => {
+  const index = EXTERNAL_ORDER.indexOf(link.kind);
+  return (index < 0 ? EXTERNAL_ORDER.length : index) * 1_000 + linkPriority(link);
+};
 
 export function collectExternalLinks(pages, rootUrl, max = DEFAULT_LIMITS.maxExternalChecks) {
   const links = new Map();
@@ -101,7 +136,9 @@ export function collectExternalLinks(pages, rootUrl, max = DEFAULT_LIMITS.maxExt
     for (const link of page.links || []) {
       if (link.crawlable === false) continue;
       if (link.sameSite || isSameWebsite(link.url, rootUrl)) continue;
-      if (link.kind === 'other' && !/\.nhs\.uk$|\.nhs\.net$/i.test(new URL(link.url).hostname)) continue;
+      // Forms, registration and urgent care are worth testing wherever they are
+      // hosted. Everything else is only tested when it goes to an NHS address.
+      if (!TESTED_ANYWHERE.has(link.kind) && !/(?:^|\.)nhs\.(?:uk|net)$/i.test(new URL(link.url).hostname)) continue;
       let key;
       try {
         key = normalizeUrlKey(link.url);
@@ -109,10 +146,10 @@ export function collectExternalLinks(pages, rootUrl, max = DEFAULT_LIMITS.maxExt
         continue;
       }
       const existing = links.get(key);
-      if (!existing || linkPriority(link) < linkPriority(existing)) links.set(key, link);
+      if (!existing || externalRank(link) < externalRank(existing)) links.set(key, link);
     }
   }
-  return [...links.values()].sort((left, right) => linkPriority(left) - linkPriority(right)
+  return [...links.values()].sort((left, right) => externalRank(left) - externalRank(right)
     || left.url.localeCompare(right.url)).slice(0, max);
 }
 
@@ -180,6 +217,7 @@ export async function crawlPracticeWebsite({
   });
 
   const queue = [];
+  const covered = new Set();
   for (const page of pages) enqueueLinks(queue, page, rootUrl, 1, seen);
   // If a same-origin content API was needed because the rendered website
   // challenged the crawler, its bounded page set is the reliable evidence.
@@ -191,11 +229,11 @@ export async function crawlPracticeWebsite({
     const available = Math.min(
       config.maxConcurrency,
       config.maxPages - attempted.length,
-      Math.max(0, httpClient.budget.remaining - 2),
+      Math.max(0, httpClient.budget.remaining - EXTERNAL_REQUEST_RESERVE),
       queue.length,
     );
     if (available <= 0) break;
-    const batch = queue.splice(0, available);
+    const batch = nextBatch(queue, available, covered);
     for (const item of batch) attempted.push(item.url);
 
     let results;
@@ -278,7 +316,7 @@ export async function crawlPracticeWebsite({
     externalChecks = await mapConcurrent(externalLinks, config.maxConcurrency, async (link) => {
       try {
         const response = await checkExternalReachability(httpClient, link.url, { signal });
-        const state = classifyExternalResponse(response.status);
+        const state = classifyExternalResponse(response.status, response.body);
         return {
           url: link.url,
           label: link.label,

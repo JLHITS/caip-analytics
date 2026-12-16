@@ -86,6 +86,24 @@ describe('PracticeAccessFeedbackPrompt', () => {
     expect(screen.getByRole('dialog', { name: 'Was this report useful?' })).toBeTruthy();
   });
 
+  it('never interrupts someone who is rating checks, and asks once they have moved on', () => {
+    render(
+      <>
+        <section data-report-section="findings"><button type="button">Adequate</button></section>
+        <button type="button">PDF</button>
+        <PracticeAccessFeedbackPrompt report={report} />
+      </>,
+    );
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Adequate' }));
+    finishViewingDelay();
+    scrollPastThreshold();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'PDF' }));
+    scrollPastThreshold();
+    expect(screen.getByRole('dialog', { name: 'Was this report useful?' })).toBeTruthy();
+  });
+
   it('never prompts a user who has previously recorded a rating', () => {
     window.localStorage.setItem(PRACTICE_ACCESS_FEEDBACK_STATE_KEY, JSON.stringify({ usefulness: 'useful' }));
     render(<PracticeAccessFeedbackPrompt report={report} />);

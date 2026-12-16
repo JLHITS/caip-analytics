@@ -44,14 +44,14 @@ const DIMENSIONS = [
 const VIEWS = [
   { key: 'national', label: 'National usage', description: 'Look-ups & CAIP analyses' },
   { key: 'local', label: 'Local tools', description: 'Opens, analyses & downloads' },
-  { key: 'inspector', label: 'Practice Access Inspector', description: 'Inspections & engagement' },
+  { key: 'inspector', label: 'Practice Website Inspector', description: 'Inspections & engagement' },
 ];
 const LOCAL_TOOLS = [
   { key: 'triage', label: 'Triage Analysis' },
   { key: 'follow_up', label: 'Follow Up Rate Analysis' },
   { key: 'gsf', label: 'GSF Report' },
   { key: 'local_demand_capacity', label: 'Local Demand & Capacity' },
-  { key: 'practice_access', label: 'Practice Access Inspector' },
+  { key: 'practice_access', label: 'Practice Website Inspector' },
 ];
 const num = (value) => Number(value || 0).toLocaleString('en-GB');
 const fmtDate = (value) => formatAnalyticsDay(analyticsDay(value));

@@ -5,13 +5,14 @@ This template provides a minimal setup to get React working in Vite with HMR and
 ## CAIP tools
 
 CAIP Analytics includes national demand-and-capacity benchmarking, local upload
-analyses, and the **Practice Access Inspector**. The inspector accepts a public
-NHS GP practice website, validates it against Organisation Data Service
-evidence, safely checks a bounded set of patient-access pages, and produces a
-deterministic score, evidence-backed findings and exportable priority actions.
+analyses, and the **Practice Website Inspector**. The inspector takes a public NHS
+GP practice website, matches it to Organisation Data Service records, and rates
+it against every standard in NHS England's website benchmarking tool, plus newer
+contract requirements, broken links and accessibility code. People can add their
+own ratings, export the audit, and compare it with an earlier one.
 
-Setup, security boundaries, rate limits and deployment requirements are in
-[`docs/PRACTICE_ACCESS_INSPECTOR.md`](docs/PRACTICE_ACCESS_INSPECTOR.md).
+Criteria, scoring, re-audits, security boundaries and deployment requirements are
+in [`docs/PRACTICE_WEBSITE_INSPECTOR.md`](docs/PRACTICE_WEBSITE_INSPECTOR.md).
 
 Currently, two official plugins are available:
 
@@ -71,7 +72,7 @@ page — useful while a monthly release is being rebuilt and verified. Set the
 The value is read by `vite.config.js` and baked in at build time, so the flag
 only changes on redeploy — which is how Vercel propagates environment changes
 anyway. Local tools (Triage, Follow Up Rates, GSF, local upload) and the
-Practice Access Inspector are never affected. See
+Practice Website Inspector are never affected. See
 [`src/utils/splashScreen.js`](src/utils/splashScreen.js) and
 [`src/components/ui/NationalMaintenanceSplash.jsx`](src/components/ui/NationalMaintenanceSplash.jsx).
 

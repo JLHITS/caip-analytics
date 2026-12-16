@@ -83,6 +83,7 @@ import { createFirebaseShare, loadFirebaseShare, maybeCleanupExpiredShares } fro
 import {
   canEnterPracticeAccessRoute,
   isPracticeAccessRoute,
+  PRACTICE_WEBSITE_INSPECTOR_PATH,
   normalizeRoutePath,
 } from './utils/practiceAccessRouting';
 import * as XLSX from 'xlsx';
@@ -265,7 +266,7 @@ export default function App() {
   const handleSelectTool = useCallback(({ dataSource: ds, mainTab: mt, initialUrl = '' }) => {
     if (ds === 'practice-access') {
       setInitialPracticeAccessUrl(initialUrl);
-      window.history.pushState(null, '', '/practice-access');
+      window.history.pushState(null, '', PRACTICE_WEBSITE_INSPECTOR_PATH);
     }
     setDataSource(ds);
     setMainTab(mt);
@@ -574,7 +575,7 @@ export default function App() {
   useEffect(() => {
     const isPracticeAccess = dataSource === 'practice-access';
     document.title = isPracticeAccess
-      ? 'Practice Access Inspector | CAIP Analytics'
+      ? 'Practice Website Inspector | CAIP Analytics'
       : 'CAIP Analytics';
 
     let description = document.querySelector('meta[name="description"]');
@@ -584,7 +585,7 @@ export default function App() {
       document.head.appendChild(description);
     }
     description.content = isPracticeAccess
-      ? 'Analyse a GP practice website for patient access routes, online services, registration, accessibility and broken links.'
+      ? 'Check a GP practice website against NHS England’s website benchmarking standards, record your own review and track changes over time.'
       : 'Free data analytics to help improve capacity and access in primary care.';
   }, [dataSource]);
 
@@ -3464,7 +3465,7 @@ export default function App() {
           />
         )}
 
-        {/* PRACTICE ACCESS INSPECTOR */}
+        {/* PRACTICE WEBSITE INSPECTOR */}
         {dataSource === 'practice-access' && mainTab === 'inspector' && (
           <PracticeAccessInspector
             initialUrl={initialPracticeAccessUrl}

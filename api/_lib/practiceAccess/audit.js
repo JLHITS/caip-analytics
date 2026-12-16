@@ -1,576 +1,413 @@
-import { CATEGORY_DEFINITIONS, CORE_HOURS, RULE_SET_VERSION } from './constants.js';
+import { CRITERIA } from '../../../src/utils/practiceWebsite/criteria.js';
+import { RULE_SET_VERSION } from './constants.js';
+import { NHSE_RULES } from './nhseRules.js';
+import { SiteModel, hasPhoneNumber, squash } from './siteModel.js';
+import { hostOf, linkTopics } from './topics.js';
+import {
+  ANY_TIME,
+  NOMINATE,
+  buildingAccess,
+  capital,
+  checkState,
+  count,
+  fail,
+  found,
+  hoursPages,
+  inherit,
+  isDatedPage,
+  isNationalRegistration,
+  isNhsPage,
+  isOnlineForm,
+  list,
+  mentions,
+  missing,
+  notApplicable,
+  onlineForms,
+  pageHasForm,
+  pass,
+  quote,
+  result,
+  staffDetails,
+  toCheck,
+  unique,
+} from './observations.js';
 
-const CATEGORY_LABELS = Object.fromEntries(CATEGORY_DEFINITIONS.map((category) => [category.id, category.label]));
-const clean = (value, max = 500) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const PLENTY_OF_DOCUMENTS = 15;
+const CERTIFICATE_WARNING_DAYS = 14;
+const PATIENT_TASKS = new Set([
+  'appointments', 'cancel_appointment', 'online_consultation', 'prescriptions', 'test_results', 'registration', 'fit_notes', 'urgent', 'online_services',
+]);
 
-function finding(id, checkName, category, status, importance, {
-  evidence,
-  pageUrl = null,
-  explanation,
-  action,
-  manual = false,
-} = {}) {
-  return {
-    id,
-    version: RULE_SET_VERSION,
-    checkName,
-    category,
-    categoryLabel: CATEGORY_LABELS[category],
-    status,
-    importance,
-    evidence: clean(evidence || 'No machine-readable evidence was available.'),
-    pageUrl,
-    explanation: clean(explanation || ''),
-    recommendedAction: clean(action || ''),
-    manualVerificationRequired: manual || ['manual_review', 'unable_to_test'].includes(status),
-  };
-}
+// ---------------------------------------------------------------------------
+// Compliance rows 71 to 104
+// ---------------------------------------------------------------------------
 
-export function detectContradictoryOpeningTimes(pages) {
-  const byDay = new Map();
-  const dayPattern = /\b(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i;
-  const timePattern = /\b(?:[01]?\d|2[0-3])[:.]\d{2}\b|\b(?:1[0-2]|0?[1-9])(?:[:.]\d{2})?\s*(?:am|pm)\b/gi;
-  const normalizeTime = (raw) => {
-    const match = String(raw).trim().toLowerCase().replace('.', ':')
-      .match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
-    if (!match) return null;
-    let hour = Number(match[1]);
-    const minute = Number(match[2] || 0);
-    if (minute > 59 || hour > 23) return null;
-    if (match[3]) {
-      if (hour > 12) return null;
-      if (hour === 12) hour = 0;
-      if (match[3] === 'pm') hour += 12;
+const PRIVACY_TEXT = /\bprivacy (?:notice|policy|statement)\b|\bfair processing\b|\bhow we use your (?:information|data|personal)\b|\bconfidentiality\b/i;
+
+const COMPLIANCE_RULES = {
+  'COMP-71': (site) => {
+    const page = unique([...site.topicPages('contact'), ...site.pages]).find((item) => item.postcodes?.length && item.phones?.length);
+    return page ? pass(`An address (${page.postcodes[0]}) and phone number (${page.phones[0]}) are published.`, page)
+      : missing(site, ['contact'], 'No page gives both an address and a phone number.', 'fail');
+  },
+  'COMP-72': (site) => {
+    const [hours] = hoursPages(site);
+    return hours ? pass(`Opening times are published: ${quote(hours.lines[0], 120)}`, hours.page)
+      : missing(site, ['opening_hours', 'contact'], 'No opening times were found.', 'fail');
+  },
+  'COMP-73': inherit('NHSE-39'),
+  'COMP-74': (site) => {
+    const { names, page } = buildingAccess(site);
+    return names.length ? pass(`Building access is described: ${list(names.slice(0, 5))}.`, page)
+      : missing(site, ['building_access'], 'Nothing about building access was found.', 'fail');
+  },
+  'COMP-75': inherit('NHSE-48'),
+  'COMP-76': mentions(/\b(?:gp|senior|executive) partners?\b|\bpartners?:|\(partner\)|^(?:the |our |gp )?partner(?:s|ship)$|\bpartnership of\b|\bcompany (?:number|registration)\b|\bregistered (?:office|company)\b|\bregistered in england (?:and|&) wales\b/i, [], 'Partnership or company details were found', 'No list of partners or company details was found.', /\bearnings\b|\bbirths?\b|\bmeetings?\b/i),
+  'COMP-77': (site) => {
+    const staff = staffDetails(site);
+    return staff.page && staff.names >= 2 ? pass(`About ${staff.names} staff are named.`, staff.page)
+      : missing(site, ['staff'], 'No named staff were found.', 'fail');
+  },
+  'COMP-78': (site) => {
+    const staff = staffDetails(site);
+    if (!staff.page) return missing(site, ['staff'], 'No staff page with qualifications was found.', 'fail');
+    return staff.qualifications ? pass('Professional qualifications are shown on the staff page.', staff.page)
+      : fail('Staff are listed, but no professional qualifications were recognised.', staff.page);
+  },
+  'COMP-79': mentions(/\btraining practice\b|\btraining (?:and|&) education\b|\b(?:gp|doctor|foundation) (?:registrars?|trainees?|in training)\b|\bregistrar (?:doctor|gp)\b|\b(?:medical|nursing) students?\b|\bstudent nurses?\b|\bteaching practice\b|\btrain(?:s|ing)\b.{0,40}\b(?:doctors|gps|students|nurses)\b/i, [], 'Teaching or training is mentioned', 'The site does not say whether the practice trains health professionals.', /\b(?:staff training|refuse|decline)\b/i),
+  'COMP-80': (site, ratings) => {
+    const page = site.topicPage('registration');
+    return page ? pass('There is a page about registering as a patient.', page) : inherit('NHSE-38')(site, ratings);
+  },
+  'COMP-81': (site) => {
+    const page = site.topicPage('services');
+    if (page) return pass('There is a page about the practice’s services or clinics.', page);
+    const said = site.says(site.contentPages, /\b(?:services|clinics) (?:we (?:offer|provide)|available|offered|provided)\b|\bwe (?:offer|provide|run)\b.{0,60}\b(?:services|clinics)\b/i);
+    return said ? pass(`Services are described: ${quote(said.quote)}`, said.page)
+      : missing(site, ['services'], 'No overview of services or clinics was found.', 'fail');
+  },
+  'COMP-82': inherit('NHSE-11'),
+  'COMP-83': inherit('NHSE-24'),
+  'COMP-84': inherit('NHSE-13'),
+  'COMP-85': inherit('NHSE-42'),
+  'COMP-86': mentions(/\bzero[ -]tolerance\b|\bpatients?['’]?s?['’]? (?:rights|responsibilit\w+|charter)\b|\brights and responsibilit\w+\b|\b(?:abus(?:e|ive)|violen(?:t|ce)|aggressive)\b.{0,80}\b(?:staff|patients?|behaviour|police|removed?|tolerat\w*)\b/i, ['policies'], 'Patient responsibilities or behaviour are covered', 'Nothing about patient responsibilities or abusive behaviour was found.'),
+  'COMP-87': mentions(/\bwho (?:can|will|may|has access to)\b.{0,40}\b(?:information|records?|data)\b|\b(?:share|sharing|access|disclos)\w*\b.{0,60}\b(?:your|patient|personal) (?:information|data|records?|medical)\b|\bconfidentiality\b|\bprivacy (?:notice|policy)\b/i, ['privacy'], 'Use of patient information is explained', 'Nothing about who can see patient information was found.'),
+  'COMP-88': (site) => {
+    const board = /\bintegrated care board\b|\b[A-Z]{0,8}ICB\b/;
+    const namesBoard = (text) => new RegExp(board.source, 'i').test(text);
+    const named = site.says(site.contentPages, new RegExp(board.source, 'i'));
+    const old = site.says(site.contentPages, /\bclinical commissioning group\b|\bCCG\b/);
+    if (!named) {
+      return old ? fail(`Only an old clinical commissioning group is named. CCGs closed in July 2022: ${quote(old.quote)}`, old.page)
+        : missing(site, ['icb'], 'The integrated care board is not named.', 'fail');
     }
-    return hour * 60 + minute;
-  };
-  for (const page of pages) {
-    for (const snippet of page.openingTimeSnippets || []) {
-      const day = snippet.match(dayPattern)?.[1]?.slice(0, 3).toLowerCase();
-      const times = (snippet.match(timePattern) || []).map(normalizeTime).filter(Number.isFinite);
-      if (!day || times.length < 2) continue;
-      const signature = times.join('-');
-      const existing = byDay.get(day) || new Map();
-      const pageSignatures = existing.get(page.url) || new Set();
-      pageSignatures.add(signature);
-      existing.set(page.url, pageSignatures);
-      byDay.set(day, existing);
-    }
-  }
-  for (const [day, pagesForDay] of byDay) {
-    const entries = [...pagesForDay.entries()];
-    for (let leftIndex = 0; leftIndex < entries.length; leftIndex += 1) {
-      for (let rightIndex = leftIndex + 1; rightIndex < entries.length; rightIndex += 1) {
-        const [leftUrl, leftSignatures] = entries[leftIndex];
-        const [rightUrl, rightSignatures] = entries[rightIndex];
-        const sharesSchedule = [...leftSignatures].some((signature) => rightSignatures.has(signature));
-        if (!sharesSchedule) return { contradictory: true, day, urls: [leftUrl, rightUrl] };
-      }
-    }
-  }
-  return { contradictory: false, day: null, urls: [] };
-}
-
-const pageWithSignal = (pages, signal) => pages.find((page) => page.signals?.[signal]);
-const pagesWithSignal = (pages, signal) => pages.filter((page) => page.signals?.[signal]);
-const allText = (pages) => pages.map((page) => page.textLower || '').join(' ').slice(0, 500_000);
-const firstEvidence = (page, signal, fallback) => page?.snippets?.[signal]?.[0] || fallback;
-const clickEvidence = (page) => page ? ` Estimated ${Number(page.crawlDepth || 0)} click(s) from the homepage.` : '';
-
-function statusForPresence(value, absent = 'manual_review') {
-  return value ? 'good' : absent;
-}
-
-const externalState = (check) => {
-  if (check?.state === 'reachable' || check?.reachable === true) return 'reachable';
-  if (check?.state === 'unreachable' || (check?.state == null && check?.reachable === false)) return 'unreachable';
-  return 'indeterminate';
+    const contact = site.contentPages.find((page) => (page.blocks || []).some((block, index, blocks) => namesBoard(block.text)
+      && blocks.slice(Math.max(0, index - 2), index + 8).some((item) => (
+        /@|\b[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b/.test(item.text) || hasPhoneNumber(item.text)
+      ))));
+    const stale = old ? ' An old CCG is also still mentioned.' : '';
+    return contact ? pass(`The integrated care board is named with contact details.${stale}`, contact)
+      : fail(`The integrated care board is named, but no contact details were found with it.${stale}`, named.page);
+  },
+  'COMP-89': (site) => {
+    const said = site.says(site.contentPages, /\b(?:mean|average|net)\b.{0,30}\b(?:net )?(?:earnings|pay)\b|\bgp (?:net )?(?:earnings|pay)\b|\bearnings\b.{0,60}\bgps?\b/i);
+    if (!said) return missing(site, ['earnings'], 'GP net earnings were not found.', 'fail');
+    const years = /\b20\d\d\s?[/–-]\s?(?:20)?\d\d\b/;
+    const year = years.exec(site.says([said.page], years)?.quote || '')?.[0];
+    return pass(`GP net earnings are published. ${year ? `The page mentions ${year}: check it is the latest required year.` : 'No financial year was recognised, so check it is up to date.'}`, said.page);
+  },
+  'COMP-90': inherit('NHSE-45'),
+  'COMP-91': mentions(/\b(?:access|view|see|read|look at)\w*\b.{0,50}\b(?:medical|health|gp|your|patient|coded|summary care) records?\b|\brecords? access\b/i, ['records'], 'Online access to medical records is explained', 'Nothing about seeing your medical record online was found.'),
+  'COMP-92': (site) => {
+    const { links, suppliers, broken } = onlineForms(site);
+    if (broken.length) return fail(`The online form link is broken: ${quote(broken[0].label || broken[0].url, 80)}.`, { url: broken[0].url });
+    if (links.length) return pass(`An online way to contact the practice was found${suppliers.length ? `: ${list(suppliers)}` : ''}.`, links[0].page);
+    const form = site.topicPages('appointments').find(pageHasForm);
+    return form ? pass('The appointments page has its own online form.', form)
+      : missing(site, [], 'No online consultation tool was found.', 'fail');
+  },
+  'COMP-93': (site) => pass(`The website is working: ${count(site.pages.length, 'page')} opened.`, site.home, { provisional: false }),
+  'COMP-94': inherit('NHSE-14'),
+  'COMP-95': mentions(NOMINATE, [], 'Choosing a pharmacy is explained', 'Nothing about choosing a pharmacy was found.'),
+  'COMP-96': inherit('NHSE-43'),
+  'COMP-97': (site) => {
+    const tool = (site.home.links || []).find(isOnlineForm);
+    const health = site.links.some((link) => isNhsPage(link));
+    const absent = [!tool && 'the online form is not linked from the homepage', !health && 'there are no links to nhs.uk health information'].filter(Boolean);
+    return absent.length ? missing(site, [], `${capital(list(absent))}.`, 'fail')
+      : pass(`The homepage links to the online form as ${quote(tool.label, 60)}, and the site links to nhs.uk.`, site.home);
+  },
+  'COMP-98': inherit('NHSE-26'),
+  'COMP-99': () => notApplicable('NHS England sets no pass or fail test for this row.'),
+  'COMP-100': () => notApplicable('NHS England sets no pass or fail test for this row.'),
+  'COMP-101': (site) => {
+    const page = site.topicPage('privacy');
+    const privacy = page ? { page } : site.says(site.contentPages, PRIVACY_TEXT);
+    const officer = site.says(site.contentPages, /\bdata protection officer\b|\bDPO\b/i);
+    const cookies = site.pages.some((item) => item.overlays?.cookies) || site.says(site.contentPages, /\bcookies?\b/i)
+      || site.links.some((link) => link.topics.includes('cookies'));
+    const absent = [!privacy && 'a privacy notice', !officer && 'the name of the Data Protection Officer', !cookies && 'a cookie notice'].filter(Boolean);
+    const unread = [(!privacy || !officer) && 'privacy', !cookies && 'cookies'].filter(Boolean);
+    return absent.length ? missing(site, unread, `Not found: ${list(absent)}.`, 'fail')
+      : pass('A privacy notice, the Data Protection Officer and a cookie notice were found.', officer.page);
+  },
+  'COMP-102': mentions(/\b(?:national data|type 1) opt[ -]?outs?\b|\bopt(?:ing)?[ -]?out\b.{0,60}\b(?:data|records?|information|research|planning)\b|\b(?:right to|your rights?)\b.{0,80}\b(?:information|data|records?|object|access|rectif)|\bhow we use your (?:information|data|medical|personal)/i, ['privacy'], 'Patients’ data rights are explained', 'Nothing about patients’ data rights was found.'),
+  'COMP-103': mentions(PRIVACY_TEXT, ['privacy'], 'A privacy notice was found', 'No privacy notice was found.'),
+  'COMP-104': (site, ratings) => {
+    const friends = ['well', 'adequate'].includes(ratings['NHSE-41'].status);
+    const group = site.links.find((link) => link.topics.includes('patient_group'))
+      || site.says(site.contentPages, /\bpatient(?:s['’]?|['’]s)? (?:participation|reference) group\b|\bppg\b/i);
+    const absent = [!friends && 'the Friends and Family Test', !group && 'a patient participation group'].filter(Boolean);
+    return absent.length ? missing(site, [], `Not found: ${list(absent)}.`, 'fail')
+      : pass('The Friends and Family Test and patient participation group are both covered.', group.page);
+  },
 };
 
-const externalBreakdown = (checks) => ({
-  reachable: checks.filter((check) => externalState(check) === 'reachable'),
-  unreachable: checks.filter((check) => externalState(check) === 'unreachable'),
-  indeterminate: checks.filter((check) => externalState(check) === 'indeterminate'),
-});
+// ---------------------------------------------------------------------------
+// Requirements introduced since NHS England's tool was published
+// ---------------------------------------------------------------------------
 
-function externalFindingStatus(checks, brokenStatus, { none = 'manual_review' } = {}) {
-  if (!checks.length) return none;
-  const states = externalBreakdown(checks);
-  if (states.unreachable.length) return brokenStatus;
-  if (states.indeterminate.length) return 'manual_review';
-  return 'good';
+const YOUR_PRACTICE = /\byou[- ]and[- ]your[- ](?:general[- ]practice|gp)\b/i;
+const ACCESS_MODES = Object.freeze([
+  ['phone', /\b(?:phone|telephone|phone ?lines?|lines (?:are )?open)\b/i],
+  ['online', /\bonline\b/i],
+]);
+
+const CONTRACT_RULES = {
+  'CONTRACT-1': (site) => {
+    const matches = (link) => YOUR_PRACTICE.test(link.label) || YOUR_PRACTICE.test(link.url);
+    if ((site.home.links || []).some(matches)) return pass('The homepage links to “You and your general practice”.', site.home);
+    const elsewhere = site.links.find(matches);
+    if (elsewhere) return fail('It is linked from another page, but not from the homepage.', elsewhere.page);
+    return missing(site, [], 'No link to “You and your general practice” was found on the homepage.', 'fail');
+  },
+  'CONTRACT-2': (site) => {
+    const covered = ACCESS_MODES.map(([name, pattern]) => ({
+      name,
+      page: site.pages.find((page) => (
+        (page.blocks || []).some((block) => block.region !== 'nav' && block.words <= 80 && pattern.test(block.text) && ANY_TIME.test(block.text))
+        || (page.sections || []).some((section) => pattern.test(section.heading) && ANY_TIME.test(section.text))
+      )),
+    }));
+    // General opening times are the times a patient can walk in.
+    const absent = [...covered.filter((mode) => !mode.page).map((mode) => mode.name), !hoursPages(site).length && 'walk-in'].filter(Boolean);
+    return absent.length ? missing(site, [], `No opening times were found for ${list(absent)} contact.`, 'fail')
+      : pass('Times were found for phone, online and walk-in contact. Check they cover 8am to 6:30pm.', covered[0].page);
+  },
+  'CONTRACT-3': (site) => {
+    const link = site.links.find(isNationalRegistration);
+    return link ? pass(`The site links to the NHS registration service at ${hostOf(link.url)}.`, link.page)
+      : missing(site, [], 'No link to the NHS “Register with a GP surgery” service was found.', 'fail');
+  },
+  'CONTRACT-4': (site) => {
+    const limit = site.says(site.contentPages, /\b(?:online|form|requests?|submissions?)\b.{0,90}\b(?:capacity|limit(?:ed)?|closed?|closes|switched off|turned off|paused?|maximum)\b|\b(?:capacity|limit|maximum)\b.{0,60}\b(?:online|form|requests?)\b/i);
+    return limit ? toCheck(`Check this wording, which may describe a cap: ${quote(limit.quote)}`, limit.page)
+      : toCheck('No wording about limits was found, but only opening the form during the day can confirm it.', site.home);
+  },
+  'CONTRACT-5': (site) => {
+    const pages = site.topicPages('registration');
+    if (!pages.length) return missing(site, ['registration'], 'No registration page was found to check.', 'to_check');
+    const proof = '(?:proof of (?:address|id|identity|residence)|photo(?:graphic)? id|identification|passport|utility bill|immigration status|id documents?)';
+    const optional = site.says(pages, new RegExp(`(?:\\b(?:not|no|never|without|optional)\\b|n['’]t\\b).{0,60}\\b${proof}|${proof}.{0,60}\\b(?:not (?:required|needed|necessary|essential)|optional|is helpful)`, 'i'))
+      || pages.map((page) => (page.blocks || []).find((block) => new RegExp(`\\b(?:do not|don['’]t) (?:need|have)\\b.{0,60}\\b${proof}`, 'i').test(block.text))
+        && { page, quote: 'You do not need proof' }).find(Boolean);
+    const demand = site.says(pages, new RegExp(`\\b(?:must|required?|need(?:ed)?|should|please) (?:to )?(?:\\w+ ){0,6}${proof}|${proof}.{0,40}\\b(?:is|are|will be) required\\b`, 'i'));
+    if (demand && !optional) return fail(`The registration page appears to ask for proof: ${quote(demand.quote)}`, demand.page);
+    return optional ? pass('The registration page says proof is optional or not required.', optional.page)
+      : pass('No demand for ID or proof of address was found on the registration page.', pages[0]);
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Links, safety and accessibility code
+// ---------------------------------------------------------------------------
+
+const isUrgentCheck = (check) => !/contracepti/i.test(check.label || '') && (check.kind === 'urgent' || /\b111\b/.test(`${check.label || ''} ${check.url || ''}`));
+const isGone = (failure) => [404, 410].includes(failure.status);
+
+function rateLinkChecks(checks, name, untested) {
+  if (!checks.length) return untested;
+  const broken = checks.filter((check) => checkState(check) === 'broken');
+  const unknown = checks.filter((check) => checkState(check) === 'unknown').length;
+  const blocked = unknown ? ` ${unknown} could not be tested automatically.` : '';
+  if (broken.length) {
+    const labels = unique(broken.map((check) => quote(check.label || check.url, 60))).slice(0, 3);
+    return fail(`${count(broken.length, `${name} is`, `${name}s are`)} broken: ${list(labels)}.`, { url: broken[0].url });
+  }
+  if (unknown === checks.length) return toCheck(`${count(unknown, name)} could not be tested automatically. Open ${unknown === 1 ? 'it' : 'them'} yourself.`, { url: checks[0].url });
+  return pass(`${count(checks.length - unknown, name)} opened.${blocked}`, { url: checks[0].url });
 }
 
-export function runPracticeAccessAudit({ crawl, validation, inspectedAt = new Date() } = {}) {
-  const pages = crawl?.pages || [];
-  const root = pages[0] || {};
-  const text = allText(pages);
-  const findings = [];
-  const find = (signal) => pageWithSignal(pages, signal);
-  const language = find('languageHelp');
-  const digitalHelp = find('digitalHelp');
+// Seasonal notices that name a year which has already passed.
+function datedNotice(site, pages, year) {
+  const pattern = /\b(?:christmas|easter|bank holidays?|flu|winter|autumn|spring|summer)\b.{0,60}\b(20\d\d)\b/i;
+  for (const page of pages) {
+    const block = site.mainBlocks(page).find((item) => !/\bnewsletters?\b|\bpdf\b/i.test(item.text) && Number(pattern.exec(item.text)?.[1] || year) < year - 1);
+    if (block) return { page, quote: block.text };
+  }
+  return null;
+}
 
-  const identityPage = pages.find((page) => page.postcodes?.length && page.phones?.length);
-  findings.push(finding('PAI-IDENTITY-001', 'Practice identity verified against ODS', 'identity_trust', 'good', 'high', {
-    evidence: `${validation?.label || 'Validated'}: ${(validation?.evidence || []).join(' ')}`,
-    pageUrl: root.url,
-    explanation: 'Patients should be able to distinguish the intended NHS GP practice from unrelated websites.',
-  }));
-  findings.push(finding('PAI-IDENTITY-002', 'Contact details and location are visible', 'identity_trust', identityPage ? 'good' : 'manual_review', 'high', {
-    evidence: identityPage ? `A telephone number and postcode were found on ${identityPage.url}.` : 'No inspected page exposed both a telephone number and postcode.',
-    pageUrl: identityPage?.url || root.url,
-    explanation: 'Clear contact details help patients choose a route and confirm they have reached the right practice.',
-    action: 'Publish the practice address, postcode and a usable telephone number together on a prominent contact page.',
-  }));
-  const privacy = find('privacy');
-  findings.push(finding('PAI-IDENTITY-003', 'Privacy information is signposted', 'identity_trust', statusForPresence(privacy), 'medium', {
-    evidence: firstEvidence(privacy, 'privacy', 'No privacy notice wording was found on the inspected pages.'),
-    pageUrl: privacy?.url || root.url,
-    explanation: 'Patients need to understand how their personal and health information is handled.',
-    action: 'Add a clearly labelled privacy notice link in the main navigation or footer.',
-  }));
-
-  const accessSignals = ['telephone', 'reception', 'walkIn', 'onlineConsultation', 'nhsApp'];
-  const availableRoutes = accessSignals.filter((signal) => find(signal));
-  findings.push(finding('PAI-ROUTES-001', 'Choice of access routes is explained', 'access_routes',
-    availableRoutes.length >= 2 ? 'good' : 'manual_review', 'high', {
-      evidence: availableRoutes.length ? `Detected routes: ${availableRoutes.join(', ')}.` : 'No clear patient contact routes were detected.',
-      pageUrl: root.url,
-      explanation: 'Patients have different needs and should not be forced into a single digital route.',
-      action: 'Explain how to contact the practice online, by telephone and in person, including when each route is suitable.',
-    }));
-  const appointments = find('appointments');
-  findings.push(finding('PAI-ROUTES-002', 'Appointment instructions are easy to find', 'access_routes', statusForPresence(appointments), 'high', {
-    evidence: firstEvidence(appointments, 'appointments', 'No clear appointment instructions were detected.'),
-    pageUrl: appointments?.url || root.url,
-    explanation: 'A patient should quickly understand how to request, change or cancel an appointment.',
-    action: 'Add a prominent appointment page with clear steps for each available contact route.',
-  }));
-  const phone = find('telephone');
-  findings.push(finding('PAI-ROUTES-003', 'Non-digital contact remains available', 'access_routes', statusForPresence(phone), 'high', {
-    evidence: firstEvidence(phone, 'telephone', 'No clear telephone contact route was detected.'),
-    pageUrl: phone?.url || root.url,
-    explanation: 'A non-digital route is essential for patients who cannot use online services.',
-    action: 'Publish a clear telephone route and explain any call-handling or callback process.',
-  }));
-  findings.push(finding('PAI-ROUTES-004', 'Availability by access route needs comparison', 'access_routes',
-    availableRoutes.length >= 2 ? 'manual_review' : 'not_applicable', 'high', {
-      evidence: availableRoutes.length >= 2
-        ? `Detected ${availableRoutes.length} different access routes, but their actual hours were not exercised.`
-        : 'Fewer than two access routes were detected, so differing availability could not be compared.',
-      pageUrl: root.url,
-      explanation: 'Online, telephone and walk-in routes may be available at different times even when the practice is open.',
-      action: 'Compare and clearly publish the current availability of online, telephone and in-person routes for each weekday.',
-      manual: availableRoutes.length >= 2,
-    }));
-  const routeTimePages = pages.filter((page) => (page.openingTimeSnippets || []).length > 0
-    && accessSignals.some((signal) => page.signals?.[signal]));
-  findings.push(finding('PAI-ROUTES-005', 'Access-mode times are explicit', 'access_routes', 'manual_review', 'high', {
-    evidence: `${routeTimePages.length} page(s) combined an access-route signal with published time wording; exact mode-by-mode availability was not exercised.`,
-    pageUrl: routeTimePages[0]?.url || root.url,
-    explanation: 'Practice opening, telephone, walk-in and online consultation availability can differ.',
-    action: 'Publish a simple weekday table showing when each route opens, closes or pauses, including what to do when unavailable.',
-    manual: true,
-  }));
-
-  const online = find('onlineConsultation');
-  findings.push(finding('PAI-ONLINE-001', 'Online consultation route is explained', 'online_services', statusForPresence(online), 'high', {
-    evidence: firstEvidence(online, 'onlineConsultation', 'No online consultation wording was detected.'),
-    pageUrl: online?.url || root.url,
-    explanation: 'Patients need to know what the online route can be used for and what happens next.',
-    action: 'Describe the online consultation service, intended uses, availability and response expectations before linking out.',
-  }));
-  const nhsApp = find('nhsApp');
-  findings.push(finding('PAI-ONLINE-002', 'NHS App options are signposted', 'online_services', statusForPresence(nhsApp), 'medium', {
-    evidence: firstEvidence(nhsApp, 'nhsApp', 'No NHS App signposting was detected.'),
-    pageUrl: nhsApp?.url || root.url,
-    explanation: 'NHS App signposting can give patients a familiar route to supported services.',
-    action: 'Explain which practice services are available through the NHS App and provide an official link.',
-  }));
-  findings.push(finding('PAI-ONLINE-004', 'Online availability and response claims need repeated observation', 'online_services', online ? 'manual_review' : 'not_applicable', 'high', {
-    evidence: online ? 'An online consultation route was detected, but a single static fetch cannot prove its daily opening time, capacity or response time.'
-      : 'No online consultation route was detected for time-based observation.',
-    pageUrl: online?.url || root.url,
-    explanation: 'Online routes can close dynamically or display different availability during the day.',
-    action: 'Observe the patient-facing online route at representative times across several weekdays and compare published response expectations.',
-    manual: Boolean(online),
-  }));
-  const onlineExternals = (crawl.externalChecks || []).filter((check) => ['online', 'appointment'].includes(check.kind) || /consult/i.test(check.kind));
-  const onlineStates = externalBreakdown(onlineExternals);
-  findings.push(finding('PAI-ONLINE-003', 'Linked online service is reachable', 'online_services',
-    externalFindingStatus(onlineExternals, 'significant_issue'), 'high', {
-      evidence: !onlineExternals.length ? 'No eligible external online-service link was tested.'
-        : onlineStates.unreachable.length ? `${onlineStates.unreachable.length} checked online-service link(s) were confirmed unavailable.`
-          : onlineStates.indeterminate.length ? `${onlineStates.indeterminate.length} online-service link check(s) were inconclusive because the destination blocked or could not complete the automated request.`
-            : `${onlineStates.reachable.length} checked online-service link(s) responded successfully.`,
-      pageUrl: onlineStates.unreachable[0]?.url || onlineStates.indeterminate[0]?.url || onlineExternals[0]?.url || online?.url || root.url,
-      explanation: 'Broken or inaccessible service links can prevent patients from completing a task.',
-      action: 'Open the linked service manually, confirm the patient journey and replace any broken destination.',
-      manual: !onlineExternals.length || onlineStates.indeterminate.length > 0,
-    }));
-
-  const registration = find('registration');
-  findings.push(finding('PAI-REGISTER-001', 'New-patient registration is signposted', 'registration', statusForPresence(registration), 'high', {
-    evidence: firstEvidence(registration, 'registration', 'No registration or new-patient wording was detected.'),
-    pageUrl: registration?.url || root.url,
-    explanation: 'Prospective patients should be able to find registration instructions without calling first.',
-    action: 'Create a clearly labelled registration page with steps, eligibility and non-digital support.',
-  }));
-  const catchment = find('catchment');
-  findings.push(finding('PAI-REGISTER-002', 'Catchment and out-of-area rules are explained', 'registration', statusForPresence(catchment), 'medium', {
-    evidence: firstEvidence(catchment, 'catchment', 'No catchment or practice-boundary guidance was detected.'),
-    pageUrl: catchment?.url || registration?.url || root.url,
-    explanation: 'Clear boundary information reduces failed applications and avoidable contacts.',
-    action: 'Explain the practice boundary and any out-of-area registration arrangements in plain language.',
-  }));
-  findings.push(finding('PAI-REGISTER-003', 'Registration journey needs manual completion check', 'registration', registration ? 'manual_review' : 'not_applicable', 'medium', {
-    evidence: registration ? 'Forms and third-party registration journeys were identified but were not submitted.' : 'No registration journey was identified for manual completion testing.',
-    pageUrl: registration?.url || root.url,
-    explanation: 'The inspector never submits forms or enters patient information.',
-    action: 'Manually test the full registration journey, validation messages, confirmation and alternative route.',
-    manual: Boolean(registration),
-  }));
-  const registrationExternals = (crawl.externalChecks || []).filter((check) => check.kind === 'register' || check.kind === 'new_patient');
-  const registrationStates = externalBreakdown(registrationExternals);
-  findings.push(finding('PAI-REGISTER-004', 'External registration destination is reachable', 'registration',
-    externalFindingStatus(registrationExternals, 'significant_issue', { none: 'not_applicable' }), 'high', {
-      evidence: !registrationExternals.length ? 'No eligible external registration destination was checked.'
-        : registrationStates.unreachable.length ? `${registrationStates.unreachable.length} external registration destination(s) were confirmed unavailable.`
-          : registrationStates.indeterminate.length ? `${registrationStates.indeterminate.length} registration destination check(s) were inconclusive because the destination blocked or could not complete the automated request.`
-            : `${registrationStates.reachable.length} external registration destination(s) responded successfully.`,
-      pageUrl: registrationStates.unreachable[0]?.url || registrationStates.indeterminate[0]?.url || registrationExternals[0]?.url || registration?.url || root.url,
-      explanation: 'An unavailable registration destination prevents prospective patients completing the journey.',
-      action: 'Repair or replace the external registration link and manually complete the journey end to end.',
-      manual: registrationStates.indeterminate.length > 0,
-    }));
-  const nationalRegistration = pages.flatMap((page) => page.links || []).find((link) => {
-    try {
-      return new URL(link.url).hostname === 'register-with-a-gp-surgery.service.nhs.uk';
-    } catch {
-      return false;
+const TECHNICAL_RULES = {
+  'TECH-01': (site) => {
+    const { checks, links } = onlineForms(site);
+    return rateLinkChecks(checks, 'online form link', toCheck(links.length
+      ? 'An online form was found on this website. Open it to check it works.'
+      : 'No online form link was found to test.', links[0]?.page || site.home));
+  },
+  'TECH-02': (site) => rateLinkChecks(site.externalChecks.filter(isUrgentCheck), 'urgent care link', toCheck('No urgent care link to another website was found to test.', site.home)),
+  'TECH-03': (site) => {
+    const failures = site.crawl.failures || [];
+    const gone = failures.filter(isGone).map((failure) => site.links.find((link) => link.url === failure.url)).filter(Boolean);
+    if (gone.length) {
+      const names = gone.slice(0, 3).map((link) => `${quote(link.label || link.url, 60)} on ${new URL(link.page.url).pathname}`);
+      return fail(`${count(gone.length, 'link leads', 'links lead')} to a missing page: ${list(names)}.`, gone[0].page);
     }
+    return pass(`${count(site.pages.length, 'page')} opened.${failures.length ? ` ${failures.length} more could not be read automatically.` : ''}`, site.home);
+  },
+  'TECH-04': (site) => rateLinkChecks(
+    site.externalChecks.filter((check) => check.kind !== 'online_consultation' && !isUrgentCheck(check)),
+    'other link', toCheck('No links to other websites were tested.', site.home),
+  ),
+  'TECH-05': (site) => {
+    const invalid = site.pages.find((page) => page.technical?.tls && page.technical.tls.authorised === false);
+    const insecure = site.pages.filter((page) => page.technical?.https === false);
+    if (invalid) return fail('The security certificate is not valid.', invalid);
+    return insecure.length ? fail(`${count(insecure.length, 'page')} opened without a secure connection.`, insecure[0])
+      : pass('Every page opened over a secure connection.', site.home);
+  },
+  'TECH-06': (site, ratings, { inspectedAt }) => {
+    const expiry = new Date(site.home.technical?.tls?.validTo || '');
+    if (Number.isNaN(expiry.getTime())) return toCheck('The certificate’s expiry date could not be read.', site.home);
+    const days = Math.max(0, Math.floor((expiry.getTime() - inspectedAt.getTime()) / 86_400_000));
+    return (days >= CERTIFICATE_WARNING_DAYS ? pass : fail)(`The certificate has ${count(days, 'day')} left.`, site.home);
+  },
+  'TECH-07': (site) => {
+    const insecure = site.links.filter((link) => link.url.startsWith('http:') && PATIENT_TASKS.has(link.kind) && !link.document);
+    const addresses = unique(insecure.map((link) => link.url));
+    return addresses.length ? fail(`${count(addresses.length, 'link to a patient task uses', 'links to patient tasks use')} http, for example ${addresses[0]}`, insecure[0].page)
+      : pass('No link to a patient task uses an insecure address.', site.home);
+  },
+  'TECH-08': (site) => {
+    const tested = site.pages.filter((page) => page.accessibility?.state === 'tested');
+    if (!tested.length) return toCheck('The accessibility code checks could not run on these pages.', site.home);
+    const serious = tested.flatMap((page) => (page.accessibility.violations || [])
+      .filter((violation) => ['critical', 'serious'].includes(violation.impact)).map((violation) => ({ ...violation, page })));
+    if (!serious.length) return pass(`No serious errors were found on the ${count(tested.length, 'page')} tested.`, tested[0]);
+    const kinds = unique(serious.map((violation) => squash(violation.help || violation.id, 70)));
+    return fail(`${count(kinds.length, 'kind')} of serious error on ${count(tested.length, 'page')} tested: ${list(kinds.slice(0, 3))}.`, serious[0].page);
+  },
+  'TECH-09': (site) => {
+    const without = site.pages.filter((page) => !/width\s*=\s*device-width/i.test(page.viewport || ''));
+    return without.length ? fail(`${count(without.length, 'page has', 'pages have')} no setting for phone screens.`, without[0])
+      : pass(`All ${site.pages.length} pages are set up for phone screens.`, site.home);
+  },
+  'TECH-10': (site) => {
+    const without = site.pages.filter((page) => !page.lang);
+    return without.length ? fail(`${count(without.length, 'page does', 'pages do')} not state a language.`, without[0])
+      : pass(`All ${site.pages.length} pages state their language.`, site.home);
+  },
+  'TECH-11': (site) => {
+    const wrong = site.pages.filter((page) => page.h1Count !== 1);
+    return wrong.length <= site.pages.length * 0.1
+      ? pass(`${site.pages.length - wrong.length} of ${site.pages.length} pages have one main heading.`, site.home)
+      : fail(`${wrong.length} of ${site.pages.length} pages have no main heading, or more than one.`, wrong[0]);
+  },
+  'TECH-12': (site) => {
+    const vague = /^(?:click here|here|read more|more|more info(?:rmation)?|find out more|learn more|this (?:link|page)|link|view|see more|details|continue|go)[\s.…»>→]*$/i;
+    const hits = site.links.filter((link) => link.region === 'main' && vague.test(link.label));
+    if (hits.length <= Math.max(5, site.pages.length * 0.5)) {
+      return pass(hits.length ? `Only ${count(hits.length, 'vague link was', 'vague links were')} found.` : 'No vague links were found.', hits[0]?.page || site.home);
+    }
+    return fail(`${hits.length} links on ${count(unique(hits.map((link) => link.page.url)).length, 'page')} have vague text such as ${quote(hits[0].label, 30)}.`, hits[0].page);
+  },
+  'TECH-13': (site) => {
+    const documents = site.links.filter((link) => link.document);
+    const total = unique(documents.map((link) => link.url)).length;
+    return total > PLENTY_OF_DOCUMENTS ? fail(`${total} different PDF or Word documents are linked.`, documents[0].page)
+      : pass(total ? `${count(total, 'document is', 'documents are')} linked.` : 'No linked documents were found.', site.home);
+  },
+  'TECH-14': mentions(/\binterpret(?:er|ers|ing)\b|\btranslat(?:ion|or|ors)\b.{0,40}\b(?:service|appointment|request|available|arrange)|\benglish is not your\b|\bsign language\b|\bBSL\b/i, ['interpreter'], 'Language support is mentioned', 'Nothing about interpreters was found.'),
+  'TECH-15': (site) => {
+    // These sentences are usually negative ("if you cannot get online, call
+    // us"), so the blocks are read directly rather than through `says`.
+    const pattern = /\b(?:you|your|patients?|people|anyone|those|who)\b.{0,30}\b(?:cannot|can['’]?t|can not|unable to|not able to|do not have|don['’]?t have|don['’]?t want|without|no access to|struggl\w+|difficult\w*)\b.{0,60}\b(?:online|internet|digital|the app|nhs app|website|smart ?phone|computer|(?:the|this|our|a) form)\b.{0,160}\b(?:call|phone|telephone|ring|reception|visit|help|assist|in person)/i;
+    const assisted = /\b(?:reception|receptionists?|staff|team)\b.{0,40}\b(?:can|will|able to|happy to)\b.{0,30}\b(?:complete|fill in|fill out|go through)\b.{0,60}\b(?:for you|with you|on your behalf|over the phone)/i;
+    for (const page of site.pages) {
+      const block = (page.blocks || []).find((item) => pattern.test(item.text) || assisted.test(item.text));
+      if (block) return pass(`Help for people who are not online is explained: ${quote((pattern.exec(block.text) || assisted.exec(block.text))[0])}`, page);
+    }
+    return missing(site, [], 'The site does not say what to do if you cannot use the online route.', 'fail');
+  },
+  'TECH-16': mentions(/\b999\b|\ba ?(?:&|and) ?e\b|\baccident and emergency\b/i, ['urgent'], 'Emergency advice is given', 'Nothing about 999 or A&E was found.'),
+  'TECH-17': (site, ratings, { inspectedAt }) => {
+    const pages = site.contentPages.filter((page) => !isDatedPage(site, page));
+    const history = { except: /\b(?:replaced|previous(?:ly)?|former(?:ly)?|until|abolished|awards?|since 20\d\d)\b/i };
+    const sign = site.says(pages, /\b[Cc]linical [Cc]ommissioning [Gg]roups?\b|\bCCGs?\b|\b[Pp]rimary [Cc]are [Tt]rusts?\b/, history)
+      || site.says(pages, /\bsocial distanc\w+\b|\bcovid[ -]?19 (?:restrictions|lockdown)\b|\b(?:due to|during) (?:the )?(?:current )?(?:coronavirus|covid(?:[ -]?19)?)(?: pandemic| outbreak)?\b/i, history)
+      || datedNotice(site, pages, inspectedAt.getFullYear());
+    return sign ? fail(`Check whether this is still correct: ${quote(sign.quote)}`, sign.page)
+      : pass('No obvious signs of out-of-date content were found.', site.home);
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Optional extras, rows 106 to 115
+// ---------------------------------------------------------------------------
+
+const extra = (topic, pattern) => (site) => {
+  const link = site.links.find((item) => linkTopics(item.label).includes(topic));
+  if (link) return found(`There is a link called ${quote(link.label, 80)}.`, link.page);
+  const said = site.says(site.contentPages, pattern);
+  return said ? found(quote(said.quote), said.page) : missing(site, [], 'Not found on the pages checked.', 'not_found');
+};
+
+const ADVISORY_RULES = {
+  'ADVISORY-106': extra('transport', /(?<!\b(?:private or|conventional) )\bpublic transport\b|\b(?:by|nearest) (?:bus(?:es)?|tram|train|tube)\b|\bbus(?:es)? (?:routes?|stops?|services?|numbers?|\d+)\b|\b(?:train|railway|tube|tram|underground) (?:station|stop)\b|\b(?:bike|bicycle|cycle) (?:racks?|parking|storage|routes?|paths?|lanes?)\b/i),
+  'ADVISORY-107': extra('newsletter', /\b(?:our|practice|patients?'?|surgery|ppg|monthly|quarterly|latest) (?:\w+ )?news ?letters?\b/i),
+  'ADVISORY-108': extra('useful_contacts', /\b(?:useful|helpful) (?:contacts|numbers|links)\b/i),
+  'ADVISORY-109': extra('patient_group', /\bpatient(?:s['’]?|['’]s)? (?:participation|reference) group\b|\bppg\b/i),
+  'ADVISORY-110': (site) => toCheck('Read the registration form to see whether it asks about online services and text messages.', site.topicPage('registration') || site.home),
+  'ADVISORY-111': extra('self_referral', /(?<!\b(?:cannot|can't|can’t|can not|not|unable to) )\bself[ -]?refer/i),
+  'ADVISORY-112': extra('pcn', /\bprimary care network\b|\bPCN\b/),
+  'ADVISORY-113': extra('icb', /\bintegrated care (?:system|board|partnership)\b|\bICS\b|\bICB\b/),
+  'ADVISORY-114': (site) => {
+    const link = site.links.find((item) => isNhsPage(item));
+    return link ? found(`The site links to ${link.url}`, link.page) : missing(site, [], 'No links to nhs.uk were found.', 'not_found');
+  },
+  'ADVISORY-115': (site) => {
+    const host = hostOf(site.home.url);
+    return /\.nhs\.uk$/i.test(host) ? found(`${host} is an nhs.uk address.`, site.home)
+      : result('not_found', `${host} is not an nhs.uk address.`, site.home);
+  },
+};
+
+// NHS England items come first because the compliance rows reuse their results.
+const RULES = Object.freeze({
+  ...NHSE_RULES, ...COMPLIANCE_RULES, ...CONTRACT_RULES, ...TECHNICAL_RULES, ...ADVISORY_RULES,
+});
+export const RULE_IDS = Object.freeze(Object.keys(RULES));
+
+/** Rates every criterion and returns one finding for each, in rule-book order. */
+export function runPracticeAccessAudit({ crawl, inspectedAt = new Date() } = {}) {
+  const site = new SiteModel(crawl);
+  const ratings = {};
+  return CRITERIA.map((criterion) => {
+    const rated = RULES[criterion.id](site, ratings, { inspectedAt });
+    ratings[criterion.id] = rated;
+    const settled = !['to_check', 'not_applicable'].includes(rated.status);
+    return {
+      id: criterion.id,
+      version: RULE_SET_VERSION,
+      checkName: criterion.title,
+      category: criterion.category,
+      section: criterion.section,
+      status: rated.status,
+      importance: criterion.importance,
+      owner: criterion.owner,
+      evidence: squash(rated.evidence, 420),
+      pageUrl: rated.pageUrl,
+      provisional: settled && (rated.provisional ?? criterion.method !== 'automatic'),
+    };
   });
-  findings.push(finding('PAI-REGISTER-005', 'National online registration route is considered', 'registration', nationalRegistration ? 'good' : 'manual_review', 'medium', {
-    evidence: nationalRegistration ? 'A link to the NHS national Register with a GP surgery service was detected.'
-      : 'No link to the NHS national Register with a GP surgery service was detected; local eligibility requires review.',
-    pageUrl: nationalRegistration?.url || registration?.url || root.url,
-    explanation: 'Where the national service is suitable, a standard route can simplify registration.',
-    action: 'Confirm whether the national registration service is appropriate and either link to it or explain the supported local route.',
-    manual: !nationalRegistration,
-  }));
-  const restrictiveProof = /\b(?:must|required to|need to)\b.{0,45}\b(?:proof of address|photo id|identification|immigration status)\b/i.test(text);
-  const inclusiveProof = /\b(?:do not|don['’]?t|not)\b.{0,45}\b(?:need|required).{0,30}\b(?:proof of address|photo id|identification|immigration status)\b/i.test(text);
-  findings.push(finding('PAI-REGISTER-006', 'Registration proof wording needs policy review', 'registration', 'manual_review', 'high', {
-    evidence: restrictiveProof ? 'Potentially restrictive proof or identification wording was detected.'
-      : inclusiveProof ? 'Wording indicating proof is not required was detected, but context still needs review.'
-        : 'No clear proof-of-address or identification statement was detected.',
-    pageUrl: registration?.url || root.url,
-    explanation: 'Automated text matching cannot determine whether registration evidence wording is lawful, current and applied correctly.',
-    action: 'Manually review registration wording against current NHS guidance and remove unjustified proof, ID or immigration-status barriers.',
-    manual: true,
-  }));
-
-  const urgent = find('urgent');
-  const has111 = /\b(?:nhs\s*)?111\b/.test(text);
-  const has999 = /\b999\b|\ba\s*&\s*e\b|\baccident and emergency\b/.test(text);
-  const outOfHours = pages.find((page) => /\bout[ -]?of[ -]?hours\b/.test(page.textLower || ''));
-  findings.push(finding('PAI-URGENT-001', 'NHS 111 is signposted for urgent help', 'urgent_out_of_hours', has111 ? 'good' : 'manual_review', 'high', {
-    evidence: has111 ? 'NHS 111 wording was found.' : 'No NHS 111 wording was found on the inspected pages.',
-    pageUrl: urgent?.url || root.url,
-    explanation: 'Patients need a clear route when the practice cannot safely meet an urgent need.',
-    action: 'Add clear NHS 111 guidance in urgent and out-of-hours information.',
-  }));
-  findings.push(finding('PAI-URGENT-002', 'Emergency 999 guidance is present', 'urgent_out_of_hours', has999 ? 'good' : 'manual_review', 'high', {
-    evidence: has999 ? 'Emergency 999 or A&E wording was found.' : 'No emergency 999 or A&E wording was detected.',
-    pageUrl: urgent?.url || root.url,
-    explanation: 'Life-threatening symptoms must be routed away from routine practice contact channels.',
-    action: 'Add concise 999 emergency guidance without using an exhaustive symptom list.',
-  }));
-  findings.push(finding('PAI-URGENT-003', 'Out-of-hours route is explained', 'urgent_out_of_hours', statusForPresence(outOfHours), 'high', {
-    evidence: outOfHours ? 'Out-of-hours wording was found.' : 'No out-of-hours wording was detected.',
-    pageUrl: outOfHours?.url || root.url,
-    explanation: 'Patients should know what to do when the practice is closed.',
-    action: 'Explain the out-of-hours route beside opening information and keep it current.',
-  }));
-  const hours = find('openingHours');
-  const mentionsCoreHours = pages.some((page) => page.coreHoursMentioned);
-  findings.push(finding('PAI-URGENT-004', 'Core-hours coverage needs confirmation', 'urgent_out_of_hours', 'manual_review', 'medium', {
-      evidence: mentionsCoreHours
-        ? `Published text mentioned the ${CORE_HOURS.label} window, but a static phrase match cannot prove full weekday or route coverage.`
-        : hours ? `Opening times were found, but automated text checks cannot confirm coverage of ${CORE_HOURS.label}.`
-          : 'No clear opening-hours information was detected.',
-      pageUrl: hours?.url || root.url,
-      explanation: 'Opening times and service availability may differ, and bank holidays require local confirmation.',
-      action: 'Review published opening and access times against current contractual arrangements and bank-holiday plans.',
-      manual: true,
-    }));
-  const contradictoryHours = detectContradictoryOpeningTimes(pages);
-  const openingHoursDay = {
-    mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday',
-    fri: 'Friday', sat: 'Saturday', sun: 'Sunday',
-  }[contradictoryHours.day] || contradictoryHours.day;
-  findings.push(finding('PAI-URGENT-005', 'Opening-time differences need manual review', 'urgent_out_of_hours',
-    'manual_review', 'high', {
-      evidence: contradictoryHours.contradictory
-        ? `A possible same-weekday time mismatch was detected for ${openingHoursDay} on ${contradictoryHours.urls[0]} and ${contradictoryHours.urls[1]}. These pages may describe different sites, services or access routes, so this is not a confirmed contradiction.`
-        : 'No direct same-weekday contradiction was detected automatically; service hours still require owner confirmation.',
-      pageUrl: contradictoryHours.urls[0] || hours?.url || root.url,
-      explanation: 'Automated text matching cannot reliably distinguish practice opening times from site, service, telephone, dispensary or online-route hours.',
-      action: contradictoryHours.contradictory
-        ? 'Review the two cited pages, label each set of hours with its site, service or access route, and correct them only if they genuinely conflict.'
-        : 'Confirm opening, telephone, online and out-of-hours times are current and clearly labelled across relevant pages.',
-      manual: true,
-    }));
-  const urgentExternals = (crawl.externalChecks || []).filter((check) => (
-    check.kind === 'urgent' || /(?:nhs\s*)?111/i.test(`${check.label || ''} ${check.url || ''}`)
-  ));
-  const urgentStates = externalBreakdown(urgentExternals);
-  findings.push(finding('PAI-URGENT-006', 'Urgent and NHS 111 destinations are reachable', 'urgent_out_of_hours',
-    externalFindingStatus(urgentExternals, 'significant_issue'), 'high', {
-      evidence: !urgentExternals.length ? 'No eligible external urgent-care destination was checked.'
-        : urgentStates.unreachable.length ? `${urgentStates.unreachable.length} checked urgent-care destination(s) were confirmed unavailable.`
-          : urgentStates.indeterminate.length ? `${urgentStates.indeterminate.length} urgent-care destination check(s) were inconclusive because the destination blocked or could not complete the automated request.`
-            : `${urgentStates.reachable.length} checked urgent-care destination(s) responded successfully.`,
-      pageUrl: urgentStates.unreachable[0]?.url || urgentStates.indeterminate[0]?.url || urgentExternals[0]?.url || urgent?.url || root.url,
-      explanation: 'A broken urgent-care link can delay access to time-sensitive advice.',
-      action: 'Check all NHS 111 and urgent-care links manually and replace any unavailable destination.',
-      manual: !urgentExternals.length || urgentStates.indeterminate.length > 0,
-    }));
-
-  for (const [id, label, signal, importance] of [
-    ['PAI-TASKS-001', 'Repeat prescription route is explained', 'prescriptions', 'high'],
-    ['PAI-TASKS-002', 'Test-result route is explained', 'testResults', 'medium'],
-    ['PAI-TASKS-003', 'Referral information is available', 'referrals', 'medium'],
-    ['PAI-TASKS-004', 'Fit-note or certificate route is explained', 'certificates', 'medium'],
-    ['PAI-TASKS-005', 'Home-visit process is explained', 'homeVisit', 'medium'],
-    ['PAI-TASKS-010', 'Vaccination information is available', 'vaccinations', 'medium'],
-  ]) {
-    const page = find(signal);
-    findings.push(finding(id, label, 'common_patient_tasks', statusForPresence(page), importance, {
-      evidence: `${firstEvidence(page, signal, `No ${label.toLowerCase()} wording was detected.`)}${clickEvidence(page)}`,
-      pageUrl: page?.url || root.url,
-      explanation: 'Clear task-based guidance reduces avoidable contact and helps patients choose the right route.',
-      action: `Add or improve a clearly labelled page explaining how to ${label.toLowerCase().replace(' is available', '').replace(' is explained', '')}.`,
-    }));
-  }
-  const updateDetailsPage = pages.find((page) => /\b(?:change|update)\b.{0,40}\b(?:address|name|contact details|personal details|phone number)\b/i.test(page.textLower || ''));
-  const proxyPage = pages.find((page) => /\b(?:proxy access|carer access|on behalf of|caregiver)\b/i.test(page.textLower || ''));
-  for (const [id, label, taskPage, evidence, action] of [
-    ['PAI-TASKS-006', 'Complaints and feedback route is explained', find('complaints'), 'complaints or feedback', 'Explain how to give feedback or make a complaint, including escalation and advocacy support.'],
-    ['PAI-TASKS-007', 'Updating personal details is explained', updateDetailsPage, 'updating personal details', 'Explain how patients can update their address, name, telephone and communication preferences safely.'],
-    ['PAI-TASKS-008', 'Proxy and carer access is explained', proxyPage, 'proxy or carer access', 'Explain proxy and carer access, consent, safeguards and how to request support.'],
-    ['PAI-TASKS-009', 'Interpreting support is linked to patient tasks', language, 'interpreting or translation support', 'Signpost interpreting support alongside common tasks and contact routes.'],
-  ]) {
-    const present = Boolean(taskPage);
-    findings.push(finding(id, label, 'common_patient_tasks', present ? 'good' : 'manual_review', 'medium', {
-      evidence: present ? `Wording about ${evidence} was detected.${clickEvidence(taskPage)}` : `No wording about ${evidence} was detected by the bounded text check.`,
-      pageUrl: taskPage?.url || root.url,
-      explanation: 'The absence of a matched phrase is not proof that the service is unavailable and requires human review.',
-      action,
-      manual: !present,
-    }));
-  }
-
-  findings.push(finding('PAI-INCLUSION-001', 'Language and interpreting support is signposted', 'digital_inclusion', statusForPresence(language), 'medium', {
-    evidence: firstEvidence(language, 'languageHelp', 'No interpreting or translation support wording was detected.'),
-    pageUrl: language?.url || root.url,
-    explanation: 'Language support helps patients understand and use access routes safely.',
-    action: 'Explain how to request an interpreter and make key access information available in suitable formats.',
-  }));
-  findings.push(finding('PAI-INCLUSION-002', 'Help for people who cannot use digital routes is explained', 'digital_inclusion', statusForPresence(digitalHelp), 'high', {
-    evidence: firstEvidence(digitalHelp, 'digitalHelp', 'No explicit digital support or offline alternative wording was detected.'),
-    pageUrl: digitalHelp?.url || phone?.url || root.url,
-    explanation: 'Digital access should complement, not replace, reasonable non-digital routes.',
-    action: 'State how patients can get help or use an alternative route if they cannot complete an online journey.',
-  }));
-  findings.push(finding('PAI-INCLUSION-003', 'Telephone alternative is available', 'digital_inclusion', statusForPresence(phone), 'high', {
-    evidence: phone ? 'A telephone contact route was detected.' : 'No telephone contact route was detected.',
-    pageUrl: phone?.url || root.url,
-    explanation: 'Telephone access remains important for patients experiencing digital exclusion.',
-    action: 'Provide a prominent telephone alternative anywhere an online route is offered.',
-  }));
-
-  const axeTested = pages.filter((page) => page.accessibility?.state === 'tested');
-  const axeUnable = pages.filter((page) => page.accessibility?.state === 'unable');
-  const severeAxe = axeTested.reduce((sum, page) => sum + Number(page.accessibility.seriousOrCriticalCount || 0), 0);
-  const axeRules = [...new Map(axeTested.flatMap((page) => page.accessibility?.violations || [])
-    .map((violation) => [violation.id, `${violation.id}${violation.help ? ` (${violation.help})` : ''}`])).values()].slice(0, 6);
-  findings.push(finding('PAI-A11Y-001', 'Static automated accessibility checks', 'accessibility_usability',
-    !axeTested.length ? 'unable_to_test' : severeAxe > 5 ? 'significant_issue' : severeAxe > 0 ? 'needs_attention' : 'good', 'high', {
-      evidence: axeTested.length ? `${axeTested.length} page(s) checked; ${severeAxe} serious or critical affected element(s) reported.${axeRules.length ? ` Triggered rules: ${axeRules.join('; ')}.` : ' No violation rules were returned.'}`
-        : 'Static accessibility checks did not complete.',
-      pageUrl: root.url,
-      explanation: 'Automated checks find only a subset of accessibility barriers.',
-      action: 'Review the named automated rule failures, fix the underlying templates and retest.',
-      manual: !axeTested.length,
-    }));
-  const languagePages = pages.filter((page) => page.lang);
-  findings.push(finding('PAI-A11Y-002', 'Page language is declared', 'accessibility_usability',
-    languagePages.length === pages.length ? 'good' : languagePages.length ? 'needs_attention' : 'significant_issue', 'medium', {
-      evidence: `${languagePages.length} of ${pages.length} successfully inspected pages declared a document language.`,
-      pageUrl: root.url,
-      explanation: 'A declared language helps assistive technology pronounce content correctly.',
-      action: 'Add a valid lang attribute to the HTML element in every page template.',
-    }));
-  const badHeadings = pages.filter((page) => page.h1Count !== 1);
-  findings.push(finding('PAI-A11Y-003', 'Pages have one clear main heading', 'accessibility_usability', badHeadings.length ? 'needs_attention' : 'good', 'medium', {
-    evidence: badHeadings.length ? `${badHeadings.length} page(s) did not have exactly one H1 heading.` : 'Every inspected page had exactly one H1 heading.',
-    pageUrl: badHeadings[0]?.url || root.url,
-    explanation: 'A predictable heading structure supports scanning and assistive navigation.',
-    action: 'Give each page one descriptive H1 and organise subsections with sequential heading levels.',
-  }));
-  findings.push(finding('PAI-A11Y-004', 'Keyboard, contrast and responsive layout need manual review', 'accessibility_usability', 'manual_review', 'high', {
-    evidence: `Layout-dependent checks were intentionally not inferred from ${pages.length} static page response(s); ${axeUnable.length} page(s) lacked static results.`,
-    pageUrl: root.url,
-    explanation: 'Static HTML cannot prove keyboard order, zoom reflow, colour contrast or widget behaviour.',
-    action: 'Test representative pages at 200% and 400% zoom, by keyboard, and with assistive technology.',
-    manual: true,
-  }));
-
-  findings.push(finding('PAI-TECH-001', 'HTTPS protects the inspected website', 'technical_health', root.technical?.https ? 'good' : 'significant_issue', 'high', {
-    evidence: root.technical?.https ? 'The final homepage address uses HTTPS.' : 'The final homepage address does not use HTTPS.',
-    pageUrl: root.url,
-    explanation: 'HTTPS protects page integrity and information sent between patients and the website.',
-    action: 'Redirect all HTTP traffic to a correctly configured HTTPS service.',
-  }));
-  const pageFailures = crawl.failures || [];
-  const confirmedPageFailures = pageFailures.filter((failure) => (
-    failure.status !== undefined && failure.status !== null && Number.isFinite(Number(failure.status))
-  ));
-  const indeterminatePageFailures = pageFailures.filter((failure) => !confirmedPageFailures.includes(failure));
-  const conclusiveAttempts = Math.max(0, (crawl.attempted?.length || 0) - indeterminatePageFailures.length);
-  const failureRate = conclusiveAttempts ? confirmedPageFailures.length / conclusiveAttempts : 0;
-  const internalPageStatus = confirmedPageFailures.length
-    ? (failureRate > 0.25 ? 'significant_issue' : 'needs_attention')
-    : indeterminatePageFailures.length ? 'unable_to_test' : 'good';
-  findings.push(finding('PAI-TECH-002', 'Prioritised internal pages respond successfully', 'technical_health',
-    internalPageStatus, 'medium', {
-      evidence: confirmedPageFailures.length
-        ? `${confirmedPageFailures.length} of ${conclusiveAttempts} conclusively checked internal pages failed or left the verified site; ${indeterminatePageFailures.length} additional request(s) were inconclusive.`
-        : indeterminatePageFailures.length
-          ? `${indeterminatePageFailures.length} prioritised internal page request(s) could not be assessed within the scanner limits.`
-          : `All ${conclusiveAttempts} conclusively checked internal page(s) responded successfully.`,
-      pageUrl: confirmedPageFailures[0]?.url || indeterminatePageFailures[0]?.url || root.url,
-      explanation: 'Unavailable pages interrupt important access journeys.',
-      action: 'Repair failed pages and redirects, then update navigation links to their current destinations.',
-      manual: indeterminatePageFailures.length > 0,
-    }));
-  const allExternalChecks = crawl.externalChecks || [];
-  const allExternalStates = externalBreakdown(allExternalChecks);
-  findings.push(finding('PAI-TECH-003', 'Relevant external links respond', 'technical_health',
-    externalFindingStatus(allExternalChecks, 'needs_attention'), 'medium', {
-      evidence: !allExternalChecks.length ? 'No relevant external link could be checked within the inspection limits.'
-        : allExternalStates.unreachable.length
-          ? `${allExternalStates.unreachable.length} of ${allExternalChecks.length} checked external links were confirmed unavailable.`
-          : allExternalStates.indeterminate.length
-            ? `${allExternalStates.indeterminate.length} external link check(s) were inconclusive because the destination blocked or could not complete the automated request.`
-            : `All ${allExternalStates.reachable.length} checked external link(s) responded successfully.`,
-      pageUrl: allExternalStates.unreachable[0]?.url || allExternalStates.indeterminate[0]?.url || root.url,
-      explanation: 'External services change independently and should be checked regularly.',
-      action: 'Review unsuccessful destinations manually and replace stale links.',
-      manual: !allExternalChecks.length || allExternalStates.indeterminate.length > 0,
-    }));
-  const viewportPages = pages.filter((page) => /\bwidth\s*=\s*device-width\b/i.test(page.viewport || ''));
-  findings.push(finding('PAI-TECH-004', 'Mobile viewport is configured', 'technical_health',
-    viewportPages.length === pages.length ? 'good' : viewportPages.length ? 'needs_attention' : 'significant_issue', 'medium', {
-      evidence: `${viewportPages.length} of ${pages.length} inspected pages declared a device-width viewport.`,
-      pageUrl: pages.find((page) => !/\bwidth\s*=\s*device-width\b/i.test(page.viewport || ''))?.url || root.url,
-      explanation: 'A missing mobile viewport can make pages difficult to read and operate on a phone.',
-      action: 'Add a device-width viewport declaration to every public page template and verify responsive reflow.',
-    }));
-  const canonicalPages = pages.filter((page) => page.canonicalUrl);
-  findings.push(finding('PAI-TECH-005', 'Canonical page addresses are declared', 'technical_health',
-    canonicalPages.length === pages.length ? 'good' : canonicalPages.length ? 'needs_attention' : 'manual_review', 'low', {
-      evidence: `${canonicalPages.length} of ${pages.length} inspected pages declared a canonical URL.`,
-      pageUrl: pages.find((page) => !page.canonicalUrl)?.url || root.url,
-      explanation: 'Canonical addresses reduce duplicate indexing, but their absence is not itself a patient access failure.',
-      action: 'Review canonical metadata across important page templates.',
-      manual: canonicalPages.length === 0,
-    }));
-  const tlsExpiry = root.technical?.tls?.validTo ? new Date(root.technical.tls.validTo) : null;
-  const tlsDays = tlsExpiry && !Number.isNaN(tlsExpiry.getTime())
-    ? Math.floor((tlsExpiry.getTime() - new Date(inspectedAt).getTime()) / 86_400_000) : null;
-  findings.push(finding('PAI-TECH-006', 'TLS certificate is authorised and current', 'technical_health',
-    !root.technical?.https ? 'not_applicable'
-      : root.technical?.tls?.authorised === false || (tlsDays !== null && tlsDays < 0) ? 'significant_issue'
-        : tlsDays !== null && tlsDays < 30 ? 'needs_attention'
-          : root.technical?.tls ? 'good' : 'unable_to_test', 'high', {
-      evidence: !root.technical?.https ? 'TLS does not apply because the final page used HTTP.'
-        : tlsDays === null ? 'Certificate authorisation or expiry metadata was unavailable.'
-          : `Certificate metadata indicated ${tlsDays} day(s) until expiry; authorised=${root.technical.tls.authorised === true}.`,
-      pageUrl: root.url,
-      explanation: 'Expired or untrusted certificates can block the website or undermine patient confidence.',
-      action: 'Renew and deploy the certificate before expiry and confirm the complete trust chain.',
-      manual: Boolean(root.technical?.https && !root.technical?.tls),
-    }));
-  const insecureImportantLinks = pages.flatMap((page) => page.links || []).filter((link) => (
-    link.url?.startsWith('http:') && (link.sameSite || link.kind !== 'other')
-  ));
-  findings.push(finding('PAI-TECH-007', 'Important links avoid insecure HTTP', 'technical_health',
-    insecureImportantLinks.length ? 'needs_attention' : 'good', 'medium', {
-      evidence: insecureImportantLinks.length ? `${insecureImportantLinks.length} important or same-site link(s) used HTTP.` : 'No important or same-site HTTP link was detected.',
-      pageUrl: insecureImportantLinks[0]?.url || root.url,
-      explanation: 'An insecure destination can expose or alter information in transit.',
-      action: 'Replace HTTP destinations with their verified HTTPS equivalents.',
-    }));
-
-  const metadataPages = pages.filter((page) => page.title && page.description);
-  findings.push(finding('PAI-CONTENT-001', 'Pages use descriptive titles and summaries', 'content_quality',
-    metadataPages.length === pages.length ? 'good' : metadataPages.length >= Math.ceil(pages.length / 2) ? 'needs_attention' : 'significant_issue', 'medium', {
-      evidence: `${metadataPages.length} of ${pages.length} inspected pages had both a title and meta description.`,
-      pageUrl: pages.find((page) => !page.title || !page.description)?.url || root.url,
-      explanation: 'Descriptive metadata helps patients recognise useful pages in search results and browser tabs.',
-      action: 'Give each important patient page a unique, plain-language title and concise description.',
-    }));
-  const difficultPages = pages.filter((page) => page.metrics?.averageSentenceWords > 25 || page.metrics?.longParagraphs > 2);
-  findings.push(finding('PAI-CONTENT-002', 'Content is structured for quick scanning', 'content_quality', difficultPages.length ? 'needs_attention' : 'good', 'low', {
-    evidence: difficultPages.length ? `${difficultPages.length} page(s) contained long sentences or several very long paragraphs.` : 'No strong long-sentence or long-paragraph signal was detected.',
-    pageUrl: difficultPages[0]?.url || root.url,
-    explanation: 'Patients often need to find a route quickly, under pressure or on a small screen.',
-    action: 'Use short sections, descriptive headings, concise steps and front-loaded instructions.',
-  }));
-  const hashCounts = new Map();
-  pages.forEach((page) => hashCounts.set(page.contentHash, (hashCounts.get(page.contentHash) || 0) + 1));
-  const duplicates = [...hashCounts.values()].reduce((sum, count) => sum + Math.max(0, count - 1), 0);
-  findings.push(finding('PAI-CONTENT-003', 'Duplicate patient content is limited', 'content_quality', duplicates ? 'needs_attention' : 'good', 'low', {
-    evidence: duplicates ? `${duplicates} inspected page(s) duplicated the full visible text of another page.` : 'No exact visible-text duplicates were found.',
-    pageUrl: root.url,
-    explanation: 'Duplicate content can become inconsistent and make the current route unclear.',
-    action: 'Keep one authoritative page per task and redirect or consolidate duplicates.',
-  }));
-  findings.push(finding('PAI-CONTENT-004', 'Clinical and service information needs owner review', 'content_quality', 'manual_review', 'medium', {
-    evidence: 'The inspector cannot establish clinical accuracy, local ownership or the date of the last substantive review.',
-    pageUrl: root.url,
-    explanation: 'Published access information must remain clinically safe and operationally current.',
-    action: 'Assign an owner and review date to important patient-access content, including urgent instructions.',
-    manual: true,
-  }));
-  const inspectedYear = new Date(inspectedAt).getUTCFullYear();
-  const covidPages = pages.filter((page) => /\b(?:covid-?19|coronavirus)\b/i.test(page.textLower || ''));
-  const oldAdvisoryPages = pages.filter((page) => (
-    ((page.textLower || '').match(/\b20\d{2}\b/g) || []).some((year) => Number(year) <= inspectedYear - 3)
-    && /\b(?:update|advice|guidance|temporary|latest)\b/i.test(page.textLower || '')
-  ));
-  findings.push(finding('PAI-CONTENT-005', 'Potentially stale or COVID-era advice needs review', 'content_quality',
-    covidPages.length || oldAdvisoryPages.length ? 'manual_review' : 'good', 'medium', {
-      evidence: covidPages.length || oldAdvisoryPages.length
-        ? `${covidPages.length} page(s) mentioned COVID-19 and ${oldAdvisoryPages.length} page(s) combined older year wording with advisory terms.`
-        : 'No obvious COVID-era or older dated advisory wording was detected.',
-      pageUrl: covidPages[0]?.url || oldAdvisoryPages[0]?.url || root.url,
-      explanation: 'A keyword or old year can be legitimate historical context, so freshness requires an owner decision.',
-      action: 'Review flagged wording in context, remove superseded instructions and add a meaningful reviewed date.',
-      manual: Boolean(covidPages.length || oldAdvisoryPages.length),
-    }));
-  const longSentencePages = pages.filter((page) => page.metrics?.averageSentenceWords > 20);
-  findings.push(finding('PAI-CONTENT-006', 'Reading-age indicators are advisory', 'content_quality', 'manual_review', 'low', {
-    evidence: `${longSentencePages.length} page(s) averaged more than 20 words per detected sentence; automated readability is only a proxy.`,
-    pageUrl: longSentencePages[0]?.url || root.url,
-    explanation: 'Reading-age formulas cannot judge medical necessity, audience familiarity or whether instructions are understood.',
-    action: 'Review priority journeys with patients, shorten avoidable sentences and explain necessary clinical terms.',
-    manual: true,
-  }));
-
-  return findings;
 }
-
-export { finding as createFinding, CATEGORY_LABELS, pagesWithSignal };

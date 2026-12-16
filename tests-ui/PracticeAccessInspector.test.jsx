@@ -45,6 +45,8 @@ vi.mock('../src/utils/practiceAccessAnalytics.js', () => ({
 
 import PracticeAccessInspector from '../src/components/practice-access/PracticeAccessInspector.jsx';
 import { inspectPracticeWebsite } from '../src/utils/practiceAccessClient.js';
+import { listSavedAudits, loadSavedAudit } from '../src/utils/practiceWebsite/savedAudits.js';
+import { buildReport } from './practiceWebsiteReport.js';
 
 const deferred = () => {
   let resolve;
@@ -56,48 +58,10 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-const report = (overrides = {}) => ({
-  inspectionId: 'inspection-ui-1',
-  status: 'complete',
-  submittedUrl: 'examplepractice.nhs.uk',
-  normalizedUrl: 'https://examplepractice.nhs.uk/',
-  inspectedAt: '2026-08-05T11:30:00.000Z',
-  overallScore: 88,
-  scoreBand: 'Strong',
-  validation: {
-    state: 'verified',
-    label: 'Verified GP practice',
-    practice: { name: 'Example Medical Practice', odsCode: 'A12345', postcode: 'NG1 1AA' },
-  },
-  pages: { attempted: 2, succeeded: 2, items: [] },
-  executiveSummary: {
-    strengths: ['Contact details are easy to find.'],
-    barriers: [],
-    limitations: ['Online availability requires repeated testing.'],
-  },
-  categoryScores: [{ id: 'identity_trust', label: 'Identity and trust', score: 95 }],
-  priorityActions: [],
-  findings: [{
-    id: 'identity.practice-name',
-    checkName: 'Practice name is clear',
-    category: 'identity_trust',
-    categoryLabel: 'Identity and trust',
-    status: 'good',
-    importance: 'high',
-    evidence: 'Example Medical Practice was found in the page heading.',
-    pageUrl: 'https://examplepractice.nhs.uk/',
-    explanation: 'Patients can identify the practice.',
-    recommendedAction: '',
-    manualVerificationRequired: false,
-  }],
-  positiveFindings: ['Practice identity is prominent.'],
-  limitations: ['Online availability requires repeated testing.'],
-  toolVersion: '1.0.0',
-  ruleSetVersion: '1.0.0',
-  ...overrides,
-});
+const report = buildReport;
 
 beforeEach(() => {
+  localStorage.clear();
   inspectPracticeWebsite.mockReset();
   trackLocalToolEvent.mockReset();
   trackPracticeAccessEvent.mockClear();
@@ -125,7 +89,7 @@ describe('PracticeAccessInspector', () => {
     render(<PracticeAccessInspector />);
 
     const input = screen.getByRole('textbox', { name: 'Enter your GP practice website' });
-    await user.click(screen.getByRole('button', { name: 'Run access inspection' }));
+    await user.click(screen.getByRole('button', { name: 'Inspect website' }));
 
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toMatch(/enter your GP practice website/i);
@@ -169,7 +133,7 @@ describe('PracticeAccessInspector', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel inspection' }));
     expect(requestSignal.aborted).toBe(true);
     expect(trackPracticeAccessEvent).toHaveBeenCalledWith('inspection_cancelled', expect.objectContaining({ source: 'user' }));
-    expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Inspection cancelled. You can edit the address and try again.');
+    expect((await screen.findByText('Inspection cancelled. You can edit the address and try again.')).getAttribute('role')).toBe('status');
     expect(screen.getByRole('textbox', { name: 'Enter your GP practice website' })).toBeTruthy();
   });
 
@@ -193,7 +157,7 @@ describe('PracticeAccessInspector', () => {
       screen.getByRole('textbox', { name: 'Enter your GP practice website' }),
       'examplepractice.nhs.uk',
     );
-    await user.click(screen.getByRole('button', { name: 'Run access inspection' }));
+    await user.click(screen.getByRole('button', { name: 'Inspect website' }));
 
     expect(await screen.findByRole('heading', {
       name: /could not confidently match this website/i,
@@ -208,10 +172,10 @@ describe('PracticeAccessInspector', () => {
     await user.type(odsInput, 'a12345');
     await user.keyboard('{Enter}');
 
-    expect(await screen.findByRole('article', { name: 'Practice Access Inspector report' })).toBeTruthy();
+    expect(await screen.findByRole('article', { name: 'Practice Website Inspector report' })).toBeTruthy();
     expect(inspectPracticeWebsite).toHaveBeenCalledTimes(2);
     expect(inspectPracticeWebsite.mock.calls[1][0]).toMatchObject({
-      url: 'examplepractice.nhs.uk',
+      url: 'https://examplepractice.nhs.uk/',
       odsCode: 'A12345',
     });
   });
@@ -245,7 +209,7 @@ describe('PracticeAccessInspector', () => {
       screen.getByRole('textbox', { name: 'Enter your GP practice website' }),
       'examplepractice.nhs.uk',
     );
-    await user.click(screen.getByRole('button', { name: 'Run access inspection' }));
+    await user.click(screen.getByRole('button', { name: 'Inspect website' }));
 
     expect(await screen.findByRole('heading', {
       name: /could not confidently match this website/i,
@@ -265,17 +229,17 @@ describe('PracticeAccessInspector', () => {
     await user.click(screen.getByRole('checkbox'));
     await user.click(selfVerifyButton);
 
-    expect(await screen.findByRole('article', { name: 'Practice Access Inspector report' })).toBeTruthy();
+    expect(await screen.findByRole('article', { name: 'Practice Website Inspector report' })).toBeTruthy();
     expect(inspectPracticeWebsite).toHaveBeenCalledTimes(2);
     expect(inspectPracticeWebsite.mock.calls[1][0]).toMatchObject({
-      url: 'examplepractice.nhs.uk',
+      url: 'https://examplepractice.nhs.uk/',
       selfVerification: { confirmed: true, practiceName: 'Riverbank Medical Centre' },
     });
     expect(trackPracticeAccessEvent).toHaveBeenCalledWith(
       'self_verification_used',
       expect.objectContaining({ practiceName: 'Riverbank Medical Centre' }),
     );
-    expect(screen.getByText(/Self-verified practice/i)).toBeTruthy();
+    expect(screen.getByText('You confirmed this practice yourself')).toBeTruthy();
   });
 
   it('warns that a self-verification is logged with the request address', async () => {
@@ -290,7 +254,7 @@ describe('PracticeAccessInspector', () => {
       screen.getByRole('textbox', { name: 'Enter your GP practice website' }),
       'examplepractice.nhs.uk',
     );
-    await user.click(screen.getByRole('button', { name: 'Run access inspection' }));
+    await user.click(screen.getByRole('button', { name: 'Inspect website' }));
 
     expect(await screen.findByRole('heading', {
       name: /could not confidently match this website/i,
@@ -302,19 +266,7 @@ describe('PracticeAccessInspector', () => {
     const user = userEvent.setup();
     inspectPracticeWebsite.mockResolvedValue(report({
       status: 'partial',
-      findings: [{
-        id: 'technical.external-timeout',
-        checkName: 'External registration service response',
-        category: 'technical_health',
-        categoryLabel: 'Technical health',
-        status: 'unable_to_test',
-        importance: 'medium',
-        evidence: 'The external service timed out.',
-        pageUrl: 'https://examplepractice.nhs.uk/register',
-        explanation: 'The result is unknown rather than failed.',
-        recommendedAction: 'Retry or check manually.',
-        manualVerificationRequired: true,
-      }],
+      findings: { 'TECH-01': { status: 'to_check', evidence: 'The external service timed out.' } },
     }));
     render(<PracticeAccessInspector />);
 
@@ -324,9 +276,8 @@ describe('PracticeAccessInspector', () => {
     );
     await user.keyboard('{Enter}');
 
-    expect(await screen.findByText('Partial inspection')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'External registration service response' })).toBeTruthy();
-    expect(screen.getByText('Unable to test')).toBeTruthy();
+    expect(await screen.findByText('Some pages could not be read')).toBeTruthy();
+    expect(screen.getByText('The external service timed out.')).toBeTruthy();
     expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'auto' });
     expect(trackLocalToolEvent).toHaveBeenCalledWith({
       tool: 'practice_access',
@@ -367,7 +318,79 @@ describe('PracticeAccessInspector', () => {
     retry.focus();
     await user.keyboard('{Enter}');
 
-    expect(await screen.findByRole('article', { name: 'Practice Access Inspector report' })).toBeTruthy();
+    expect(await screen.findByRole('article', { name: 'Practice Website Inspector report' })).toBeTruthy();
     expect(inspectPracticeWebsite).toHaveBeenCalledTimes(2);
+  });
+
+  const inspect = async (user) => {
+    await user.type(screen.getByRole('textbox', { name: 'Enter your GP practice website' }), 'examplepractice.nhs.uk');
+    await user.click(screen.getByRole('button', { name: 'Inspect website' }));
+    return screen.findByRole('article', { name: 'Practice Website Inspector report' });
+  };
+
+  it('saves an audit, reopens it and compares it with a fresh check', async () => {
+    const user = userEvent.setup();
+    inspectPracticeWebsite
+      .mockResolvedValueOnce(report({ inspectionId: 'january', inspectedAt: '2026-01-10T09:00:00.000Z', findings: { 'NHSE-32': { status: 'inadequate' }, 'NHSE-01': { status: 'to_check' } } }))
+      .mockResolvedValueOnce(report({ inspectionId: 'july', inspectedAt: '2026-07-10T09:00:00.000Z', findings: { 'NHSE-01': { status: 'to_check' } } }));
+    const { unmount } = render(<PracticeAccessInspector />);
+    await inspect(user);
+
+    await user.click(screen.getByRole('button', { name: /Check and rate No pop-ups|Check and rate.*No pop-ups/ }));
+    await user.click(screen.getByRole('radio', { name: 'Adequate' }));
+    await user.type(screen.getByRole('textbox', { name: 'Website supplier or template' }), 'Example Web Ltd');
+    await user.tab();
+    await waitFor(() => expect(loadSavedAudit('january').review).toMatchObject({ supplier: 'Example Web Ltd', ratings: { 'NHSE-01': { status: 'adequate' } } }));
+
+    unmount();
+    render(<PracticeAccessInspector />);
+    await user.click(screen.getByRole('button', { name: /^Open the audit of Example Medical Practice/ }));
+    expect(screen.getByText('Rated by you')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Run a fresh check' }));
+
+    await screen.findByRole('heading', { name: 'Improved (1)' });
+    expect(inspectPracticeWebsite.mock.calls[1][0]).toMatchObject({ url: 'https://examplepractice.nhs.uk/', odsCode: 'A12345', fresh: true });
+    expect(screen.getByRole('textbox', { name: 'Website supplier or template' }).value).toBe('Example Web Ltd');
+    // A rating is never carried over: the website may have changed.
+    expect(screen.queryByText('Rated by you')).toBeNull();
+    expect(listSavedAudits().map((entry) => entry.id)).toEqual(['july', 'january']);
+  });
+
+  it('keeps a review when the same recent result is served again', async () => {
+    const user = userEvent.setup();
+    inspectPracticeWebsite.mockResolvedValue(report({ findings: { 'NHSE-01': { status: 'to_check' } } }));
+    render(<PracticeAccessInspector />);
+    await inspect(user);
+    await user.click(screen.getByRole('button', { name: /Check and rate.*No pop-ups/ }));
+    await user.click(screen.getByRole('radio', { name: 'Well' }));
+    await user.click(screen.getByRole('button', { name: 'Your audits and new inspection' }));
+    await inspect(user);
+    expect(screen.getByText('Rated by you')).toBeTruthy();
+    expect(listSavedAudits()).toHaveLength(1);
+  });
+
+  it('opens an audit file from another computer and refuses other files', async () => {
+    const user = userEvent.setup();
+    render(<PracticeAccessInspector />);
+    const picker = screen.getByLabelText('Audit file');
+    const file = (contents) => Object.assign(new File([contents], 'audit.json', { type: 'application/json' }), { text: async () => contents });
+    await user.upload(picker, file('{"hello":1}'));
+    expect(await screen.findByText(/not a Practice Website Inspector audit/)).toBeTruthy();
+
+    await user.upload(picker, file(JSON.stringify(report({ inspectionId: 'shared' }))));
+    expect(await screen.findByRole('article', { name: 'Practice Website Inspector report' })).toBeTruthy();
+    expect(loadSavedAudit('shared')).toBeTruthy();
+  });
+
+  it('deletes a saved audit only after a second step', async () => {
+    const user = userEvent.setup();
+    inspectPracticeWebsite.mockResolvedValue(report());
+    render(<PracticeAccessInspector />);
+    await inspect(user);
+    await user.click(screen.getByRole('button', { name: 'Your audits and new inspection' }));
+    await user.click(screen.getByRole('button', { name: /^Delete the audit/ }));
+    expect(listSavedAudits()).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Delete for good' }));
+    expect(listSavedAudits()).toHaveLength(0);
   });
 });

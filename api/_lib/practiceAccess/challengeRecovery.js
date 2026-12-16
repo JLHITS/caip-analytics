@@ -1,5 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { extractPage, linkPriority } from './pageParser.js';
+import { primaryTopic } from './pageStructure.js';
+import { linkTopics } from './topics.js';
 import { isSameWebsite, normalizeDiscoveredUrl } from './urlSafety.js';
 
 const MAX_DISCOVERY_BYTES = 256_000;
@@ -90,14 +92,7 @@ function sitemapPageUrls(xml, rootUrl) {
 }
 
 function priorityForUrl(value) {
-  const url = new URL(value);
-  const label = url.pathname.replace(/[/_-]+/g, ' ');
-  return linkPriority({ url: value, kind: /appointment/i.test(label) ? 'appointment'
-    : /contact/i.test(label) ? 'contact'
-      : /opening/i.test(label) ? 'opening'
-        : /register|new patient/i.test(label) ? 'register'
-          : /prescription/i.test(label) ? 'prescription'
-            : /online/i.test(label) ? 'online' : 'other' });
+  return linkPriority({ url: value, kind: primaryTopic(linkTopics('', new URL(value).pathname)) });
 }
 
 function wordpressApiUrlFromHeaders(headers, rootUrl) {

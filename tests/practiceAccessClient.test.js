@@ -87,6 +87,17 @@ test('inspection client consumes split NDJSON progress events and returns the re
   });
 });
 
+test('inspection client asks for a fresh check only when told to', async () => {
+  const bodies = [];
+  globalThis.fetch = async (_url, options) => {
+    bodies.push(JSON.parse(options.body));
+    return new Response('{"type":"result","report":{"inspectionId":"one"}}\n', { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } });
+  };
+  await inspectPracticeWebsite({ url: 'examplepractice.nhs.uk' });
+  await inspectPracticeWebsite({ url: 'examplepractice.nhs.uk', fresh: true });
+  assert.deepEqual(bodies.map((body) => body.fresh), [undefined, true]);
+});
+
 test('inspection client surfaces streamed validation errors and does not invent a report', async () => {
   globalThis.fetch = async () => new Response(
     `${JSON.stringify({

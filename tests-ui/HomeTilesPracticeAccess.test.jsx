@@ -18,19 +18,19 @@ const renderHome = (overrides = {}) => {
   return props;
 };
 
-describe('Practice Access Inspector home panel', () => {
+describe('Practice Website Inspector home panel', () => {
   it('has a labelled URL field, reassurance and an associated validation error', async () => {
     const user = userEvent.setup();
     renderHome();
 
-    const region = screen.getByRole('region', { name: 'Practice Access Inspector' });
+    const region = screen.getByRole('region', { name: 'Practice Website Inspector' });
     expect(region).toBeTruthy();
-    expect(screen.getByText('Website access tool')).toBeTruthy();
+    expect(screen.getByText('Website audit tool')).toBeTruthy();
     expect(screen.getByText(/only checks publicly available website pages/i)).toBeTruthy();
 
     const input = screen.getByRole('textbox', { name: 'Enter your GP practice website' });
     expect(input.getAttribute('type')).toBe('url');
-    await user.click(screen.getByRole('button', { name: 'Run access inspection' }));
+    await user.click(screen.getByRole('button', { name: 'Inspect website' }));
 
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toMatch(/enter your GP practice website/i);
@@ -58,7 +58,7 @@ describe('Practice Access Inspector home panel', () => {
     renderHome({ disclaimerAccepted: false });
 
     const input = screen.getByRole('textbox', { name: 'Enter your GP practice website' });
-    const submit = screen.getByRole('button', { name: 'Run access inspection' });
+    const submit = screen.getByRole('button', { name: 'Inspect website' });
     expect(input.disabled).toBe(true);
     expect(submit.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'I understand' })).toBeTruthy();
@@ -68,7 +68,7 @@ describe('Practice Access Inspector home panel', () => {
     renderHome();
 
     const input = screen.getByRole('textbox', { name: 'Enter your GP practice website' });
-    const submit = screen.getByRole('button', { name: 'Run access inspection' });
+    const submit = screen.getByRole('button', { name: 'Inspect website' });
     const controls = input.parentElement;
     expect(controls.classList.contains('flex-col')).toBe(true);
     expect(controls.classList.contains('sm:flex-row')).toBe(true);

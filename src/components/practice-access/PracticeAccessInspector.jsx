@@ -15,6 +15,7 @@ import {
 import Card from '../ui/Card';
 import InspectionProgress from './InspectionProgress';
 import InspectionReport from './InspectionReport';
+import SavedAudits from './SavedAudits';
 import {
   inspectPracticeWebsite,
   validateOdsCode,
@@ -26,6 +27,8 @@ import {
   PRACTICE_ACCESS_EVENT_TYPES,
   trackPracticeAccessEvent,
 } from '../../utils/practiceAccessAnalytics';
+import { createAudit, parseAuditFile, rateCriterion, reviewAfter } from '../../utils/practiceWebsite/review';
+import { earlierAudits, loadSavedAudit, saveAudit } from '../../utils/practiceWebsite/savedAudits';
 
 const STARTING_STAGE = Object.freeze({
   id: 'starting',
@@ -120,7 +123,7 @@ function InspectorForm({
           className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#005EB8] px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#003087] disabled:cursor-wait disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
         >
           {submitting ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ScanSearch size={18} aria-hidden="true" />}
-          Run access inspection
+          Inspect website
         </button>
       </div>
     </form>
@@ -325,7 +328,11 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
   const [selfError, setSelfError] = useState('');
   const [requestError, setRequestError] = useState(null);
   const [notice, setNotice] = useState('');
+  // Only a site that could not be matched to a practice. Everything else is an audit.
   const [report, setReport] = useState(null);
+  const [audit, setAudit] = useState(null);
+  const [previous, setPrevious] = useState(null);
+  const [saveProblem, setSaveProblem] = useState('');
   const [isRunning, setIsRunning] = useState(false);
   const [progressStages, setProgressStages] = useState([]);
 
@@ -344,7 +351,26 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     });
   }, [initialUrl]);
 
-  const executeInspection = useCallback(async (rawUrl, rawOdsCode = '', rawSelfVerification = null) => {
+  const showAudit = useCallback((next, earlier) => {
+    setPrevious(earlier === undefined ? loadSavedAudit(earlierAudits(next.report)[0]?.id) : earlier);
+    setAudit(next);
+  }, []);
+
+  // Saving on every change means nothing is lost if the tab is closed.
+  useEffect(() => {
+    if (!audit) return;
+    const { saved, reason } = saveAudit(audit);
+    setSaveProblem(saved ? '' : reason === 'full'
+      ? 'Not saved: this browser’s storage is full. Export an audit file, or delete older audits.'
+      : 'Not saved: this browser does not allow storage. Export an audit file to keep your work.');
+  }, [audit]);
+
+  const changeReview = useCallback((change) => setAudit((current) => (
+    current ? { ...current, review: change(current.review) } : current
+  )), []);
+  const rate = useCallback((id, change) => changeReview((review) => rateCriterion(review, id, change)), [changeReview]);
+
+  const executeInspection = useCallback(async (rawUrl, rawOdsCode = '', rawSelfVerification = null, { fresh = false } = {}) => {
     const urlValidation = validatePracticeWebsiteInput(rawUrl);
     if (!urlValidation.valid) {
       void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.VALIDATION_FAILED, {
@@ -390,7 +416,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       domain: submittedDomain,
       source: selfValidation.selfVerification
         ? 'self_verification'
-        : (odsValidation.odsCode ? 'ods_code' : 'website'),
+        : fresh ? 'reaudit' : (odsValidation.odsCode ? 'ods_code' : 'website'),
     });
     if (selfValidation.selfVerification) {
       void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.SELF_VERIFICATION_USED, {
@@ -406,6 +432,8 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     setRequestError(null);
     setNotice('');
     setReport(null);
+    setAudit(null);
+    setPrevious(null);
     setProgressStages([{ ...STARTING_STAGE }]);
     setIsRunning(true);
 
@@ -414,6 +442,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
         url: urlValidation.submitted,
         odsCode: odsValidation.odsCode,
         selfVerification: selfValidation.selfVerification,
+        fresh,
         signal: controller.signal,
         onProgress: (stage) => {
           if (requestGenerationRef.current !== generation || controller.signal.aborted) return;
@@ -422,7 +451,13 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       });
 
       if (requestGenerationRef.current !== generation || controller.signal.aborted) return;
-      setReport(nextReport);
+      if (isValidationFailure(nextReport)) setReport(nextReport);
+      else {
+        // A recent result can be served twice, so keep any review already made of it.
+        const saved = loadSavedAudit(nextReport.inspectionId);
+        const earlier = loadSavedAudit(earlierAudits(nextReport)[0]?.id);
+        showAudit(saved ? { ...saved, report: nextReport } : createAudit(nextReport, reviewAfter(earlier)), earlier);
+      }
       if (nextReport?.normalizedUrl) setUrl(nextReport.normalizedUrl);
 
       const completionStatus = String(nextReport?.status || '').trim().toLowerCase();
@@ -457,6 +492,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       setRequestError({
         message: error?.message || 'The inspection could not be completed. Please try again.',
         code: error?.code || '',
+        retry: () => void executeInspection(rawUrl, rawOdsCode, rawSelfVerification, { fresh }),
       });
     } finally {
       if (requestGenerationRef.current === generation) {
@@ -465,7 +501,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
         activeInspectionRef.current = null;
       }
     }
-  }, []);
+  }, [showAudit]);
 
   useEffect(() => () => {
     const active = activeInspectionRef.current;
@@ -477,7 +513,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     }
     activeInspectionRef.current = null;
     requestGenerationRef.current += 1;
-    controllerRef.current?.abort('Practice Access Inspector unmounted');
+    controllerRef.current?.abort('Practice Website Inspector unmounted');
   }, []);
 
   useEffect(() => {
@@ -494,14 +530,15 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     return () => window.clearTimeout(timer);
   }, [initialUrl, executeInspection, onInitialUrlConsumed]);
 
+  const auditId = audit?.id;
   useEffect(() => {
     // Move assistive-technology focus to the result without scrolling the
     // report under CAIP's sticky header.
-    if (report) {
+    if (report || auditId) {
       resultRef.current?.focus({ preventScroll: true });
       window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }
-  }, [report]);
+  }, [report, auditId]);
 
   const cancelInspection = () => {
     const active = activeInspectionRef.current;
@@ -526,6 +563,8 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     controllerRef.current = null;
     setIsRunning(false);
     setReport(null);
+    setAudit(null);
+    setPrevious(null);
     setRequestError(null);
     setProgressStages([]);
     setOdsCode('');
@@ -544,9 +583,10 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     onExit?.();
   };
 
+  const auditReport = audit?.report;
   const handleReportExport = useCallback((exportFormat) => {
     void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.EXPORT_USED, {
-      report,
+      report: auditReport,
       exportFormat,
     });
     trackLocalToolEvent({
@@ -554,19 +594,21 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       action: 'report_exported',
       eventName: 'practice_access_report_exported',
       surface: 'main',
-      source: report?.cached ? 'cache' : 'live',
+      source: auditReport?.cached ? 'cache' : 'live',
       params: {
         type: exportFormat,
         export_format: exportFormat,
       },
     });
-  }, [report]);
+  }, [auditReport]);
+
+  const checkAgain = (website, code = '') => void executeInspection(website, code, null, { fresh: true });
 
   if (isRunning) {
     return <InspectionProgress stages={progressStages} onCancel={cancelInspection} onExit={onExit ? handleExit : undefined} />;
   }
 
-  if (report && isValidationFailure(report)) {
+  if (report) {
     return (
       <div ref={resultRef} tabIndex="-1" role="region" aria-label="Practice validation result" className="focus:outline-none">
         <ValidationFailure
@@ -604,13 +646,22 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     );
   }
 
-  if (report) {
+  if (audit) {
     return (
       <div ref={resultRef} tabIndex="-1" role="region" aria-label="Inspection results" className="focus:outline-none">
         <InspectionReport
-          report={report}
+          key={audit.id}
+          audit={audit}
+          previous={previous}
+          earlier={earlierAudits(audit.report)}
+          saveProblem={saveProblem}
+          onRate={rate}
+          onReviewChange={changeReview}
+          onChoosePrevious={(id) => setPrevious(loadSavedAudit(id))}
+          onOpenPreviousFile={(contents) => setPrevious(parseAuditFile(contents))}
+          onFreshCheck={() => checkAgain(audit.report.normalizedUrl, audit.report.validation?.practice?.odsCode)}
           onNewInspection={() => {
-            void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.NEW_INSPECTION_STARTED, { report });
+            void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.NEW_INSPECTION_STARTED, { report: audit.report });
             resetToForm({ clearUrl: true });
           }}
           onExport={handleReportExport}
@@ -623,7 +674,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
     return (
       <InspectionError
         error={requestError}
-        onRetry={() => void executeInspection(url, odsCode)}
+        onRetry={requestError.retry}
         onEditWebsite={() => resetToForm({ clearUrl: false })}
       />
     );
@@ -648,11 +699,11 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Practice Access Inspector</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Practice Website Inspector</h1>
               <span className="rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-700">Public websites</span>
             </div>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
-              Check how easy it is for patients to find, understand and use the access routes on a GP practice website.
+              Check a GP practice website against all 50 usability standards in NHS England’s benchmarking tool, add your own review, and see what has changed since last time.
             </p>
           </div>
         </div>
@@ -680,6 +731,12 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
         </div>
       </Card>
 
+      <SavedAudits
+        onOpen={(next) => showAudit(next)}
+        onOpenFile={(contents) => showAudit(parseAuditFile(contents))}
+        onCheckAgain={(entry) => checkAgain(entry.url, entry.odsCode)}
+      />
+
       <div className="grid gap-4 sm:grid-cols-2">
         <Card className="p-5">
           <div className="flex items-start gap-3">
@@ -689,7 +746,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
             <div>
               <h2 className="font-bold text-slate-800">What it checks</h2>
               <p className="mt-1 text-sm leading-relaxed text-slate-600">
-                Access routes, opening times, online services, registration, urgent information, common tasks, accessibility, broken links and patient usability.
+                NHS England’s 50 usability standards and 34 compliance rows, newer GP contract requirements, broken links, and accessibility errors in the page code. A few checks need a person, and the report shows how to do them.
               </p>
             </div>
           </div>

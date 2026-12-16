@@ -8,6 +8,8 @@ const asDate = (value) => {
 const hasNumber = (value) => value !== '' && value !== null && value !== undefined
   && Number.isFinite(Number(value));
 
+const majorVersion = (value) => Number.parseInt(value, 10) || 0;
+
 const increment = (map, key) => {
   if (!key) return;
   map.set(key, (map.get(key) || 0) + 1);
@@ -96,7 +98,9 @@ export function summarisePracticeAccessAnalytics(eventRecords = [], feedbackReco
       item.completed += 1;
       // Report interactions repeat overallScore. Only completed inspections
       // contribute so a highly engaged report cannot skew the average.
-      if (hasNumber(event.overallScore)) item.completedScores.push(Number(event.overallScore));
+      if (hasNumber(event.overallScore)) {
+        item.completedScores.push({ score: Number(event.overallScore), rules: majorVersion(event.ruleSetVersion) });
+      }
     }
     if (['inspection_failed', 'validation_failed'].includes(event.eventType)) item.failures += 1;
     if (event.eventType === 'export_used') item.exports += 1;
@@ -111,11 +115,15 @@ export function summarisePracticeAccessAnalytics(eventRecords = [], feedbackReco
 
   const practiceRows = [...practices.values()].map((item) => {
     const { completedScores, ...publicItem } = item;
+    // Version 2 scores the NHS England items, so its scores are lower than
+    // version 1's and the two must not be averaged together.
+    const latestRules = Math.max(...completedScores.map((entry) => entry.rules));
+    const scores = completedScores.filter((entry) => entry.rules === latestRules).map((entry) => entry.score);
     return {
       ...publicItem,
       visitors: item.visitors.size,
-      averageScore: completedScores.length
-        ? Math.round(completedScores.reduce((sum, value) => sum + value, 0) / completedScores.length)
+      averageScore: scores.length
+        ? Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length)
         : null,
     };
   }).sort((left, right) => right.completed - left.completed || (right.lastAt || 0) - (left.lastAt || 0));

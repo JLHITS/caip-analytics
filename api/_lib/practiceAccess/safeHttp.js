@@ -7,7 +7,6 @@ import { FetchLimitError, UrlSafetyError } from './errors.js';
 import {
   normalizeIp,
   normalizeSubmittedUrl,
-  normalizeUrlKey,
   resolvePublicAddresses,
 } from './urlSafety.js';
 
@@ -142,7 +141,9 @@ export class SafeHttpClient {
 
   async #requestHop(url, context) {
     if (context.signal?.aborted) throw context.signal.reason || createAbortError();
-    const key = normalizeUrlKey(url);
+    // Compare exact addresses: redirecting `/page` to `/page/` is a normal
+    // trailing-slash correction, not a loop.
+    const key = url.toString();
     if (context.visited.has(key)) throw new FetchLimitError('The website entered a redirect loop.', 'redirect_loop');
     context.visited.add(key);
 
@@ -199,7 +200,7 @@ export class SafeHttpClient {
       const declaredLength = Number.parseInt(responseHeaders['content-length'] || '', 10);
       if (context.method !== 'HEAD' && Number.isFinite(declaredLength) && declaredLength > context.maxBytes) {
         response.destroy();
-        throw new FetchLimitError('The website response was too large.', 'response_too_large');
+        throw Object.assign(new FetchLimitError('The website response was too large.', 'response_too_large'), { httpStatus: status });
       }
 
       let body = Buffer.alloc(0);
@@ -210,6 +211,9 @@ export class SafeHttpClient {
           maxBytes: context.maxBytes,
           maxCompressedBytes: context.maxBytes,
           signal: context.signal,
+        }).catch((error) => {
+          if (error?.code === 'response_too_large') error.httpStatus = status;
+          throw error;
         });
         body = read.buffer;
         bytes = read.decodedBytes;
@@ -352,19 +356,24 @@ function isIPLiteral(hostname) {
 }
 
 export async function checkExternalReachability(client, url, { signal } = {}) {
-  let response = await client.request(url, {
+  const response = await client.request(url, {
     method: 'HEAD',
     htmlRequired: false,
     maxBytes: 1,
     signal,
   });
-  if ([403, 405, 501].includes(response.status)) {
-    response = await client.request(url, {
+  if (response.status < 400) return response;
+  // Several NHS suppliers answer a HEAD request with an error for pages that
+  // open normally, so a failure only counts once an ordinary GET agrees.
+  try {
+    return await client.request(url, {
       method: 'GET',
       htmlRequired: false,
       maxBytes: client.limits.maxExternalBytes,
       signal,
     });
+  } catch (error) {
+    if (error?.code === 'response_too_large' && error.httpStatus) return { ...response, status: error.httpStatus };
+    throw error;
   }
-  return response;
 }

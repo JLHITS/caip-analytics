@@ -105,7 +105,7 @@ export default function PracticeAccessAnalytics({ dateRange, refreshKey } = {}) 
     try {
       const response = await adminFetch('/api/practice-access-events');
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Practice Access analytics could not be loaded.');
+      if (!response.ok) throw new Error(data.error || 'Practice Website Inspector analytics could not be loaded.');
       setEvents(Array.isArray(data.events) ? data.events : []);
       setFeedback(Array.isArray(data.feedback) ? data.feedback : []);
       setSelfVerifications(Array.isArray(data.selfVerifications) ? data.selfVerifications : []);
@@ -113,7 +113,7 @@ export default function PracticeAccessAnalytics({ dateRange, refreshKey } = {}) 
       setVolatile(data.volatile === true);
       setLoadedAt(new Date());
     } catch (loadError) {
-      setError(loadError?.message || 'Practice Access analytics could not be loaded.');
+      setError(loadError?.message || 'Practice Website Inspector analytics could not be loaded.');
     } finally {
       setLoading(false);
     }
@@ -152,7 +152,7 @@ export default function PracticeAccessAnalytics({ dateRange, refreshKey } = {}) 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 id="practice-access-analytics-title" className="flex items-center gap-2 text-base font-bold text-slate-900">
-            <Activity size={18} className="text-blue-700" aria-hidden="true" /> Practice Access Inspector
+            <Activity size={18} className="text-blue-700" aria-hidden="true" /> Practice Website Inspector
           </h3>
           <p className="mt-1 text-xs text-slate-500">
             Anonymous browser and session IDs show repeat use without collecting accounts, full URLs or browser
@@ -163,7 +163,7 @@ export default function PracticeAccessAnalytics({ dateRange, refreshKey } = {}) 
           {!dateRange && <select
             value={windowDays}
             onChange={(event) => setWindowDays(event.target.value)}
-            aria-label="Practice Access analytics timeframe"
+            aria-label="Practice Website Inspector analytics timeframe"
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
           >
             {WINDOWS.map((window) => <option key={window.value} value={window.value}>{window.label}</option>)}

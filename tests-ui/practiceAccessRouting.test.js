@@ -6,8 +6,9 @@ import {
   normalizeRoutePath,
 } from '../src/utils/practiceAccessRouting.js';
 
-describe('Practice Access Inspector routing', () => {
-  it('normalizes trailing slashes and recognises both inspector routes', () => {
+describe('Practice Website Inspector routing', () => {
+  it('normalizes trailing slashes and recognises the new address and both old ones', () => {
+    expect(isPracticeAccessRoute('/practice-website-inspector/')).toBe(true);
     expect(normalizeRoutePath('/practice-access///')).toBe('/practice-access');
     expect(isPracticeAccessRoute('/practice-access/')).toBe(true);
     expect(isPracticeAccessRoute('/ACCESS-INSPECTOR/')).toBe(true);

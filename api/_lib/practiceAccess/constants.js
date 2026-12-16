@@ -1,8 +1,8 @@
-export const TOOL_VERSION = '1.1.0';
+export const TOOL_VERSION = '2.0.0';
 // Bump whenever deterministic findings or headline-score eligibility changes.
 // The version is part of the public report cache key, so corrected rules never
 // reuse reports produced under earlier behaviour.
-export const RULE_SET_VERSION = '1.3.1';
+export const RULE_SET_VERSION = '2.0.0';
 
 // Practice matching is deliberately permissive. ODS frequently holds no
 // website contact for a genuine practice, and modern practice templates keep
@@ -52,40 +52,27 @@ export const SELF_VERIFICATION = Object.freeze({
 });
 
 export const DEFAULT_LIMITS = Object.freeze({
-  internalDeadlineMs: 150_000,
+  internalDeadlineMs: 200_000,
   requestTimeoutMs: 8_000,
   dnsTimeoutMs: 3_000,
-  maxPages: 20,
+  maxPages: 40,
   maxConcurrency: 3,
-  maxHttpAttempts: 30,
+  maxHttpAttempts: 110,
   maxRedirects: 4,
-  maxHtmlBytes: 1_000_000,
+  maxHtmlBytes: 2_500_000,
   maxExternalBytes: 96_000,
   maxOdsBytes: 750_000,
   maxReportBytes: 500_000,
   maxAccessibilityPages: 5,
-  maxExternalChecks: 10,
+  maxExternalChecks: 16,
   maxCrawlDepth: 2,
 });
 
-export const CATEGORY_DEFINITIONS = Object.freeze([
-  { id: 'identity_trust', label: 'Identity and trust', weight: 12 },
-  { id: 'access_routes', label: 'Access routes', weight: 15 },
-  { id: 'online_services', label: 'Online services', weight: 12 },
-  { id: 'registration', label: 'Registration', weight: 10 },
-  { id: 'urgent_out_of_hours', label: 'Urgent and out-of-hours information', weight: 14 },
-  { id: 'common_patient_tasks', label: 'Common patient tasks', weight: 10 },
-  { id: 'digital_inclusion', label: 'Digital inclusion', weight: 9 },
-  { id: 'accessibility_usability', label: 'Accessibility and usability', weight: 8 },
-  { id: 'technical_health', label: 'Technical health', weight: 6 },
-  { id: 'content_quality', label: 'Content quality', weight: 4 },
-]);
-
 export const DISCLAIMER =
-  'This automated report is intended to support local review and improvement. It is not an official compliance assessment. Some website content, external systems and time-dependent services may require manual checking.';
+  'This report supports local review. It is not an official compliance assessment and is not endorsed by NHS England. Automatic ratings marked “provisional” need a quick look from a person.';
 
 export const USER_AGENT =
-  'CAIP-Practice-Access-Inspector/1.0 (+https://caip.app; public pages only; no form submission)';
+  'CAIP-Practice-Website-Inspector/2.0 (+https://caip.app; public pages only; no form submission)';
 
 export const ODS_BASE_URL = 'https://directory.spineservices.nhs.uk/ORD/2-0-0';
 

@@ -117,12 +117,12 @@ async function post(payload, { keepalive = false } = {}) {
     keepalive,
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Practice Access analytics could not be recorded.');
+  if (!response.ok) throw new Error(data.error || 'Practice Website Inspector analytics could not be recorded.');
   return data;
 }
 
 /**
- * Record a privacy-safe Practice Access interaction. This deliberately uses a
+ * Record a privacy-safe Practice Website Inspector interaction. This deliberately uses a
  * random browser ID, not an account, IP address, full URL or browser fingerprint.
  * Calls are best-effort so analytics can never interrupt an inspection.
  */

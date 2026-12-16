@@ -193,7 +193,7 @@ const PracticeAccessHomePanel = ({ disabled, onSubmit }) => {
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1 rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-cyan-800">
               <ScanSearch size={11} aria-hidden="true" />
-              Website access tool
+              Website audit tool
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 ring-1 ring-emerald-200">
               <ShieldCheck size={11} aria-hidden="true" />
@@ -206,10 +206,10 @@ const PracticeAccessHomePanel = ({ disabled, onSubmit }) => {
             </div>
             <div>
               <h2 id="practice-access-home-title" className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-                Practice Access Inspector
+                Practice Website Inspector
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                Check how easy it is for patients to find, understand and use the access routes on a GP practice website.
+                Check a practice website against all 50 usability standards in NHS England’s benchmarking tool, add your own review, and compare it with your last audit.
               </p>
             </div>
           </div>
@@ -241,7 +241,7 @@ const PracticeAccessHomePanel = ({ disabled, onSubmit }) => {
               disabled={disabled}
               className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#005EB8] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#003087] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005EB8] focus-visible:ring-offset-2 disabled:cursor-not-allowed"
             >
-              Run access inspection
+              Inspect website
               <ArrowRight size={16} aria-hidden="true" />
             </button>
           </div>

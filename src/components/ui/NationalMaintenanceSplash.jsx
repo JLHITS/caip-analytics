@@ -79,8 +79,8 @@ const NationalMaintenanceSplash = ({ onGoHome, onSelectTool }) => (
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <StillLiveTool
             icon={Globe2}
-            title="Practice Access Inspector"
-            description="Check a GP practice website for patient access routes and online services."
+            title="Practice Website Inspector"
+            description="Audit a GP practice website and compare it with your last check."
             onClick={() => onSelectTool({ dataSource: 'practice-access', mainTab: 'inspector' })}
           />
           <StillLiveTool

@@ -1,14 +1,20 @@
-# Practice Access Inspector
+# Practice Website Inspector
 
-Practice Access Inspector is a public-web review tool for NHS GP practices in
-England. It validates a submitted practice website against NHS Organisation
-Data Service (ODS) evidence, safely checks a bounded set of public pages, and
-returns deterministic, evidence-backed improvement findings.
+The Practice Website Inspector audits the public website of an NHS GP practice
+in England. It checks the submitted site against NHS Organisation Data Service
+(ODS) records, reads a limited set of public pages, rates them against a
+published set of criteria, and lets a person complete, export and repeat the
+audit.
+
+It was called the Practice Access Inspector until version 2. The old addresses
+`/practice-access` and `/access-inspector` still open it. API routes, Firestore
+collections, environment variables and analytics keys keep their original names
+so that existing data and configuration carry on working.
 
 It never signs in, submits a form, enters patient details, creates an
-appointment, or sends a request to a practice. The report is a CAIP improvement
-indicator, not an NHS England, ICB, CQC, legal, contractual or regulatory
-assessment.
+appointment, or sends a request to a practice. The report supports local
+review. It is not an assessment by NHS England, an ICB or the CQC, and is not
+endorsed by any of them.
 
 ## Request flow
 
@@ -20,7 +26,7 @@ reached:
 1. Open website
 2. Verify practice
 3. Inspect public pages (including static accessibility checks)
-4. Analyse access
+4. Rate against the criteria
 5. Prepare report
 
 An inspection is stopped before the crawl when the site cannot be matched to an
@@ -30,9 +36,10 @@ does not unlock the crawl.
 
 The server keeps the engine under `api/_lib/practiceAccess/`, split into URL and
 network safety, ODS access, page parsing, crawl discovery, accessibility,
-versioned audit rules, scoring, reporting, and storage/rate controls. The
-frontend is isolated under `src/components/practice-access/` with reusable
-client and export helpers in `src/utils/`.
+versioned audit rules, reporting, and storage/rate controls. The frontend is
+under `src/components/practice-access/`. Modules that both sides need (criteria,
+scoring, reviews, comparison, saved audits and exports) are in
+`src/utils/practiceWebsite/`.
 
 ## URL and crawler safety
 
@@ -55,11 +62,11 @@ Submitted URLs are treated as hostile input.
   external destinations may receive a bounded reachability check but are never
   recursively crawled.
 
-Default limits are configured in `api/_lib/practiceAccess/constants.js`. The
-initial release allows up to 20 relevant HTML pages, three same-site requests
-at a time, roughly 30 total HTTP attempts, eight seconds per individual
-request, and a 150-second internal deadline. Vercel allows the route up to 300
-seconds so a partial report can still be assembled cleanly near the deadline.
+Default limits are configured in `api/_lib/practiceAccess/constants.js`: up to
+40 HTML pages, three same-site requests at a time, 110 HTTP attempts, 16
+external link checks, eight seconds per request and a 200-second crawl deadline.
+The API route stops at 240 seconds and Vercel allows 300, so a partial report
+can still be put together near the deadline.
 
 ## Practice validation
 
@@ -165,63 +172,123 @@ hour) on top of the ordinary inspection limits.
 The Analytics tab lists these records newest first and flags addresses that
 appear more than once in the selected window.
 
-## Accessibility and audit rules
+## Criteria
 
-Fetched HTML is parsed without executing page code. Before accessibility
-analysis, scripts, frames, objects, embeds, event-handler attributes and refresh
-instructions are removed. `axe-core` runs against an inert JSDOM document for
-structural rules such as names, labels, language, landmarks and alternative
-text.
+`src/utils/practiceWebsite/criteria.js` is the single list of checks. It covers
+every row of NHS England's *GP website benchmarking and improvement tool*
+(PRN00274, May 2023) and adds checks that tool does not have.
 
-To keep this work bounded on hostile or unusually complex pages, accessibility
-analysis accepts at most 250 KiB and 2,500 elements per page. JSDOM and
-`axe-core` execute in an isolated worker with a six-second end-to-end limit;
-the worker is terminated on timeout and the check is reported as unable to
-test rather than holding the API process open.
+| IDs | What they are | Scale |
+| --- | --- | --- |
+| `NHSE-01` to `NHSE-50` | NHS England's usability standards: 36 patient priorities and 14 practice priorities | Well, Adequate, Inadequate |
+| `COMP-71` to `COMP-104` | NHS England's compliance rows | Pass, Fail |
+| `CONTRACT-1` to `CONTRACT-5` | GP contract requirements newer than the NHS England tool | Pass, Fail |
+| `TECH-01` to `TECH-17` | CAIP's own link, safety, accessibility-code and content checks | Pass, Fail |
+| `ADVISORY-106` to `ADVISORY-115` | NHS England's optional extras | Found, Not found |
 
-Static automation cannot prove WCAG 2.2 AA. Colour contrast, visual focus,
-keyboard order, responsive reflow, tap targets, overlays, JavaScript-only menus
-and third-party/authenticated journeys are explicitly returned as manual review
-or unable to test. A single observation of an online consultation route never
-claims availability throughout core hours; the report records the Europe/
-London observation time and calls for repeated testing.
+The numbers are NHS England's own item and row numbers. Row 105 is a heading.
+Rows 99 and 100 have no pass or fail test there, so they are always Not
+applicable. Every criterion states what each rating means, how to check it by
+hand, what to do about it, and whether the practice or the website supplier can
+fix it. Contains public sector information licensed under the Open Government
+Licence v3.0.
 
-Every deterministic check has a stable ID and rule-set version and returns one
-of: Good, Needs attention, Significant issue, Manual review, Unable to test, or
-Not applicable. Evidence is a short excerpt, status, rule result or link target;
-complete page HTML is never returned or persisted.
+## Rating rules
 
-The initial rules are versioned independently from the tool. Any material rule
-or scoring correction increments that version, which also invalidates cached
-reports created by the previous rules.
+`audit.js` and `nhseRules.js` hold one rule per criterion. They work on a site
+model (`siteModel.js`, `pageStructure.js`, `topics.js`, `observations.js`) that
+knows the menu, the sections of each page, where a link sits and what it is
+about. These principles matter more than any one rule:
+
+- **A missing thing is only Inadequate when enough was read.** If the menu or
+  homepage could not be read, or a link to the likely answer was not opened,
+  the rating is Needs a person.
+- **Nothing unrated counts as a pass.**
+- **Uncertain ratings say so.** Ratings worked out from wording are marked
+  provisional. Only measured facts, such as a broken link, are not.
+- **Evidence is quoted.** Each finding gives the words, count or link it relied
+  on and the page it came from.
+- **The inspector does not see the rendered page.** Pop-ups, the phone menu and
+  similar checks are left for a person.
+
+When a rule changes, run it against a sample of real sites and read the evidence
+before releasing it. Most faults found this way were false matches in plain
+words, such as "travel vaccinations" counted as travel directions. Raise
+`RULE_SET_VERSION` with any change to a rating. It is part of the cache key, and
+a comparison between two audits warns when their versions differ.
+
+### Accessibility code checks
+
+Fetched HTML is parsed without executing page code. Scripts, frames, objects,
+embeds, event-handler attributes and refresh instructions are removed, then
+`axe-core` runs against an inert JSDOM document on up to five pages. Analysis
+accepts at most 250 KiB and 2,500 elements per page and runs in an isolated
+worker with a six-second limit. Colour contrast, focus, keyboard order, reflow
+and tap targets cannot be tested this way, so a pass does not show that a site
+meets WCAG 2.2 AA.
 
 ## Scoring
 
-Scoring configuration is centralised with the rule definitions rather than
-embedded in the UI. The ten category weights total 100. Detected issues are
-penalised by status and patient-impact importance, while Manual review, Unable
-to test and Not applicable are neutral. Category caps ensure a large collection
-of minor technical observations cannot outweigh a serious access or urgent-care
-failure.
+NHS England's tool has no overall score, so the report leads with its own counts
+of Well, Adequate and Inadequate. `scoring.js` adds one CAIP figure, the
+**progress score**, for tracking a single site over time:
 
-The overall score is clamped to 0-100 and labelled:
+- It uses only the 50 usability standards, weighted equally. Well is 1, Adequate
+  is 0.5 and Inadequate is 0.
+- Items waiting for a person, or not applicable, are left out and shown beside
+  the score.
+- At least 30 of the 50 must be rated, otherwise the site is Not scored.
+- Compliance, contract, technical and optional checks never change the score.
+  They have their own counts.
+- A failed critical check (no appointments page, a broken online form or an
+  insecure site) caps the band at Needs improvement.
 
-- 85-100: Strong
-- 70-84: Generally good
-- 50-69: Improvement needed
-- Below 50: Significant access concerns
+The bands are Strong (85 and over), Good (70 to 84), Needs improvement (50 to
+69) and Needs urgent improvement (below 50).
 
-The headline score and band are shown only when the automated evidence covers
-at least half of the applicable checks, scored categories represent at least
-70% of the configured category weight, and access routes, urgent/out-of-hours
-information and digital inclusion all have a scored result. Otherwise the
-category results and manual-review findings remain available, but the headline
-is shown as not scored. Manual review, unable-to-test and not-applicable results
-remain neutral rather than becoming automatic failures.
+Version 1 scored most sites above 90. In a sample of 55 practice sites inspected
+in December 2026, version 2 scores ran from 40 to 90 with a median of 77.
+Version 1 and version 2 scores must not be compared. The admin dashboard
+averages only the scores from the newest major version of the rules for each
+practice, and version 1 report files cannot be opened.
 
-The deterministic executive summary, positive findings and priority actions
-are derived only from structured findings. Crawled text is not sent to the
-existing AI endpoint.
+What to fix is listed with critical faults first, then Inadequate patient
+priorities, then everything else by importance.
+
+## Reviews and re-audits
+
+A person can rate any check, add notes, and record who reviewed the site, the
+supplier, whether it was tested on a phone, and local priorities. The automatic
+rating is kept beside the human one. Counts, score, actions and exports use the
+human rating where there is one.
+
+An audit (the report plus its review) is saved in the browser's local storage
+under `caip-practice-website-audit-v1:<inspection id>`, and nothing in a review
+is sent to CAIP. Up to 150 audits are kept. When space runs out the oldest
+audits nobody has edited are removed first. Edited audits are never removed
+automatically. The page says so if an audit could not be saved.
+
+To share or keep an audit, export the JSON audit file. Anyone can open it in the
+inspector to carry on, or to compare with a later one.
+
+When the same practice is inspected again, the report lists what improved, what
+got worse and what could not be compared. Practices are matched by ODS code, or
+by website where there is no code. The supplier and unfinished local priorities
+carry over. Ratings do not, because the site may have changed: the earlier
+rating and note are shown beside each check instead. **Run a fresh check** and
+**Check again** send `fresh: true`, which skips the six-hour cache but still
+counts towards the limits below.
+
+Exports are an Excel workbook in NHS England's row and column order, PDF, CSV,
+JSON, print, and an action list grouped by who can fix each item. People who
+look after several practices can download all saved audits as one CSV.
+
+## Simple Surgery advert
+
+The report ends with an advert for Simple Surgery, another product from the
+maker of CAIP. It is labelled as an advert, sits after the report and is left
+out of every export. Its wording must not say or suggest that the product passes
+these checks. Sites built with it are inspected like any other.
 
 ## Data, caching and rate limits
 
@@ -232,9 +299,11 @@ locks. It does not store full HTML, raw IP addresses, cookies, credentials or
 form data. Browser access to all inspector collections is explicitly denied in
 `firestore.rules`.
 
-The default limits are five requests per IP in 15 minutes, ten per hashed
-IP/user-agent client in an hour, and two fresh crawls per domain per hour.
-Recent results are reused for the same normalised domain and rule version.
+The default limits are 12 requests per IP in 15 minutes, 30 per hashed
+IP/user-agent client in an hour, and four new crawls per domain per hour. These
+allow one person to audit several practices in a sitting. Recent results are
+reused for six hours for the same normalised domain and rule version, unless a
+fresh check is asked for.
 Local development and automated tests can use the warm-process memory store;
 production fails closed for a fresh crawl if durable limits cannot be
 initialised.
@@ -249,13 +318,11 @@ so expired documents are removed automatically:
 - `practiceAccessInspections`
 - `practiceAccessSelfVerifications`
 
-There is no general end-user account surface in CAIP today, so personal recent
-inspection history is intentionally deferred. Completed reports remain in the
-current browser state and can be exported.
+CAIP has no user accounts, so saved audits stay in the browser that made them.
 
 ### Anonymous usage analytics and feedback
 
-The browser assigns a random Practice Access visitor ID in local storage and a
+The browser assigns a random visitor ID in local storage and a
 random session ID in session storage. These IDs let the administrator dashboard
 show distinct browsers, repeat sessions, inspection completion, report viewing,
 engagement, scroll milestones, section views and exports without identifying a
@@ -266,7 +333,8 @@ or free text. Raw IP addresses appear only in the separate self-verification
 audit store described above, never in analytics or feedback records.
 
 After a user has spent time with and scrolled through a report, an optional
-anonymous feedback prompt records `Useful` or `Not useful`. A response in local
+anonymous feedback prompt records `Useful` or `Not useful`. It waits while they
+are rating checks or writing notes. A response in local
 storage prevents the prompt being shown again in that browser. Optional written
 feedback is stored separately for administrators and must not contain patient
 or personal information. It is emailed to `jason.gomez@nhs.net` through the
@@ -345,18 +413,21 @@ npm test
 npm run build
 ```
 
-The UI tests cover form errors, real streamed stage updates, ODS fallback,
-success/partial/error-and-retry states, filtering, accessible labels and export
-controls. Server tests cover URL/DNS safety, redirects and response limits, ODS
-matching, crawl boundaries, audit rule contracts, scoring, cache/rate controls,
-partial results and response schemas.
+The UI tests cover form errors, streamed stages, ODS fallback, rating a check,
+saving, reopening and comparing audits, audit files, filters and exports. Server
+tests cover URL and DNS safety, ODS matching, crawl limits, the rating rules on a
+made-up practice site, scoring, cache and rate controls, and partial results.
 
-## First-release limitations
+## Limitations
 
 - JavaScript-rendered content may not be visible to the inert HTML scanner.
 - Authenticated or form-only third-party journeys are not opened or submitted.
 - Static accessibility automation cannot assess visual/layout behaviour or
   establish full WCAG conformance.
+- Ratings worked out from wording can be wrong. They are marked provisional so
+  that a person checks them.
+- Saved audits are lost if the browser's data is cleared. Export the audit file
+  to keep one.
 - Online availability requires repeated scheduled observations; one report is
   a timestamped observation only.
 - ODS records do not always contain a practice website, so most genuine sites

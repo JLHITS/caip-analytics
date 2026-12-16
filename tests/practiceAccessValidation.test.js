@@ -5,6 +5,7 @@ import { OdsUnavailableError } from '../api/_lib/practiceAccess/errors.js';
 import { normalizeOdsOrganisation } from '../api/_lib/practiceAccess/ods.js';
 import {
   authoritativeWebsiteMatch,
+  exactNameMatch,
   nameSearchQueries,
   nameSimilarity,
   pagePostcodes,
@@ -226,8 +227,14 @@ test('a single distinctive name token and a matching domain support a likely mat
     websiteUrl: 'https://www.hollybushsurgery.nhs.uk/',
     organisation,
   });
-  assert.equal(evidence.distinctiveTokenNameMatch, true);
+  assert.equal(evidence.exactNameMatch, true);
+  assert.equal(evidence.strongNameMatch, true);
   assert.equal(evidence.domainNameMatch, true);
+  assert.equal(scorePracticeEvidence({
+    page: homepage({ title: 'Hollybush Surgery Leeds', headings: [{ level: 1, text: 'Hollybush' }], postcodes: [], phones: [] }),
+    websiteUrl: 'https://www.example.org/',
+    organisation,
+  }).distinctiveTokenNameMatch, true);
 
   const result = await validatePractice({
     page,
@@ -241,6 +248,38 @@ test('a single distinctive name token and a matching domain support a likely mat
     },
   });
   assert.equal(result.state, 'likely');
+});
+
+test('a supplied ODS code plus the exact practice name or postcode is enough', async () => {
+  const validate = (organisation, page) => validatePractice({
+    page,
+    websiteUrl: 'https://www.example.org/',
+    odsCode: 'A12345',
+    odsClient: { async getOrganisation() { return organisation; } },
+  });
+  // "Caen" is too short to count as a distinctive word on its own.
+  const shortName = await validate(
+    rawOrganisation({ name: 'CAEN MEDICAL CENTRE', website: '', telephone: '', postcode: 'EX33 1LR' }),
+    homepage({ title: 'Caen Medical Centre', headings: [{ level: 1, text: 'Welcome' }], postcodes: [], phones: [] }),
+  );
+  assert.equal(shortName.state, 'likely');
+  // ODS still lists some practices under a partner's name.
+  const partnerName = await validate(
+    rawOrganisation({ name: 'DR EXAMPLE & PARTNER', website: '', telephone: '', postcode: 'NG1 1AA' }),
+    homepage({ title: 'Riverside Surgery', headings: [{ level: 1, text: 'Riverside Surgery' }], postcodes: ['NG1 1AA'], phones: [] }),
+  );
+  assert.equal(partnerName.state, 'likely');
+  const unrelated = await validate(
+    rawOrganisation({ name: 'DR EXAMPLE & PARTNER', website: '', telephone: '', postcode: 'NG1 1AA' }),
+    homepage({ title: 'Riverside Surgery', headings: [{ level: 1, text: 'Riverside Surgery' }], postcodes: ['LS1 1AA'], phones: [] }),
+  );
+  assert.equal(unrelated.state, 'unable');
+});
+
+test('a generic name never counts as an exact practice match', () => {
+  const organisation = rawOrganisation({ name: 'THE SURGERY', website: '', telephone: '' });
+  const page = homepage({ title: 'The Surgery', headings: [{ level: 1, text: 'The Surgery' }], postcodes: [], phones: [] });
+  assert.equal(exactNameMatch(page, organisation), false);
 });
 
 test('an ambiguous practice name is not accepted on name evidence alone', async () => {

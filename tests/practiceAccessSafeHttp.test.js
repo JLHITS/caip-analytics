@@ -178,6 +178,18 @@ test('the connected socket must match the DNS address that was approved', async 
   );
 });
 
+test('a trailing-slash redirect is followed rather than reported as a loop', async () => {
+  const client = new SafeHttpClient({
+    lookup: publicLookup,
+    requestImpl: scriptedTransport([
+      { status: 301, headers: { location: 'https://examplepractice.nhs.uk/home/' }, body: '' },
+      { status: 200, headers: { 'content-type': 'text/html' }, body: '<p>Home</p>' },
+    ]),
+  });
+  const response = await client.request('https://examplepractice.nhs.uk/home', { htmlRequired: true });
+  assert.equal(response.finalUrl, 'https://examplepractice.nhs.uk/home/');
+});
+
 test('redirect loops and excessive redirects are bounded', async () => {
   const loopClient = new SafeHttpClient({
     lookup: publicLookup,

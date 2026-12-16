@@ -104,3 +104,13 @@ test('practice analytics builds detailed interaction and failure breakdowns', ()
   assert.equal(result.useful, 1);
   assert.equal(result.notUseful, 1);
 });
+
+test('scores from different versions of the rules are never averaged together', () => {
+  const inspection = (overallScore, ruleSetVersion) => ({
+    eventType: 'inspection_completed', domain: 'orchardsurgery.nhs.uk', odsCode: 'C82040', overallScore, ruleSetVersion, createdAt: '2026-12-16T09:00:00Z',
+  });
+  const average = (events) => summarisePracticeAccessAnalytics(events).practiceRows[0].averageScore;
+  assert.equal(average([inspection(98, '1.3.0'), inspection(96, '1.4.0'), inspection(70, '2.0.0'), inspection(80, '2.1.0')]), 75);
+  assert.equal(average([inspection(98, '1.3.0'), inspection(96, undefined)]), 98);
+  assert.equal(average([inspection(90, '1.3.0'), inspection(80, '1.4.0')]), 85);
+});

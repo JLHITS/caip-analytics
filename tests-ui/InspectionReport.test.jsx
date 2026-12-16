@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,121 +25,24 @@ vi.mock('../src/utils/practiceAccessAnalytics.js', () => ({
 }));
 
 import InspectionReport from '../src/components/practice-access/InspectionReport.jsx';
+import { createAudit, emptyReview, rateCriterion } from '../src/utils/practiceWebsite/review.js';
+import { buildReport } from './practiceWebsiteReport.js';
 
-const buildReport = (overrides = {}) => ({
-  inspectionId: 'inspection-123',
-  status: 'complete',
-  submittedUrl: 'examplepractice.nhs.uk',
-  normalizedUrl: 'https://examplepractice.nhs.uk/',
-  inspectedAt: '2026-08-05T11:30:00.000Z',
-  overallScore: 71,
-  scoreBand: 'Generally good',
-  toolVersion: '1.0.0',
-  ruleSetVersion: '2026.1',
-  validation: {
-    state: 'verified',
-    label: 'Verified GP practice',
-    practice: {
-      name: 'Example Medical Practice',
-      odsCode: 'A12345',
-      postcode: 'NG1 1AA',
-      address: '1 Example Street, Nottingham',
-    },
-  },
-  timeContext: {
-    observedAt: '5 Aug 2026, 12:30',
-    timezone: 'Europe/London',
-    insideCoreHours: true,
-    requiresRepeatedTesting: true,
-  },
-  pages: {
-    attempted: 4,
-    succeeded: 3,
-    items: [
-      { url: 'https://examplepractice.nhs.uk/', status: 200 },
-      { url: 'https://examplepractice.nhs.uk/contact', status: 200 },
-    ],
-  },
-  categoryScores: [
-    { id: 'identity_trust', label: 'Identity and trust', score: 92 },
-    { id: 'access_routes', label: 'Access routes', score: 48 },
-    { id: 'registration', label: 'Registration', score: null },
-  ],
-  executiveSummary: {
-    strengths: ['The practice name and address are easy to find.'],
-    barriers: ['Significant issue. Observed: The online consultation link returned HTTP 404. Why this matters: Patients may be unable to request help online.'],
-    priorityActions: ['Repair the online consultation link.'],
-    manualReviewCount: 1,
-    limitations: ['Availability was observed once and requires repeated testing.'],
-  },
-  priorityActions: [{
-    issue: 'Broken online consultation link',
-    whyItMatters: 'Patients may be unable to request help online.',
-    evidence: 'The destination returned HTTP 404.',
-    pageUrl: 'https://examplepractice.nhs.uk/appointments',
-    suggestedImprovement: 'Update the link to the current service.',
-    impact: 'high',
-    effort: 'small',
-    manualVerificationRequired: false,
-  }],
-  findings: [
-    {
-      id: 'access.online-consultation-link',
-      checkName: 'Online route destination works',
-      category: 'access_routes',
-      categoryLabel: 'Access routes',
-      status: 'significant_issue',
-      importance: 'high',
-      evidence: 'HTTP 404 from the linked service.',
-      pageUrl: 'https://examplepractice.nhs.uk/appointments',
-      explanation: 'The main online route was broken.',
-      recommendedAction: 'Repair or replace the link.',
-      manualVerificationRequired: false,
-    },
-    {
-      id: 'technical.metadata',
-      checkName: 'Page description is present',
-      category: 'technical_health',
-      categoryLabel: 'Technical health',
-      status: 'needs_attention',
-      importance: 'low',
-      evidence: 'No description metadata was detected.',
-      pageUrl: 'https://examplepractice.nhs.uk/',
-      explanation: 'A concise page description may help users recognise search results.',
-      recommendedAction: 'Add a concise description.',
-      manualVerificationRequired: true,
-    },
-    {
-      id: 'accessibility.keyboard',
-      checkName: 'Keyboard navigation needs a manual check',
-      category: 'accessibility_usability',
-      categoryLabel: 'Accessibility and usability',
-      status: 'manual_review',
-      importance: 'high',
-      evidence: 'Static HTML cannot establish visible focus behaviour.',
-      pageUrl: 'https://examplepractice.nhs.uk/',
-      explanation: 'Rendered interaction was not available in this scan.',
-      recommendedAction: 'Complete a keyboard-only review.',
-      manualVerificationRequired: true,
-    },
-    {
-      id: 'identity.practice-name',
-      checkName: 'Practice name is clear',
-      category: 'identity_trust',
-      categoryLabel: 'Identity and trust',
-      status: 'good',
-      importance: 'high',
-      evidence: 'Example Medical Practice was detected in the page heading.',
-      pageUrl: 'https://examplepractice.nhs.uk/',
-      explanation: 'Patients can identify the practice.',
-      recommendedAction: '',
-      manualVerificationRequired: false,
-    },
-  ],
-  positiveFindings: ['Practice identity is prominent and agrees with the matched record.'],
-  limitations: ['Availability was observed once and requires repeated testing.'],
-  ...overrides,
-});
+const FAULTS = {
+  'NHSE-01': { status: 'to_check', evidence: 'Only opening the site can confirm it.' },
+  'NHSE-02': { status: 'inadequate', evidence: 'No link called “Appointments” was found.' },
+  'NHSE-03': { status: 'adequate', provisional: true },
+  'COMP-71': { status: 'fail', evidence: 'No address was found.' },
+};
+
+function Harness({ start, ...props }) {
+  const [audit, setAudit] = useState(start);
+  const change = (update) => setAudit((current) => ({ ...current, review: update(current.review) }));
+  return <InspectionReport audit={audit} onReviewChange={change} onRate={(id, value) => change((review) => rateCriterion(review, id, value))} {...props} />;
+}
+const show = (report = { findings: FAULTS }, props = {}) => render(<Harness start={createAudit(buildReport(report))} {...props} />);
+const section = (name) => document.querySelector(`[data-report-section="${name}"]`);
+const tally = (label) => within(section('summary')).getAllByText(label)[0].closest('div').textContent;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -148,103 +51,115 @@ afterEach(() => {
 });
 
 describe('InspectionReport', () => {
-  it('renders an evidence-backed successful report and supports keyboard restart', async () => {
+  it('leads with NHS England’s own counts and keeps the CAIP score separate', async () => {
     const user = userEvent.setup();
     const onNewInspection = vi.fn();
-    render(<InspectionReport report={buildReport()} onNewInspection={onNewInspection} />);
+    show(undefined, { onNewInspection });
 
-    const report = screen.getByRole('article', { name: 'Practice Access Inspector report' });
-    expect(within(report).getByRole('heading', { name: 'Example Medical Practice' })).toBeTruthy();
-    expect(report.textContent).toContain('A12345');
-    expect(report.textContent).toContain('71/100');
-    expect(screen.getByRole('progressbar', { name: 'Identity and trust score' }).getAttribute('aria-valuenow')).toBe('92');
-    expect(screen.queryByRole('progressbar', { name: 'Registration score' })).toBeNull();
-    const unscored = screen.getByText('Registration', { selector: 'p' }).parentElement.parentElement;
-    expect(unscored.textContent).toContain('—/100');
-    expect(unscored.textContent).not.toContain('0/100');
-    expect(unscored.className).toContain('border-slate-200');
-    expect(unscored.className).not.toContain('border-red-200');
-    expect(screen.getByText('Manual checks').parentElement.textContent).toContain('2');
-    expect(screen.getByText(/not an official compliance assessment/i)).toBeTruthy();
-    expect(screen.getByText(/Practice identity is prominent/i)).toBeTruthy();
-    expect(screen.getByText(/Ongoing availability requires repeated testing/i)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Priority issues to review' })).toBeTruthy();
-    expect(screen.getByText(/Observed: The online consultation link returned HTTP 404/i)).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Most important barriers' })).toBeNull();
+    const report = screen.getByRole('article', { name: 'Practice Website Inspector report' });
+    expect(within(report).getByRole('heading', { level: 1, name: 'Example Medical Practice' })).toBeTruthy();
+    expect(tally('Well')).toContain('47');
+    expect(tally('Adequate')).toContain('1');
+    expect(tally('Inadequate')).toContain('1');
+    expect(tally('Needs a person')).toContain('1');
+    expect(section('summary').textContent).toContain('97 out of 100');
+    expect(section('summary').textContent).toContain('NHS England does not score websites');
 
-    const restart = screen.getByRole('button', { name: 'Inspect another website' });
+    const restart = screen.getByRole('button', { name: 'Your audits and new inspection' });
     restart.focus();
     await user.keyboard('{Enter}');
     expect(onNewInspection).toHaveBeenCalledOnce();
   });
 
-  it('explains a withheld headline score without presenting a misleading zero or fraction', () => {
-    render(<InspectionReport report={buildReport({ overallScore: null, scoreBand: 'Not scored' })} />);
-
-    const scorePanel = screen.getByText('Practice Access Score').parentElement;
-    expect(scorePanel.textContent).toContain('Not scored');
-    expect(scorePanel.textContent).toContain('Insufficient automated evidence');
-    expect(scorePanel.textContent).not.toContain('/100');
-    expect(scorePanel.textContent).not.toContain('0/100');
+  it('explains a missing score instead of showing a zero', () => {
+    const unrated = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`NHSE-${String(index + 1).padStart(2, '0')}`, { status: 'to_check' }]));
+    show({ findings: unrated });
+    expect(section('summary').textContent).toContain('Not scored yet. At least 30 of the 50 standards need a rating.');
+    expect(section('summary').textContent).not.toContain('out of 100');
   });
 
-  it('marks a partial result and filters findings by status and category', async () => {
+  it('lists what to fix with the evidence and who can fix it', () => {
+    show();
+    const actions = section('actions');
+    expect(within(actions).getAllByRole('listitem')).toHaveLength(2);
+    expect(actions.textContent).toContain('No link called “Appointments” was found.');
+    expect(actions.textContent).toContain('Who can fix it');
+  });
+
+  it('lets a person rate a check, updates the counts and puts it on the list to fix', async () => {
     const user = userEvent.setup();
-    render(<InspectionReport report={buildReport({ status: 'partial' })} onNewInspection={() => {}} />);
+    show();
+    await user.click(screen.getByRole('button', { name: 'Needs a person (1)' }));
+    expect(screen.getByText('Showing 1 of 116 checks.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Check and rate/ }));
+    await user.click(screen.getByRole('radio', { name: 'Inadequate' }));
 
-    expect(screen.getByText('Partial inspection').closest('[role="status"]')).toBeTruthy();
-    const significant = screen.getByRole('button', { name: 'Significant issue (1)' });
-    await user.click(significant);
-    expect(significant.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByText('Showing 1 of 4')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Online route destination works' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Practice name is clear' })).toBeNull();
+    expect(tally('Inadequate')).toContain('2');
+    expect(tally('Needs a person')).toContain('0');
+    expect(within(section('actions')).getAllByRole('listitem')).toHaveLength(3);
+    // It no longer matches the filter, but it must not vanish while being rated.
+    expect(screen.getByText('Rated by you')).toBeTruthy();
 
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Category' }),
-      'accessibility_usability',
-    );
-    expect(screen.getByText('Showing 0 of 4')).toBeTruthy();
-    expect(screen.getByText('No findings match these filters.')).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: 'Not rated yet' }));
+    expect(tally('Needs a person')).toContain('1');
+  });
 
+  it('filters checks and offers a way back when nothing matches', async () => {
+    const user = userEvent.setup();
+    show({ findings: { 'NHSE-02': FAULTS['NHSE-02'] } });
+    const toFix = screen.getByRole('button', { name: 'To fix (1)' });
+    await user.click(toFix);
+    expect(toFix.getAttribute('aria-pressed')).toBe('true');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Section' }), 'compliance');
+    expect(screen.getByText('No checks match these filters.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(screen.getByText('Showing 4 of 4')).toBeTruthy();
+    expect(screen.getByText('Showing 116 of 116 checks.')).toBeTruthy();
   });
 
-  it('offers Simple Surgery after the report without letting it reach the findings or exports', async () => {
+  it('shows what has changed since an earlier audit and what was said last time', async () => {
     const user = userEvent.setup();
-    render(<InspectionReport report={buildReport()} />);
+    const previous = createAudit(
+      buildReport({ inspectionId: 'earlier', inspectedAt: '2026-01-05T11:30:00.000Z', findings: { 'NHSE-04': { status: 'inadequate' } } }),
+      { ...emptyReview(), ratings: { 'NHSE-01': { status: 'well', note: 'No pop-ups on a phone.' } } },
+    );
+    show(undefined, { previous, earlier: [{ id: 'earlier', inspectedAt: '2026-01-05T11:30:00.000Z' }] });
+    const comparison = section('comparison');
+    expect(within(comparison).getByRole('heading', { name: 'Improved (1)' })).toBeTruthy();
+    expect(within(comparison).getByRole('heading', { name: 'Got worse (3)' })).toBeTruthy();
 
-    const promo = screen.getByRole('region', { name: /Simple Surgery/i });
-    expect(promo.dataset.reportSection).toBe('simple-surgery');
-    expect(promo.className).toContain('print:hidden');
-    expect(promo.textContent).toContain('One password and simple forms');
-    expect(promo.textContent).toMatch(/another product from the maker of CAIP Analytics/i);
+    await user.click(screen.getByRole('button', { name: 'Needs a person (1)' }));
+    await user.click(screen.getByRole('button', { name: /Check and rate/ }));
+    expect(section('findings').textContent).toContain('Last time: Well, rated by a person');
+    expect(section('findings').textContent).toContain('No pop-ups on a phone.');
+  });
 
-    const free = within(promo).getByRole('link', { name: /Make your own, free/i });
-    expect(free.getAttribute('href')).toBe('https://www.simplesurgery.co/free');
-    expect(within(promo).getByRole('link', { name: /Hosted for £199 a year/i }).getAttribute('href'))
-      .toBe('https://www.simplesurgery.co/buy');
-    expect(within(promo).getByRole('link', { name: /See a sample website/i }).getAttribute('href'))
-      .toBe('https://demo.simplesurgery.co');
-    within(promo).getAllByRole('link').forEach((link) => {
+  it('explains partial and self-declared inspections, and a problem saving', () => {
+    show({ status: 'partial', validation: { state: 'self_declared', selfDeclared: true, practice: { name: 'Riverbank' } } }, { saveProblem: 'Not saved: storage is full.' });
+    expect(screen.getByText('Some pages could not be read').closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByText('You confirmed this practice yourself')).toBeTruthy();
+    expect(screen.getByText('Not saved: storage is full.')).toBeTruthy();
+    expect(screen.queryByText('Saved in this browser')).toBeNull();
+  });
+
+  it('labels the Simple Surgery advert as one and makes no claim about its results', async () => {
+    const user = userEvent.setup();
+    show();
+    const promo = section('simple-surgery');
+    expect(promo.textContent).toContain('Advert from the maker of CAIP');
+    expect(promo.textContent).toMatch(/does not mean a website will pass this inspection/i);
+    expect(promo.textContent).not.toMatch(/already meets|legal minimum|WCAG/i);
+    expect(section('actions').textContent).not.toMatch(/Simple Surgery/i);
+    for (const link of within(promo).getAllByRole('link')) {
       expect(link.getAttribute('target')).toBe('_blank');
       expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-    });
-
-    // The block sits outside the analysis: it must not add a finding or an action.
-    expect(screen.getByText('Showing 4 of 4')).toBeTruthy();
-    const actions = document.querySelector('[data-report-section="actions"]');
-    expect(actions.textContent).not.toMatch(/Simple Surgery/i);
-
+    }
+    const free = within(promo).getByRole('link', { name: /Build your own for free/i });
+    expect(free.getAttribute('href')).toBe('https://www.simplesurgery.co/free');
     await user.click(free);
-    expect(trackSimpleSurgeryClick).toHaveBeenCalledWith({
-      destination: 'free',
-      scoreBand: 'Generally good',
-    });
+    expect(trackSimpleSurgeryClick).toHaveBeenCalledWith({ destination: 'free', scoreBand: 'Strong' });
   });
 
-  it('records report views, meaningful engagement, scroll milestones and section views once', () => {
+  it('records report views, engagement, scroll milestones and section views once, whatever the reviewer types', async () => {
     vi.useFakeTimers();
     let observerCallback;
     const observed = [];
@@ -254,26 +169,13 @@ describe('InspectionReport', () => {
       unobserve() {}
       disconnect() {}
     };
-    Object.defineProperty(document.documentElement, 'scrollHeight', {
-      configurable: true,
-      value: 2_000,
-    });
-    Object.defineProperty(window, 'innerHeight', {
-      configurable: true,
-      value: 1_000,
-    });
-    Object.defineProperty(window, 'scrollY', {
-      configurable: true,
-      writable: true,
-      value: 0,
-    });
-    const result = buildReport();
-
-    render(<InspectionReport report={result} />);
-
-    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('report_viewed', { report: result });
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 2_000 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1_000 });
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 0 });
+    show();
+    const { report } = trackPracticeAccessEvent.mock.calls.find(([type]) => type === 'report_viewed')[1];
     expect(observed.map((element) => element.dataset.reportSection)).toEqual(
-      expect.arrayContaining(['summary', 'categories', 'actions', 'findings', 'positives', 'limitations', 'pages']),
+      expect.arrayContaining(['summary', 'actions', 'comparison', 'findings', 'review', 'limitations', 'pages', 'simple-surgery']),
     );
 
     act(() => {
@@ -281,31 +183,20 @@ describe('InspectionReport', () => {
       window.scrollY = 250;
       fireEvent.scroll(window);
     });
-    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('report_engaged', {
-      report: result,
-      durationSeconds: 8,
-    });
-    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('scroll_depth', { report: result, scrollDepth: 25 });
+    expect(trackPracticeAccessEvent).toHaveBeenCalledWith('report_engaged', { report, durationSeconds: 8 });
 
+    fireEvent.click(screen.getByRole('checkbox', { name: /checked the site on a phone/i }));
     act(() => {
       window.scrollY = 1_000;
       fireEvent.scroll(window);
       fireEvent.scroll(window);
-    });
-    for (const scrollDepth of [25, 50, 75, 100]) {
-      expect(trackPracticeAccessEvent).toHaveBeenCalledWith('scroll_depth', { report: result, scrollDepth });
-      expect(trackPracticeAccessEvent.mock.calls.filter(([type, details]) => (
-        type === 'scroll_depth' && details.scrollDepth === scrollDepth
-      ))).toHaveLength(1);
-    }
-
-    const summary = observed.find((element) => element.dataset.reportSection === 'summary');
-    act(() => {
+      const summary = observed.find((element) => element.dataset.reportSection === 'summary');
       observerCallback([{ target: summary, isIntersecting: true, intersectionRatio: 0.5 }]);
       observerCallback([{ target: summary, isIntersecting: true, intersectionRatio: 1 }]);
     });
-    expect(trackPracticeAccessEvent.mock.calls.filter(([type, details]) => (
-      type === 'section_viewed' && details.section === 'summary'
-    ))).toHaveLength(1);
+    const calls = (type, match = () => true) => trackPracticeAccessEvent.mock.calls.filter(([name, details]) => name === type && match(details));
+    for (const depth of [25, 50, 75, 100]) expect(calls('scroll_depth', (details) => details.scrollDepth === depth)).toHaveLength(1);
+    expect(calls('section_viewed', (details) => details.section === 'summary')).toHaveLength(1);
+    expect(calls('report_viewed')).toHaveLength(1);
   });
 });

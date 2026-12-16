@@ -22,6 +22,8 @@ export const PRACTICE_ACCESS_FEEDBACK_SCROLL_PX = 320;
 
 const SESSION_DISMISS_PREFIX = 'caip.practiceAccess.feedback.dismissed.v1';
 const MAX_FEEDBACK_LENGTH = 2_000;
+// Someone rating checks or writing notes is never interrupted.
+const WORKING_AREAS = '[data-report-section="findings"], [data-report-section="review"]';
 
 const safeStorageRead = (storage, key) => {
   try {
@@ -193,7 +195,7 @@ function FeedbackDialog({ report, onDismiss, onCompleted }) {
             Was this report useful?
           </h2>
           <p id="practice-access-feedback-description" className="mt-2 text-sm leading-relaxed text-slate-600">
-            One quick, anonymous rating helps us improve the Practice Access Inspector.
+            One quick, anonymous rating helps us improve the Practice Website Inspector.
           </p>
         </div>
 
@@ -317,11 +319,12 @@ export default function PracticeAccessFeedbackPrompt({ report }) {
   const dwellReadyRef = useRef(false);
   const scrollReadyRef = useRef(false);
   const stoppedRef = useRef(false);
+  const workingRef = useRef(false);
   const inspectionId = String(report?.inspectionId || report?.normalizedUrl || 'report').slice(0, 160);
   const sessionDismissKey = `${SESSION_DISMISS_PREFIX}:${inspectionId}`;
 
   const tryOpen = useCallback(() => {
-    if (stoppedRef.current || !dwellReadyRef.current || !scrollReadyRef.current) return;
+    if (stoppedRef.current || !dwellReadyRef.current || !scrollReadyRef.current || workingRef.current) return;
     if (safeStorageRead(window.localStorage, PRACTICE_ACCESS_FEEDBACK_STATE_KEY)) return;
     if (safeStorageRead(window.sessionStorage, sessionDismissKey)) return;
     stoppedRef.current = true;
@@ -351,10 +354,16 @@ export default function PracticeAccessFeedbackPrompt({ report }) {
       tryOpen();
     };
 
+    const noteWork = (event) => { workingRef.current = Boolean(event.target?.closest?.(WORKING_AREAS)); };
+
     window.addEventListener('scroll', handleScroll, { passive: true });
+    document.addEventListener('pointerdown', noteWork);
+    document.addEventListener('focusin', noteWork);
     return () => {
       window.clearTimeout(dwellTimer);
       window.removeEventListener('scroll', handleScroll);
+      document.removeEventListener('pointerdown', noteWork);
+      document.removeEventListener('focusin', noteWork);
     };
   }, [sessionDismissKey, tryOpen]);
 

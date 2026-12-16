@@ -163,7 +163,7 @@ describe('Admin dashboard reporting', () => {
     const local = screen.getByRole('region', { name: 'Local tool activity' });
     const row = within(local).getByRole('row', { name: /GSF Report/ });
     expect(within(row).getAllByRole('cell')[0].textContent).toBe('1');
-    await user.click(screen.getByRole('button', { name: /^Practice Access Inspector/ }));
+    await user.click(screen.getByRole('button', { name: /^Practice Website Inspector/ }));
     await screen.findByText(
       'Uses the dashboard reporting period. National organisation filters do not apply to inspector events.',
     );

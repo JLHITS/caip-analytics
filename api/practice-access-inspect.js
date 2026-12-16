@@ -15,7 +15,8 @@ import {
 import { canonicalWebsiteHost, normalizeSubmittedUrl } from './_lib/practiceAccess/urlSafety.js';
 
 const REPORT_CACHE_TTL_MS = 6 * 60 * 60_000;
-const LOCK_TTL_MS = 4 * 60_000;
+const OVERALL_DEADLINE_MS = 240_000;
+const LOCK_TTL_MS = 5 * 60_000;
 const LOCK_RELEASE_TIMEOUT_MS = 5_000;
 const MAX_BODY_BYTES = 12_000;
 
@@ -253,11 +254,15 @@ export function createPracticeAccessHandler({
     let submitted;
     let odsCode;
     let selfVerification;
+    let fresh;
     try {
       body = parseRequestBody(req);
       submitted = normalizeSubmittedUrl(body.url);
       odsCode = body.odsCode ? normalizeOdsCode(body.odsCode) : '';
       selfVerification = parseSelfVerification(body.selfVerification);
+      // A re-audit needs the site as it is now, not a report from this morning.
+      // It still uses the site's hourly crawl allowance.
+      fresh = body.fresh === true;
       if (body.odsCode && !odsCode) {
         throw new InspectorError('Enter a valid ODS code using 3 to 10 letters or numbers.', {
           code: 'invalid_ods_code', status: 400,
@@ -285,7 +290,7 @@ export function createPracticeAccessHandler({
       controller.abort(new InspectorError('The inspection reached its overall time limit.', {
         code: 'inspection_deadline', status: 504, retryable: true,
       }));
-    }, 150_000);
+    }, OVERALL_DEADLINE_MS);
     deadline.unref?.();
     const onClientAbort = () => {
       if (!res.writableEnded) controller.abort(new DOMException('The client disconnected.', 'AbortError'));
@@ -315,7 +320,7 @@ export function createPracticeAccessHandler({
           return;
         }
 
-        const cached = await awaitWithSignal(store.getCachedReport(cacheKey), controller.signal);
+        const cached = fresh ? null : await awaitWithSignal(store.getCachedReport(cacheKey), controller.signal);
         if (cached && (!cached.normalizedUrl || cachedReportMatchesUrl(cached, submitted))) {
           beginNdjson(res);
           streamed = true;
@@ -387,7 +392,7 @@ export function createPracticeAccessHandler({
           const finalHost = canonicalWebsiteHost(new URL(finalUrl).hostname);
           if (finalHost === activeHost) return null;
           const finalCacheKey = publicCacheKey(`${RULE_SET_VERSION}|${finalHost}|${odsCode || '-'}`);
-          const finalCached = await awaitWithSignal(store.getCachedReport(finalCacheKey), controller.signal);
+          const finalCached = fresh ? null : await awaitWithSignal(store.getCachedReport(finalCacheKey), controller.signal);
           activeHost = finalHost;
           cacheKey = finalCacheKey;
           lockKey = `inspection-${cacheKey}`;
@@ -455,7 +460,7 @@ export function createPracticeAccessHandler({
               code: 'domain_rate_limited',
               status: 429,
               retryable: true,
-              publicMessage: 'A recent inspection already used the fresh-crawl allowance for the resolved website. Please try again later.',
+              publicMessage: 'This website has been checked several times in the last hour. Please try again later.',
             });
           }
         },
@@ -512,7 +517,7 @@ export function createPracticeAccessHandler({
         pagesSucceeded: report.pages?.succeeded || 0,
         pageFailures: report.pages?.failed || 0,
         actionableFindings: (report.findings || []).filter((finding) => (
-          finding.status === 'significant_issue' || finding.status === 'needs_attention'
+          finding.status === 'inadequate' || finding.status === 'fail'
         )).length,
         durationMs: now() - startedAt,
       });

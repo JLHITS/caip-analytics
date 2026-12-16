@@ -48,7 +48,7 @@ describe('National maintenance splash', () => {
     const user = userEvent.setup();
     const { onSelectTool, onGoHome } = renderSplash();
 
-    await user.click(screen.getByRole('button', { name: /Practice Access Inspector/i }));
+    await user.click(screen.getByRole('button', { name: /Practice Website Inspector/i }));
     expect(onSelectTool).toHaveBeenCalledWith({ dataSource: 'practice-access', mainTab: 'inspector' });
 
     await user.click(screen.getByRole('button', { name: /Triage Analysis/i }));

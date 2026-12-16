@@ -95,7 +95,7 @@ test('inspection limits combine IP/client/domain limits without retaining raw id
   });
   assert.equal(result.allowed, true);
   assert.equal(calls.length, 3);
-  assert.deepEqual(calls.map((call) => call.limit), [5, 10, 2]);
+  assert.deepEqual(calls.map((call) => call.limit), [12, 30, 4]);
   assert.equal(calls.every((call) => /^[a-f0-9]{64}$/.test(call.key)), true);
   assert.equal(calls.some((call) => call.key.includes('203.0.113.8')), false);
   assert.notEqual(hmacKey('ip', '203.0.113.8', 'salt-one'), hmacKey('ip', '203.0.113.8', 'salt-two'));

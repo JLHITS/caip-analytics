@@ -267,11 +267,13 @@ export async function consumeInspectionLimits(store, {
   includeClient = true,
   salt = process.env.PRACTICE_ACCESS_RATE_LIMIT_SALT,
 }) {
+  // Many NHS staff share one address, and a facilitator may audit a whole
+  // network in a session. The per-website limit is what protects practices.
   const subjects = includeClient ? [
-    { scope: 'ip', value: ip || 'unknown', limit: 5, windowMs: 15 * 60_000 },
-    { scope: 'client', value: `${ip || 'unknown'}|${String(userAgent || '').slice(0, 300)}`, limit: 10, windowMs: 60 * 60_000 },
+    { scope: 'ip', value: ip || 'unknown', limit: 12, windowMs: 15 * 60_000 },
+    { scope: 'client', value: `${ip || 'unknown'}|${String(userAgent || '').slice(0, 300)}`, limit: 30, windowMs: 60 * 60_000 },
   ] : [];
-  if (freshScan) subjects.push({ scope: 'domain', value: domain, limit: 2, windowMs: 60 * 60_000 });
+  if (freshScan) subjects.push({ scope: 'domain', value: domain, limit: 4, windowMs: 60 * 60_000 });
 
   for (const subject of subjects) {
     const key = hmacKey(subject.scope, subject.value, salt);

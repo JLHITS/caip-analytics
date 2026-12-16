@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { normalizeDiscoveredUrl, isSameWebsite } from './urlSafety.js';
+import { readPageStructure, wordCount } from './pageStructure.js';
+import { topicRank } from './topics.js';
 
 const MAX_TEXT_CHARS = 120_000;
-const MAX_LINKS = 250;
 const MAX_HEADINGS = 80;
 const MAX_FORMS = 20;
 
@@ -21,35 +22,18 @@ function spacedNodeText(nodes, max = 500) {
   return clean(segments.join(' '), max);
 }
 
-const ROUTE_PATTERNS = Object.freeze({
+// Wording that shows a page belongs to a GP practice. The practice matcher uses
+// these to reject unrelated websites; the audit reads sections and links instead.
+const SERVICE_PATTERNS = Object.freeze({
   appointments: /\b(?:book|make|request|cancel|change)\b.{0,35}\bappointment|\bappointments?\b/i,
-  telephone: /\b(?:call|phone|telephone|ring)\s+(?:(?:the|our|your)\s+)?(?:practice|surgery|reception|us)\b|\b(?:telephone|phone)(?: number)?\b|\b(?:call|phone|telephone|ring)(?: us)?(?: on)?\s+(?:\+44|0\d)|\btel:/i,
-  reception: /\breception(?:ist)?\b|\bfront desk\b/i,
-  walkIn: /\bwalk[ -]?in\b|\bin person\b|\bvisit (?:the )?(?:practice|surgery|reception)\b/i,
-  onlineConsultation: /\bonline consult|\beconsult\b|\bklinikk\b|\baccu?rx\b|\bpatchs\b|\bcontact us online\b/i,
-  nhsApp: /\bnhs app\b/i,
+  onlineConsultation: /\bonline consult|\be-?consult\b|\bklinik\b|\baccu?rx\b|\bpatchs\b|\banima\b|\bcontact us online\b/i,
   prescriptions: /\brepeat prescription|\border.{0,20}\bmedicine|\bprescriptions?\b/i,
   registration: /\bregister(?:ing|ed)?\b|\bnew patients?\b|\bjoin (?:the|our) practice\b/i,
-  catchment: /\bcatchment\b|\bpractice boundary\b|\barea (?:we )?cover\b|\bout of area\b/i,
   urgent: /\burgent\b|\bemergency\b|\bcall 999\b|\bnhs 111\b|\bout[ -]?of[ -]?hours\b/i,
   homeVisit: /\bhome visits?\b/i,
   testResults: /\btest results?\b/i,
   referrals: /\breferrals?\b|\brefer(?:red|ral)?\b/i,
-  certificates: /\bsick (?:note|certificate)\b|\bfit note\b|\bmedical certificate\b/i,
-  vaccinations: /\bvaccin(?:e|es|ation|ations)\b|\bimmuni[sz](?:e|ed|ation|ations)\b/i,
-  complaints: /\bcomplaints?\b|\bfeedback\b/i,
-  openingHours: /\bopening (?:hours|times)\b|\bwhen we are open\b/i,
-  accessibility: /\baccessibility statement\b|\baccessible\b/i,
-  languageHelp: /\binterpreter\b|\btranslation\b|\btranslate\b|\bother languages?\b|\benglish is not your first language\b/i,
-  digitalHelp: /\bdigital help\b|\bhelp (?:to|with) (?:use|using)\b|\bnot (?:online|use the internet)\b|\boffline\b/i,
-  privacy: /\bprivacy (?:notice|policy)\b|\bdata protection\b/i,
-  cookies: /\bcookie (?:notice|policy|settings)\b/i,
 });
-
-const PRIORITY_TERMS = [
-  'appointment', 'contact', 'opening', 'urgent', 'out of hours', 'register', 'new patient',
-  'prescription', 'online', 'accessibility', 'home visit', 'test result', 'referral', 'complaint',
-];
 
 function visibleText($) {
   $('script,style,template,noscript,iframe,object,embed,svg,canvas').remove();
@@ -59,27 +43,6 @@ function visibleText($) {
   // separator (for example `AppointmentsRepeat Prescriptions`). Joining text
   // nodes explicitly preserves word boundaries needed by deterministic rules.
   return spacedNodeText(roots, MAX_TEXT_CHARS);
-}
-
-function contextualMatches(text, pattern, max = 4) {
-  const source = String(text || '');
-  const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
-  const results = [];
-  for (const match of source.matchAll(global)) {
-    const start = Math.max(0, match.index - 80);
-    const end = Math.min(source.length, match.index + match[0].length + 120);
-    results.push(clean(source.slice(start, end), 260));
-    if (results.length >= max) break;
-  }
-  return unique(results);
-}
-
-function classifyLink(label, url) {
-  const value = `${label} ${url.pathname}`.toLowerCase();
-  for (const term of PRIORITY_TERMS) {
-    if (value.includes(term)) return term.replace(/\s+/g, '_');
-  }
-  return 'other';
 }
 
 export function extractPage(html, pageUrl, { status = 200, headers = {}, tls = null } = {}) {
@@ -95,24 +58,9 @@ export function extractPage(html, pageUrl, { status = 200, headers = {}, tls = n
     text: spacedNodeText([element], 300),
   })).get().filter((heading) => heading.text);
   const h1Count = headings.filter((heading) => heading.level === 1).length;
-
-  const links = [];
-  $('a[href]').slice(0, MAX_LINKS * 2).each((_, element) => {
-    if (links.length >= MAX_LINKS) return false;
-    const label = spacedNodeText([element], 240)
-      || clean($(element).attr('aria-label') || $(element).attr('title'), 240);
-    const discovered = normalizeDiscoveredUrl($(element).attr('href'), url, { forCrawl: false });
-    if (!discovered) return undefined;
-    const crawlUrl = normalizeDiscoveredUrl(discovered.toString(), url, { forCrawl: true });
-    links.push({
-      url: discovered.toString(),
-      crawlable: Boolean(crawlUrl),
-      label,
-      sameSite: isSameWebsite(url, discovered),
-      kind: classifyLink(label, discovered),
-    });
-    return undefined;
-  });
+  // Read the structure before hidden elements are stripped out for plain text.
+  const structure = readPageStructure($, url, String(html || ''));
+  const { links } = structure;
 
   const forms = $('form').slice(0, MAX_FORMS).map((_, form) => {
     const element = $(form);
@@ -129,22 +77,12 @@ export function extractPage(html, pageUrl, { status = 200, headers = {}, tls = n
 
   const bodyText = visibleText($);
   const lowerText = bodyText.toLowerCase();
-  const paragraphs = $('p').map((_, element) => spacedNodeText([element], 5_000)).get().filter(Boolean);
-  const words = bodyText.match(/[\p{L}\p{N}'’-]+/gu) || [];
-  const sentences = bodyText.split(/[.!?]+(?:\s|$)/).map((value) => value.trim()).filter(Boolean);
   const postcodes = extractPostcodes(bodyText).slice(0, 20);
   const phones = unique((bodyText.match(/(?:\+44\s?\d|\b0\d)(?:[\s().-]*\d){8,11}\b/g) || [])
     .map((value) => clean(value, 40)).slice(0, 20));
   const publishedOdsCodes = unique([...bodyText.matchAll(/\bODS(?: code)?\s*[:#-]?\s*([A-Z0-9]{3,10})\b/gi)]
     .map((match) => upperCase(match[1])).slice(0, 10));
-  const signals = Object.fromEntries(Object.entries(ROUTE_PATTERNS).map(([key, pattern]) => [key, pattern.test(bodyText)]));
-  const snippets = Object.fromEntries(Object.entries(ROUTE_PATTERNS).map(([key, pattern]) => [key, contextualMatches(bodyText, pattern)]));
-
-  const openingTimeSnippets = contextualMatches(bodyText, /\b(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b.{0,100}\b(?:[01]?\d|2[0-3])[:.]\d{2}\b/i, 8);
-  const coreHoursMentioned = openingTimeSnippets.some((snippet) => (
-    /\b(?:08[:.]?00|8[:.]?00|8am)\b/i.test(snippet)
-    && /\b(?:18[:.]?30|6[:.]?30\s*pm)\b/i.test(snippet)
-  ));
+  const signals = Object.fromEntries(Object.entries(SERVICE_PATTERNS).map(([key, pattern]) => [key, pattern.test(bodyText)]));
 
   return {
     url: url.toString(),
@@ -162,16 +100,19 @@ export function extractPage(html, pageUrl, { status = 200, headers = {}, tls = n
     phones,
     publishedOdsCodes,
     signals,
-    snippets,
-    openingTimeSnippets,
-    coreHoursMentioned,
+    sections: structure.sections,
+    blocks: structure.blocks,
+    menus: structure.menus,
+    menuButton: structure.menuButton,
+    search: structure.search,
+    overlays: structure.overlays,
+    design: structure.design,
+    logoLinksHome: structure.logoLinksHome,
+    telephoneLinks: structure.telephoneLinks,
     text: bodyText,
     textLower: lowerText,
     metrics: {
-      wordCount: words.length,
-      sentenceCount: sentences.length,
-      averageSentenceWords: sentences.length ? Math.round((words.length / sentences.length) * 10) / 10 : 0,
-      longParagraphs: paragraphs.filter((paragraph) => paragraph.split(/\s+/).length > 120).length,
+      wordCount: wordCount(bodyText),
       linkCount: links.length,
       formCount: forms.length,
     },
@@ -199,10 +140,10 @@ export function extractPostcodes(text) {
   return unique((String(text || '').match(POSTCODE_PATTERN) || []).map((value) => upperCase(value)));
 }
 
+// Lower is sooner: the most important patient task first, shallow pages first.
 export function linkPriority(link) {
-  const index = PRIORITY_TERMS.findIndex((term) => link.kind === term.replace(/\s+/g, '_'));
   const depthPenalty = new URL(link.url).pathname.split('/').filter(Boolean).length;
-  return (index < 0 ? 100 : index * 5) + Math.min(20, depthPenalty);
+  return topicRank(link.kind) * 5 + Math.min(20, depthPenalty);
 }
 
 export function prioritizedSameSiteLinks(page, rootUrl) {
@@ -210,5 +151,3 @@ export function prioritizedSameSiteLinks(page, rootUrl) {
     .filter((link) => link.sameSite && link.crawlable && isSameWebsite(link.url, rootUrl))
     .sort((left, right) => linkPriority(left) - linkPriority(right) || left.url.localeCompare(right.url));
 }
-
-export { ROUTE_PATTERNS };
