@@ -1,35 +1,46 @@
-import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import HomeTiles from '../src/components/ui/HomeTiles.jsx';
+import PracticeAccessInspector from '../src/components/practice-access/PracticeAccessInspector.jsx';
+import { inspectPracticeWebsite } from '../src/utils/practiceAccessClient.js';
 
-const renderHome = (overrides = {}) => {
-  const props = {
-    onSelectTool: vi.fn(),
-    disclaimerAccepted: true,
-    onAcceptDisclaimer: vi.fn(),
-    onLearnMore: vi.fn(),
-    onOpenTestimonial: vi.fn(),
-    ...overrides,
-  };
-  render(<HomeTiles {...props} />);
-  return props;
+vi.mock('../src/firebase/config', () => ({ trackEvent: vi.fn() }));
+vi.mock('../src/utils/localToolAnalytics', () => ({
+  LOCAL_TOOL_IDS: { PRACTICE_ACCESS: 'practice_access' },
+  trackLocalToolEvent: vi.fn(),
+}));
+vi.mock('../src/utils/practiceAccessAnalytics', async importOriginal => ({
+  ...await importOriginal(),
+  trackPracticeAccessEvent: vi.fn(),
+}));
+vi.mock('../src/utils/practiceAccessClient', async importOriginal => ({
+  ...await importOriginal(),
+  inspectPracticeWebsite: vi.fn(),
+}));
+
+const openInspector = async (user) => {
+  const onSelectTool = vi.fn();
+  const { rerender } = render(<HomeTiles disclaimerAccepted onSelectTool={onSelectTool} />);
+  const card = screen.getByRole('button', { name: /Practice Website Inspector/ });
+  expect(card.textContent).toMatch(/50 usability standards/);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  await user.click(card);
+  expect(onSelectTool).toHaveBeenCalledExactlyOnceWith({ dataSource: 'practice-access', mainTab: 'inspector' });
+  rerender(<PracticeAccessInspector />);
+  expect(inspectPracticeWebsite).not.toHaveBeenCalled();
 };
 
-describe('Practice Website Inspector home panel', () => {
+describe('Practice Website Inspector from home', () => {
   it('has a labelled URL field, reassurance and an associated validation error', async () => {
     const user = userEvent.setup();
-    renderHome();
-
-    const region = screen.getByRole('region', { name: 'Practice Website Inspector' });
-    expect(region).toBeTruthy();
-    expect(screen.getByText('Website audit tool')).toBeTruthy();
+    await openInspector(user);
+    expect(screen.getByRole('heading', { name: 'Practice Website Inspector' })).toBeTruthy();
     expect(screen.getByText(/only checks publicly available website pages/i)).toBeTruthy();
 
     const input = screen.getByRole('textbox', { name: 'Enter your GP practice website' });
-    expect(input.getAttribute('type')).toBe('url');
+    expect(input.getAttribute('inputmode')).toBe('url');
     await user.click(screen.getByRole('button', { name: 'Inspect website' }));
 
     const alert = screen.getByRole('alert');
@@ -38,41 +49,16 @@ describe('Practice Website Inspector home panel', () => {
     expect(input.getAttribute('aria-describedby')).toContain(alert.id);
   });
 
-  it('opens the inspector with a trimmed public URL using keyboard form submission', async () => {
+  it('submits a trimmed public URL by keyboard from the dedicated tool', async () => {
     const user = userEvent.setup();
-    const props = renderHome();
+    await openInspector(user);
+    inspectPracticeWebsite.mockReturnValueOnce(new Promise(() => {}));
     const input = screen.getByRole('textbox', { name: 'Enter your GP practice website' });
 
     await user.type(input, '  examplepractice.nhs.uk  ');
     await user.keyboard('{Enter}');
 
-    expect(props.onSelectTool).toHaveBeenCalledTimes(1);
-    expect(props.onSelectTool).toHaveBeenCalledWith({
-      dataSource: 'practice-access',
-      mainTab: 'inspector',
-      initialUrl: 'examplepractice.nhs.uk',
-    });
-  });
-
-  it('keeps the inspector unavailable until the shared disclaimer is accepted', () => {
-    renderHome({ disclaimerAccepted: false });
-
-    const input = screen.getByRole('textbox', { name: 'Enter your GP practice website' });
-    const submit = screen.getByRole('button', { name: 'Inspect website' });
-    expect(input.disabled).toBe(true);
-    expect(submit.disabled).toBe(true);
-    expect(screen.getByRole('button', { name: 'I understand' })).toBeTruthy();
-  });
-
-  it('uses a stacked mobile form with full-size accessible controls before the small breakpoint', () => {
-    renderHome();
-
-    const input = screen.getByRole('textbox', { name: 'Enter your GP practice website' });
-    const submit = screen.getByRole('button', { name: 'Inspect website' });
-    const controls = input.parentElement;
-    expect(controls.classList.contains('flex-col')).toBe(true);
-    expect(controls.classList.contains('sm:flex-row')).toBe(true);
-    expect(input.classList.contains('min-h-11')).toBe(true);
-    expect(submit.classList.contains('min-h-11')).toBe(true);
+    expect(inspectPracticeWebsite).toHaveBeenCalledOnce();
+    expect(inspectPracticeWebsite.mock.calls[0][0].url).toBe('examplepractice.nhs.uk');
   });
 });

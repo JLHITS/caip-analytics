@@ -63,10 +63,9 @@ import AboutModal from './components/modals/AboutModal';
 import Toast from './components/ui/Toast';
 import ImportButton from './components/ui/ImportButton';
 import PracticeLookup from './components/ui/PracticeLookup';
-import HomeTiles from './components/ui/HomeTiles';
+import HomePage from './components/home/HomePage';
 import PracticeAccessInspector from './components/practice-access/PracticeAccessInspector';
 import GPRunnerGame, { GPManIcon } from './components/ui/GPRunnerGame';
-import HomeNewsSubscribe from './components/ui/HomeNewsSubscribe';
 import NationalMaintenanceSplash from './components/ui/NationalMaintenanceSplash';
 import NationalDemandCapacity from './components/NationalDemandCapacity';
 import TriageSlotAnalysis from './components/TriageSlotAnalysis';
@@ -266,8 +265,11 @@ export default function App() {
   const handleSelectTool = useCallback(({ dataSource: ds, mainTab: mt, initialUrl = '' }) => {
     if (ds === 'practice-access') {
       setInitialPracticeAccessUrl(initialUrl);
-      window.history.pushState(null, '', PRACTICE_WEBSITE_INSPECTOR_PATH);
+      if (!isPracticeAccessRoute(window.location.pathname)) {
+        window.history.pushState(null, '', PRACTICE_WEBSITE_INSPECTOR_PATH);
+      }
     }
+    window.scrollTo(0, 0);
     setDataSource(ds);
     setMainTab(mt);
     trackDataSourceSelected(ds);
@@ -2424,7 +2426,25 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-800 pb-20">
+    <div className={dataSource ? 'min-h-screen bg-slate-50 font-sans text-slate-800 pb-20' : ''}>
+      {!dataSource ? (
+        <HomePage
+          disclaimerAccepted={disclaimerAccepted}
+          nationalMaintenance={NATIONAL_MAINTENANCE}
+          latestExtract={LATEST_NATIONAL_EXTRACT}
+          onAcceptDisclaimer={() => {
+            setDisclaimerAccepted(true);
+            localStorage.setItem('caip-disclaimer-accepted', 'true');
+            trackDisclaimerAccepted();
+          }}
+          onLearnMore={() => setShowAbout(true)}
+          onOpenTestimonial={() => setShowTestimonial(true)}
+          onOpenFeedback={() => setShowFeedback(true)}
+          onOpenProcessing={() => setShowProcessingInfo(true)}
+          onPlay={() => setShowGame(true)}
+          onSelectTool={handleSelectTool}
+        />
+      ) : (
       <header className="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-sm/50 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <button
@@ -2543,28 +2563,9 @@ export default function App() {
           </div>
         </div>
       </header>
+      )}
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 print:hidden">
-        {/* INTRO SPLASH PAGE - Choose tool */}
-        {!dataSource && (
-          <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <HomeTiles
-              disclaimerAccepted={disclaimerAccepted}
-              nationalMaintenance={NATIONAL_MAINTENANCE}
-              onAcceptDisclaimer={() => {
-                setDisclaimerAccepted(true);
-                localStorage.setItem('caip-disclaimer-accepted', 'true');
-                trackDisclaimerAccepted();
-              }}
-              onLearnMore={() => setShowAbout(true)}
-              onOpenTestimonial={() => setShowTestimonial(true)}
-              onSelectTool={handleSelectTool}
-            />
-
-            <HomeNewsSubscribe />
-          </div>
-        )}
-
+      <main className={dataSource ? 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 print:hidden' : 'hidden'}>
         {/* Back-to-home bar — replaces the old two-level tab navigation */}
         {dataSource && (
           <div className="flex items-center justify-between gap-3 mb-6" data-html2canvas-ignore="true">

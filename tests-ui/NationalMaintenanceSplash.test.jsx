@@ -79,9 +79,10 @@ describe('Home hero tile during maintenance', () => {
   it('advertises the tool normally when maintenance is off', () => {
     renderHome();
 
-    expect(screen.getByText('Featured')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Demand & Capacity' })).toBeTruthy();
     expect(screen.queryByText('Under maintenance')).toBeNull();
-    expect(screen.getByText('CAIP AI Analysis')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open dashboard' })).toBeTruthy();
+    expect(screen.getByText(/tailored AI analysis/i)).toBeTruthy();
   });
 
   it('flags maintenance and still leads to the splash', async () => {
@@ -89,11 +90,11 @@ describe('Home hero tile during maintenance', () => {
     const { onSelectTool } = renderHome({ nationalMaintenance: true });
 
     expect(screen.getByText('Under maintenance')).toBeTruthy();
-    expect(screen.queryByText('Featured')).toBeNull();
-    // Feature pills would over-promise while the datasets are offline.
-    expect(screen.queryByText('CAIP AI Analysis')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open dashboard' })).toBeNull();
+    expect(screen.queryByText(/tailored AI analysis/i)).toBeNull();
+    expect(screen.getByRole('button', { name: /Practice Website Inspector/i })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: /Under maintenance/i }));
+    await user.click(screen.getByRole('button', { name: /View maintenance details/i }));
     expect(onSelectTool).toHaveBeenCalledWith({ dataSource: 'national', mainTab: 'demand-capacity' });
   });
 });
