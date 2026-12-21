@@ -21,6 +21,7 @@ import {
   Filler,
 } from 'chart.js';
 import Card from './ui/Card';
+import ToolHeading from './ui/ToolHeading';
 import FollowUpGuideModal from './modals/FollowUpGuideModal';
 import rptFileUrl from '../assets/FollowUpRatesReportS1.rpt?url';
 import { trackEvent } from '../firebase/config';
@@ -350,15 +351,9 @@ export default function FollowUpAnalysis() {
   if (!data) {
     return (
       <div className="space-y-6 max-w-4xl mx-auto">
-        <Card className="bg-gradient-to-r from-emerald-50 via-teal-50 to-cyan-50 border-2 border-emerald-200">
-          <div className="text-center py-4">
-            <Users className="mx-auto text-emerald-600 mb-3" size={48} />
-            <h2 className="text-2xl font-bold text-slate-800">Follow Up Rate Analysis</h2>
-            <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
-              See clinician follow-up patterns and identify outliers in patient re-attendance and continuity.
-            </p>
-          </div>
-        </Card>
+        <ToolHeading tool="followup" title="Follow Up Rate Analysis">
+          See clinician follow-up patterns and identify outliers in patient re-attendance and continuity.
+        </ToolHeading>
 
         <Card>
           <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
@@ -448,67 +443,63 @@ export default function FollowUpAnalysis() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <Card className="bg-gradient-to-r from-emerald-50 via-teal-50 to-cyan-50 border-2 border-emerald-200">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-slate-800">Follow Up Rate Analysis</h2>
-            <p className="text-sm text-slate-600">
-              {data.orgName && <span className="font-medium">{data.orgName} | </span>}
-              {data.totalAppointments.toLocaleString()} appointments | {data.totalPatients.toLocaleString()} patients | {data.doctors.length} GPs
-              {fileNames.length > 1 && <span className="text-slate-400"> | {fileNames.length} files merged</span>}
-            </p>
-            <p className="text-xs text-slate-400 mt-1">
-              {formatDate(data.dateRange.start)} to {formatDate(data.dateRange.end)}
-            </p>
+      <ToolHeading tool="followup" title="Follow Up Rate Analysis" actions={
+        <>
+          {/* Timeframe selector */}
+          <div className="flex bg-white rounded-lg border border-slate-200 p-0.5">
+            {TIMEFRAME_OPTIONS.map(opt => (
+              <button
+                key={opt.id}
+                onClick={() => { setTimeframe(opt.id); trackEvent('followup_timeframe_changed', { timeframe: opt.id }); }}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                  timeframe === opt.id
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-800'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
-          <div className="flex items-center gap-3">
-            {/* Timeframe selector */}
-            <div className="flex bg-white rounded-lg border border-slate-200 p-0.5">
-              {TIMEFRAME_OPTIONS.map(opt => (
-                <button
-                  key={opt.id}
-                  onClick={() => { setTimeframe(opt.id); trackEvent('followup_timeframe_changed', { timeframe: opt.id }); }}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                    timeframe === opt.id
-                      ? 'bg-emerald-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-800'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <label className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 text-xs font-medium text-slate-600">
-              <Upload size={14} />
-              New File(s)
-              <input type="file" accept=".csv" multiple onChange={handleFileUpload} className="hidden" />
-            </label>
-            <button
-              onClick={exportToPDF}
-              disabled={exporting}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 text-xs font-medium text-slate-600 disabled:opacity-50"
-            >
-              {exporting ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
-              {exporting ? 'Exporting...' : 'Export PDF'}
-            </button>
-            <button
-              onClick={() => {
-                setShowGuide(true);
-                trackLocalToolEvent({
-                  tool: LOCAL_TOOL_IDS.FOLLOW_UP,
-                  action: 'guide_opened',
-                  eventName: 'followup_guide_opened',
-                  surface: 'analysis',
-                });
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 text-xs font-medium text-blue-600"
-              title="How to get this data"
-            >
-              <HelpCircle size={14} />
-            </button>
-          </div>
-        </div>
-      </Card>
+          <label className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 text-xs font-medium text-slate-600">
+            <Upload size={14} />
+            New File(s)
+            <input type="file" accept=".csv" multiple onChange={handleFileUpload} className="hidden" />
+          </label>
+          <button
+            onClick={exportToPDF}
+            disabled={exporting}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 text-xs font-medium text-slate-600 disabled:opacity-50"
+          >
+            {exporting ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
+            {exporting ? 'Exporting...' : 'Export PDF'}
+          </button>
+          <button
+            onClick={() => {
+              setShowGuide(true);
+              trackLocalToolEvent({
+                tool: LOCAL_TOOL_IDS.FOLLOW_UP,
+                action: 'guide_opened',
+                eventName: 'followup_guide_opened',
+                surface: 'analysis',
+              });
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 text-xs font-medium text-blue-600"
+            title="How to get this data"
+          >
+            <HelpCircle size={14} />
+          </button>
+        </>
+      }>
+        <p>
+          {data.orgName && <span className="font-medium">{data.orgName} | </span>}
+          {data.totalAppointments.toLocaleString()} appointments | {data.totalPatients.toLocaleString()} patients | {data.doctors.length} GPs
+          {fileNames.length > 1 && <span> | {fileNames.length} files merged</span>}
+        </p>
+        <p>
+          {formatDate(data.dateRange.start)} to {formatDate(data.dateRange.end)}
+        </p>
+      </ToolHeading>
 
       <div ref={analysisRef}>
       {/* Section Tabs */}

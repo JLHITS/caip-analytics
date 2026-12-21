@@ -10,7 +10,7 @@ import GameAnalytics from './GameAnalytics';
 import CaipMonthlyRuns, { AiModelPanel } from './CaipMonthlyRuns';
 import CachedAnalysisMonths from './CachedAnalysisMonths';
 const SystmOneTemplateCreator = lazy(() => import('./SystmOneTemplateCreator.jsx'));
-import logo from '../../assets/logo.png';
+import Brand from '../home/Brand';
 import {
   listAllAnalyses,
   deleteAllAnalysesForPractice,
@@ -759,18 +759,16 @@ const AdminPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="caip-shell">
       {/* Page header */}
-      <header className="bg-gradient-to-r from-slate-800 to-slate-900 text-white">
+      <header className="home-header">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="bg-white rounded-lg p-1.5 shrink-0">
-                <img src={logo} alt="CAIP.app" className="h-7 w-7 object-contain" />
-              </div>
+              <Brand compact />
               <div className="min-w-0">
                 <h1 className="text-lg sm:text-xl font-bold flex items-center gap-2">
-                  <Shield size={18} className="shrink-0" />
+                  <Shield size={18} className="shrink-0 text-teal-300" />
                   Admin
                 </h1>
                 <p className="text-xs text-white/70 truncate">
@@ -814,7 +812,7 @@ const AdminPage = () => {
                     key={group.id}
                     onClick={() => selectGroup(group.id)}
                     className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-lg transition-colors ${
-                      isActive ? 'bg-slate-50 text-slate-900' : 'text-white/70 hover:text-white hover:bg-white/10'
+                      isActive ? 'bg-[#f6f8fc] text-slate-900' : 'text-white/70 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     <GroupIcon size={15} />

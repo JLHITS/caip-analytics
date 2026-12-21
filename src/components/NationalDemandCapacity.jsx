@@ -2376,7 +2376,7 @@ const NationalDemandCapacity = ({
   );
 
   const sourceLinks = (
-    <div className={newView ? 'dc-sources' : 'mt-4 pt-3 border-t border-white/20 flex flex-wrap justify-center gap-4'}>
+    <div className={newView ? 'dc-sources' : 'dc-classic-sources'}>
       <a
         href="https://digital.nhs.uk/data-and-information/publications/statistical/appointments-in-general-practice"
         target="_blank"
@@ -2404,7 +2404,7 @@ const NationalDemandCapacity = ({
         className="inline-flex items-center gap-1.5 text-xs text-blue-100 hover:text-white transition-colors"
       >
         <Monitor size={12} />
-        Online Consultations Data
+        <span>Online Consultations<span className="hidden sm:inline"> Data</span></span>
         <ExternalLink size={10} />
       </a>
       <a
@@ -2429,8 +2429,6 @@ const NationalDemandCapacity = ({
       </a>
     </div>
   );
-
-  const Header = newView ? 'header' : Card;
 
   // ========================================
   // RENDER
@@ -2468,22 +2466,19 @@ const NationalDemandCapacity = ({
         <>
       {/* Main Content - Only shown after loading completes */}
       {/* Header with Practice Search - z-20 ensures dropdown overlays content below */}
-      <Header className={newView ? 'dc-header' : 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white relative z-20 overflow-visible'}>
+      <header className={newView ? 'tool-masthead dc-header' : 'tool-masthead dc-classic'}>
         <div className={newView ? 'contents' : 'flex flex-col lg:flex-row lg:items-center gap-4'}>
           {newView ? (
-            <div className="dc-tool-name"><Activity size={18} aria-hidden="true" />National demand &amp; capacity</div>
-          ) : <div className="flex-1">
-            <h2 className="text-2xl font-bold flex items-center gap-2">
-              <Activity size={28} />
-              National Demand & Capacity Analysis
-            </h2>
-            <p className="text-blue-100 mt-1">
-              Comprehensive analysis combining appointments, telephony, and online consultations
-            </p>
-          </div>}
+            <h1 className="dc-tool-name"><Activity size={18} aria-hidden="true" />National demand &amp; capacity</h1>
+          ) : (
+            <div className="dc-title flex-1">
+              <h1>National Demand <span>&amp;</span> Capacity</h1>
+              <p>Explore appointments, telephony, online consultations and workforce across England.</p>
+            </div>
+          )}
 
           {/* Timeframe + Share */}
-          <div className={newView ? 'dc-calendar' : 'flex flex-col sm:flex-row sm:items-center gap-3'}>
+          <div className={newView ? 'dc-calendar' : 'dc-period'}>
             <div className="flex items-center gap-2">
               <Calendar size={18} className="text-blue-200" />
               <select
@@ -2571,7 +2566,7 @@ const NationalDemandCapacity = ({
         <div className={newView ? 'dc-tools relative' : 'mt-4 relative'}>
           <div className="flex flex-col sm:flex-row sm:items-center gap-3">
             <div className="relative flex-1 min-w-0">
-              <Search size={18} className={`absolute left-3 top-1/2 -translate-y-1/2 ${newView ? 'text-slate-500' : 'text-blue-200'}`} />
+              <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -2586,14 +2581,14 @@ const NationalDemandCapacity = ({
                 }}
                 aria-label="Search practices and PCNs"
                 onKeyDown={event => { if (event.key === 'Escape') setShowSearchDropdown(false); }}
-                placeholder={newView ? 'Find a practice or PCN' : 'Search by practice name or ODS code...'}
-                className={newView ? 'dc-search' : 'w-full pl-10 pr-4 py-3 rounded-lg bg-white/20 text-white placeholder-blue-200 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50'}
+                placeholder={newView ? 'Find a practice or PCN' : 'Practice, PCN or ODS code'}
+                className="dc-search"
               />
               {searchQuery && (
                 <button
                   onClick={() => { setSearchQuery(''); setSearchResults([]); }}
                   aria-label="Clear search"
-                  className={`absolute right-3 top-1/2 -translate-y-1/2 ${newView ? 'text-slate-500' : 'text-blue-200 hover:text-white'}`}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900"
                 >
                   <X size={18} />
                 </button>
@@ -2615,7 +2610,7 @@ const NationalDemandCapacity = ({
           {showSearchDropdown && (searchResults.length > 0 || pcnSearchResults.length > 0 || (sharedBookmarks.length > 0 && searchQuery.length < 2)) && (
             <div
               ref={dropdownRef}
-              className="absolute z-50 w-full mt-2 bg-white rounded-lg shadow-xl max-h-80 overflow-y-auto border border-slate-200"
+              className="absolute z-50 w-full mt-2 bg-white text-slate-800 rounded-xl shadow-xl max-h-80 overflow-y-auto border border-slate-200"
             >
               {/* Bookmarked practices - show when not actively searching */}
               {searchQuery.length < 2 && sharedBookmarks.length > 0 && (
@@ -2724,7 +2719,7 @@ const NationalDemandCapacity = ({
 
         {/* Selected Practice / PCN Info */}
         {selectedPractice && (
-          <div className={newView ? 'contents' : 'mt-4 p-3 bg-white/10 rounded-lg flex flex-wrap items-center justify-between gap-2'}>
+          <div className={newView ? 'contents' : 'dc-classic-identity'}>
             {newView ? (
               <div className="dc-identity">
                 <h2>{selectedEntityForMonth.gpName}</h2>
@@ -2794,7 +2789,7 @@ const NationalDemandCapacity = ({
         )}
 
         {!newView && sourceLinks}
-      </Header>
+      </header>
 
       {appointmentSnapshotError && (
         <Card className="bg-red-50 border-red-200">
@@ -2932,28 +2927,16 @@ const NationalDemandCapacity = ({
             onClick={handleCAIPAnalysisClick}
             disabled={isCAIPAnalysisDisabled}
             aria-busy={isAiLoading}
-            className={`group relative w-full overflow-hidden rounded-xl px-5 py-5 text-left transition-all duration-300
-              ${isAiLoading
-                ? 'bg-gradient-to-r from-indigo-500/70 to-blue-500/70 cursor-wait'
-                : isCAIPAnalysisDisabled
-                  ? 'bg-slate-100 cursor-not-allowed'
-                  : hasExistingAnalysis
-                    ? 'bg-gradient-to-r from-green-600 to-emerald-600 shadow-lg shadow-green-500/25 hover:shadow-green-500/40'
-                    : 'bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 shadow-lg shadow-purple-500/25 hover:shadow-purple-500/40'
-              }`}
+            className="dc-analysis-button group relative w-full overflow-hidden rounded-2xl px-5 py-4 text-left transition-colors"
+            data-ready={hasExistingAnalysis}
             title={isAiLoading ? 'Analysis in progress — please wait' : caipAnalysisDisabledReason}
           >
-            {/* Animated sparkle background */}
-            {!isCAIPAnalysisDisabled && !hasExistingAnalysis && (
-              <div className="absolute inset-0 bg-gradient-to-r from-purple-400/20 via-pink-400/20 to-blue-400/20 animate-pulse" />
-            )}
-
             <div className="relative flex items-center gap-4">
               <div className={`flex-shrink-0 w-12 h-12 rounded-xl flex items-center justify-center ${isCAIPAnalysisDisabled && !isAiLoading ? 'bg-slate-200' : 'bg-white/20'}`}>
                 {isAiLoading || (workforceLoading && selectedPractice) ? (
                   <Loader2 size={24} className={`animate-spin ${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-400' : 'text-white'}`} />
                 ) : (
-                  <Sparkles size={24} className={`${isCAIPAnalysisDisabled && !isAiLoading ? 'text-slate-400' : 'text-white'} ${!isCAIPAnalysisDisabled && !hasExistingAnalysis ? 'animate-pulse' : ''}`} />
+                  <Sparkles size={24} className={isCAIPAnalysisDisabled ? 'text-slate-400' : 'text-teal-200'} />
                 )}
               </div>
 
@@ -2988,7 +2971,7 @@ const NationalDemandCapacity = ({
                   Working…
                 </span>
               ) : !isCAIPAnalysisDisabled && (
-                <span className="relative flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 text-sm font-semibold text-white group-hover:bg-white/25 transition-colors">
+                <span className="dc-analysis-action relative flex-shrink-0 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold">
                   {hasExistingAnalysis ? 'View' : 'Generate'}
                   <ChevronRight size={16} />
                 </span>
@@ -3046,18 +3029,18 @@ const NationalDemandCapacity = ({
           {/* Monthly scheduled analysis: tucked under the banner so the analysis and
               its monthly delivery read as one feature. */}
           {scheduleOdsCode && (
-            <div className="-mt-3 flex flex-col gap-3 rounded-b-xl border border-t-0 border-indigo-100 bg-indigo-50/70 px-4 pb-3 pt-5 sm:flex-row sm:items-center">
+            <div className="-mt-3 flex flex-col gap-3 rounded-b-xl border border-t-0 border-slate-200 bg-white px-4 pb-3 pt-5 sm:flex-row sm:items-center">
               <div className="flex min-w-0 flex-1 items-start gap-3">
-                <div className="shrink-0 rounded-lg bg-white p-2 text-indigo-600 shadow-sm">
+                <div className="shrink-0 rounded-lg bg-teal-50 p-2 text-teal-700">
                   <CalendarClock size={18} aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-indigo-950">
+                  <p className="text-sm font-semibold text-slate-900">
                     {scheduleStatus?.scheduled
                       ? `Monthly CAIP Analysis is set up for this ${analysisEntityLabel}`
                       : 'Get this analysis emailed to you every month'}
                   </p>
-                  <p className="mt-0.5 text-xs text-indigo-900/75">
+                  <p className="mt-0.5 text-xs text-slate-600">
                     {['preparing', 'sending'].includes(scheduledRunStatus) && !hasExistingAnalysis
                       ? `The ${scheduleStatus.currentRun.month} analysis is being prepared for this ${analysisEntityLabel} and will appear here automatically, usually within a few hours. You can still generate it now.`
                       : scheduleStatus?.scheduled
@@ -3084,7 +3067,7 @@ const NationalDemandCapacity = ({
                   setShowScheduleModal(true);
                   trackEvent('caip_schedule_opened', { ods_code: scheduleOdsCode, already_scheduled: Boolean(scheduleStatus?.scheduled) });
                 }}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#112748] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#1a4068]"
               >
                 <Mail size={15} aria-hidden="true" />
                 {scheduleStatus?.scheduled ? 'Add my email' : 'Email me monthly'}
@@ -3095,7 +3078,7 @@ const NationalDemandCapacity = ({
       )}
 
       {/* Sub-Tab Navigation */}
-      <nav ref={subTabBarRef} aria-label="National data" className={newView ? 'dc-nav' : 'flex flex-wrap gap-1.5 items-center bg-slate-100 p-1 rounded-xl scroll-mt-20'}>
+      <nav ref={subTabBarRef} aria-label="National data" className={newView ? 'dc-nav' : 'dc-classic-nav'}>
         {SUB_TABS.map(tab => {
           const Icon = tab.icon;
           const isActive = section === tab.id;
@@ -3109,13 +3092,7 @@ const NationalDemandCapacity = ({
               aria-current={isActive ? 'page' : undefined}
               onClick={() => openSection(tab.id)}
               disabled={isDisabled}
-              className={newView ? 'dc-nav-item' : `flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium transition-all text-sm ${
-                isActive
-                  ? 'bg-white text-blue-600 shadow-sm'
-                  : isDisabled
-                  ? 'text-slate-400 cursor-not-allowed opacity-60'
-                  : 'text-slate-600 hover:text-slate-800 hover:bg-white/50'
-              }`}
+              className={newView ? 'dc-nav-item' : 'dc-classic-tab'}
               title={tab.disabled ? '' : isDisabled ? 'Select a practice first' : ''}
             >
               <Icon size={16} />
@@ -3192,39 +3169,22 @@ const NationalDemandCapacity = ({
 
       {/* No Practice Selected Message - z-0 ensures it stays below search dropdown */}
       {!selectedPractice && (
-        <Card className="relative z-0 py-8">
-          <div className="flex flex-col md:flex-row items-center gap-8 max-w-4xl mx-auto">
-            <div className="flex-shrink-0">
-              <div className="w-24 h-24 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 flex items-center justify-center">
-                <Search className="text-blue-500" size={40} />
-              </div>
-            </div>
-            <div className="text-center md:text-left flex-1">
-              <h3 className="text-xl font-bold text-slate-700 mb-2">Select a Practice to Begin</h3>
-              <p className="text-slate-500 mb-4">
-                Search for a practice by name or ODS code using the search bar above. Once selected, you'll have access to:
-              </p>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-                <div className="flex items-center gap-2 text-slate-600">
-                  <Calendar size={16} className="text-blue-500" />
-                  <span>Appointments</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-600">
-                  <Phone size={16} className="text-blue-500" />
-                  <span>Telephony</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-600">
-                  <Monitor size={16} className="text-blue-500" />
-                  <span>Online Consultations</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-600">
-                  <UserCheck size={16} className="text-blue-500" />
-                  <span>Workforce</span>
-                </div>
-              </div>
-            </div>
+        <section className="dc-start">
+          <button type="button" className="dc-start-search" aria-label="Focus practice search"
+            onClick={() => searchInputRef.current?.focus()}>
+            <Search size={28} aria-hidden="true" />
+          </button>
+          <div>
+            <h2>Select a practice or PCN to begin</h2>
+            <p>Search above by name or ODS code to compare your data with national benchmarks.</p>
+            <ul>
+              <li><Calendar size={16} /> Appointments</li>
+              <li><Phone size={16} /> Telephony</li>
+              <li><Monitor size={16} /> Online consultations</li>
+              <li><UserCheck size={16} /> Workforce</li>
+            </ul>
           </div>
-        </Card>
+        </section>
       )}
 
       {/* ========================================

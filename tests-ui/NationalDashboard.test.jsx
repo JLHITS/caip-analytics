@@ -40,6 +40,13 @@ vi.mock('../src/data/nationalDataRepository', () => ({
 const button = name => screen.getByRole('button', { name });
 
 describe('national dashboard', () => {
+  it('allows the empty dashboard prompt to focus practice search', async () => {
+    render(<NationalDemandCapacity />);
+    const field = await screen.findByRole('textbox', { name: 'Search practices and PCNs' });
+    fireEvent.click(button('Focus practice search'));
+    expect(document.activeElement).toBe(field);
+  });
+
   it('starts in Old view, retains the selection and date range, and resets on a fresh visit', async () => {
     const { unmount } = render(<NationalDemandCapacity initialOdsCode={practice.odsCode} />);
     const old = await screen.findByRole('button', { name: 'Old view' });

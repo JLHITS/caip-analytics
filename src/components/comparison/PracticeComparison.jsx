@@ -178,24 +178,25 @@ const PracticeComparison = ({ comparisonId, onClose }) => {
   const allMonths = getAllMonths(practices);
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div>
       {/* Header */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
+      <header className="sticky top-[var(--site-header-height)] z-30 bg-[#061226] text-white">
         <div className="max-w-7xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <button
                 onClick={handleClose}
-                className="p-2 hover:bg-slate-100 rounded-full transition-colors"
+                aria-label="Back to home"
+                className="p-2 hover:bg-white/10 rounded-full transition-colors"
               >
-                <ArrowLeft size={20} className="text-slate-500" />
+                <ArrowLeft size={20} className="text-teal-300" />
               </button>
               <div>
-                <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-                  <Users size={24} className="text-emerald-600" />
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight flex items-center gap-2 break-words">
+                  <Users size={24} className="shrink-0 text-teal-300" />
                   {comparisonMeta?.name || 'Practice Comparison'}
                 </h1>
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-slate-300">
                   {practices.length} practices | {allMonths.length} months of data
                   {comparisonMeta?.expiresAt && (
                     <> | Expires {comparisonMeta.expiresAt.toLocaleDateString()}</>
@@ -206,7 +207,7 @@ const PracticeComparison = ({ comparisonId, onClose }) => {
 
             <button
               onClick={handleCopyUrl}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors"
+              className="tool-primary"
             >
               <Share2 size={16} />
               Share
@@ -214,13 +215,13 @@ const PracticeComparison = ({ comparisonId, onClose }) => {
           </div>
 
           {/* Tab navigation */}
-          <div className="flex gap-4 mt-4 border-t border-slate-100 pt-4">
+          <div className="flex flex-wrap gap-1 mt-4 border-t border-white/15 pt-3">
             <button
               onClick={() => setActiveTab('overview')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
+              className={`flex items-center gap-2 px-2 sm:px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                 activeTab === 'overview'
-                  ? 'bg-emerald-100 text-emerald-700'
-                  : 'text-slate-600 hover:bg-slate-100'
+                  ? 'bg-teal-300 text-slate-900'
+                  : 'text-slate-200 hover:bg-white/10'
               }`}
             >
               <BarChart3 size={18} />
@@ -228,10 +229,10 @@ const PracticeComparison = ({ comparisonId, onClose }) => {
             </button>
             <button
               onClick={() => setActiveTab('charts')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
+              className={`flex items-center gap-2 px-2 sm:px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                 activeTab === 'charts'
-                  ? 'bg-emerald-100 text-emerald-700'
-                  : 'text-slate-600 hover:bg-slate-100'
+                  ? 'bg-teal-300 text-slate-900'
+                  : 'text-slate-200 hover:bg-white/10'
               }`}
             >
               <BarChart3 size={18} />
@@ -239,10 +240,10 @@ const PracticeComparison = ({ comparisonId, onClose }) => {
             </button>
             <button
               onClick={() => setActiveTab('rankings')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
+              className={`flex items-center gap-2 px-2 sm:px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                 activeTab === 'rankings'
-                  ? 'bg-emerald-100 text-emerald-700'
-                  : 'text-slate-600 hover:bg-slate-100'
+                  ? 'bg-teal-300 text-slate-900'
+                  : 'text-slate-200 hover:bg-white/10'
               }`}
             >
               <Trophy size={18} />

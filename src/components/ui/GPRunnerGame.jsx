@@ -525,9 +525,11 @@ export default function GPRunnerGame() {
       // logical play area (cssW / zoom).
       const coarse = typeof window.matchMedia === 'function'
         && window.matchMedia('(pointer: coarse)').matches;
-      const zoom = coarse ? 1.3 : 1;
-      const cssW = Math.max(280, wrap.clientWidth);
-      const cssH = coarse ? 240 : 200;
+      const cssW = wrap.clientWidth;
+      if (!cssW) return;
+      // Keep the same playable width on small phones without overrunning the dialog.
+      const zoom = (coarse ? 1.3 : 1) * Math.min(1, cssW / 280);
+      const cssH = coarse || cssW < 300 ? 240 : 200;
       canvas.style.width = cssW + 'px';
       canvas.style.height = cssH + 'px';
       canvas.width = Math.round(cssW * dpr);
@@ -1094,7 +1096,7 @@ export default function GPRunnerGame() {
 
       {phase === 'over' && (
         <div
-          className="flex flex-col items-center justify-center bg-white text-center px-4 rounded-xl border-2 border-slate-900 py-4"
+          className="flex flex-col items-center justify-center bg-white text-slate-900 text-center px-4 rounded-xl border-2 border-slate-900 py-4"
           style={{ fontFamily: FONT }}
         >
           <div className="text-base sm:text-lg font-bold text-slate-900">BURNOUT! 🩺</div>

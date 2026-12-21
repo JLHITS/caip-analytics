@@ -1,7 +1,7 @@
+import SiteDialogHeading from './SiteDialogHeading';
 import React from 'react';
-import { Info, X, ExternalLink, Clock, Coffee, Shield, Sparkles, Mail } from 'lucide-react';
+import { Info, ExternalLink, Clock, Coffee, Shield, Sparkles, Mail } from 'lucide-react';
 import { trackCoffeeClick } from '../../firebase/config';
-import { NHS_BLUE } from '../../constants/colors';
 import SubscribeButton from '../ui/SubscribeButton';
 
 const AboutModal = ({ isOpen, onClose, onOpenFeedback, timesUsed = 0, caipAnalysisCount = 0 }) => {
@@ -16,17 +16,7 @@ const AboutModal = ({ isOpen, onClose, onOpenFeedback, timesUsed = 0, caipAnalys
         className="relative bg-white rounded-2xl shadow-2xl max-w-3xl w-full p-6 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 transition-colors"
-        >
-          <X size={24} />
-        </button>
-
-        <div className="flex items-center gap-3 mb-4">
-          <Info className="text-blue-500" size={28} />
-          <h3 className="text-xl font-bold text-slate-800">About CAIP.app</h3>
-        </div>
+        <SiteDialogHeading icon={Info} title="About CAIP.app" closeLabel="Close about CAIP" onClose={onClose} />
 
         <div className="space-y-4 text-slate-700 leading-relaxed">
           <div className="grid grid-cols-2 gap-3">
@@ -171,10 +161,7 @@ const AboutModal = ({ isOpen, onClose, onOpenFeedback, timesUsed = 0, caipAnalys
           </a>
           <button
             onClick={onClose}
-            className="px-5 py-2.5 text-white font-bold rounded-lg transition-colors shadow-sm"
-            style={{ backgroundColor: NHS_BLUE }}
-            onMouseEnter={(e) => e.target.style.opacity = '0.9'}
-            onMouseLeave={(e) => e.target.style.opacity = '1'}
+            className="px-5 py-2.5 bg-[#112748] hover:bg-[#1a4068] text-white font-bold rounded-full transition-colors shadow-sm"
           >
             Close
           </button>

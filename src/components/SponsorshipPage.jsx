@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { ArrowDownToLine, Mail } from 'lucide-react';
+import Brand from './home/Brand';
 import favicon from '../assets/favicon.ico?url';
 
 const CONTACT_EMAIL = 'jayleathen@gmail.com';
@@ -61,12 +62,13 @@ const SponsorshipPage = () => {
   }, []);
 
   return (
-    <main className="min-h-screen bg-slate-100 px-4 py-6 text-slate-900 print:bg-white print:px-0 print:py-0">
-      <article className="mx-auto max-w-5xl bg-white shadow-xl print:max-w-none print:shadow-none">
+    <main className="caip-shell px-4 py-6 print:bg-white print:px-0 print:py-0">
+      <div className="mx-auto mb-5 flex max-w-5xl print:hidden"><Brand /></div>
+      <article className="mx-auto max-w-5xl rounded-2xl bg-white shadow-sm print:max-w-none print:shadow-none">
         <div className="p-6 sm:p-8 lg:p-10">
-          <header className="flex flex-col gap-4 border-b-4 border-[#005eb8] pb-5 sm:flex-row sm:items-start sm:justify-between">
+          <header className="flex flex-col gap-4 border-b-4 border-teal-400 print:border-[#005eb8] pb-5 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <h1 className="text-3xl font-bold leading-tight text-[#005eb8] sm:text-4xl">CAIP.app Sponsorship Pack</h1>
+              <h1 className="text-3xl font-bold leading-tight tracking-tight text-[#0d1b34] sm:text-4xl print:text-[#005eb8]">CAIP.app Sponsorship Pack</h1>
               <p className="mt-2 text-base font-semibold text-slate-800">
                 Keeping free primary-care analytics available without disrupting the user experience
               </p>

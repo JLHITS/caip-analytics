@@ -1,41 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  ArrowRight, ArrowUpRight, ChartColumnIncreasing, CircleHelp, ClipboardList,
-  Globe, Pause, Play, Route, ShieldCheck, UserRoundCheck, Wrench, X,
-} from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CircleHelp, Pause, Play, ShieldCheck, Wrench, X } from 'lucide-react';
+import { inspector, practiceTools } from './practiceTools';
 import { isPracticeAccessRoute } from '../../utils/practiceAccessRouting';
 import DataWave from '../home/DataWave';
 
 const national = { dataSource: 'national', mainTab: 'demand-capacity' };
-const inspector = { dataSource: 'practice-access', mainTab: 'inspector' };
-
-const practiceTools = [
-  {
-    title: 'Practice Website Inspector',
-    description: 'Check your site against NHS England’s 50 usability standards.',
-    icon: <Globe />, tone: 'blue', destination: inspector,
-  },
-  {
-    title: 'Triage Analysis',
-    description: 'See how patient requests turn into appointment slots.',
-    icon: <Route />, tone: 'purple', destination: { dataSource: 'local', mainTab: 'triage' },
-  },
-  {
-    title: 'Follow-up Rates',
-    description: 'Compare follow-up patterns across clinicians.',
-    icon: <UserRoundCheck />, tone: 'teal', destination: { dataSource: 'local', mainTab: 'followup' },
-  },
-  {
-    title: 'GSF Report',
-    description: 'Review stages and indicator completion on your GSF register.',
-    icon: <ClipboardList />, tone: 'orange', destination: { dataSource: 'local', mainTab: 'gsf' },
-  },
-  {
-    title: 'Local Demand & Capacity',
-    description: 'Upload your own appointment and call data for analysis.',
-    icon: <ChartColumnIncreasing />, tone: 'indigo', destination: { dataSource: 'local', mainTab: 'demand' },
-  },
-];
 
 function HomeDialog({ title, onClose, children }) {
   const ref = useRef(null);
@@ -139,21 +108,24 @@ export default function HomeTiles({
         onLaunch={() => launch(national)} onExplain={() => setShowGuide(true)}
         paused={paused} onToggleMotion={onToggleMotion} />
 
-      <section id="practice-tools" aria-labelledby="tools-title" className="home-wrap home-tools">
+      <section id="practice-tools" tabIndex={-1} aria-labelledby="tools-title" className="home-wrap home-tools">
         <div className="home-section-title">
           <h2 id="tools-title">More practice tools</h2>
           <p><ShieldCheck size={17} /> Free to use <span aria-hidden="true">·</span> No sign-in required</p>
         </div>
         <div className="home-tool-grid">
-          {practiceTools.map(({ title, description, tone, icon, destination }) => (
-            <button type="button" key={destination.mainTab} className="home-tool" data-tone={tone}
-              onClick={() => launch(destination)}>
-              <span className="home-icon">{icon}</span>
-              <ArrowUpRight className="home-tool-arrow" size={20} />
-              <span className="home-tool-name">{title}</span>
-              <span className="home-tool-summary">{description}</span>
-            </button>
-          ))}
+          {practiceTools.map(tool => {
+            const { title, description, tone, icon: Icon, destination } = tool;
+            return (
+              <button type="button" key={destination.mainTab} className="home-tool" data-tone={tone}
+                onClick={() => launch(destination)}>
+                <span className="home-icon"><Icon /></span>
+                <ArrowUpRight className="home-tool-arrow" size={20} />
+                <span className="home-tool-name">{title}</span>
+                <span className="home-tool-summary">{description}</span>
+              </button>
+            );
+          })}
         </div>
       </section>
 

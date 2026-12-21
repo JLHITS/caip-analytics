@@ -13,6 +13,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import Card from '../ui/Card';
+import ToolHeading from '../ui/ToolHeading';
 import InspectionProgress from './InspectionProgress';
 import InspectionReport from './InspectionReport';
 import SavedAudits from './SavedAudits';
@@ -120,7 +121,7 @@ function InspectorForm({
         <button
           type="submit"
           disabled={submitting}
-          className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#005EB8] px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#003087] disabled:cursor-wait disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+          className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0d2344] px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#154177] disabled:cursor-wait disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
         >
           {submitting ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ScanSearch size={18} aria-hidden="true" />}
           Inspect website
@@ -282,7 +283,7 @@ function ValidationFailure({
 
 function InspectionError({ error, onRetry, onEditWebsite }) {
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="mx-auto max-w-2xl pt-6">
       <Card className="border-2 border-red-200 bg-red-50/60 p-5 sm:p-6" role="alert">
         <div className="flex items-start gap-3">
           <AlertCircle size={22} className="mt-0.5 shrink-0 text-red-600" aria-hidden="true" />
@@ -610,7 +611,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
 
   if (report) {
     return (
-      <div ref={resultRef} tabIndex="-1" role="region" aria-label="Practice validation result" className="focus:outline-none">
+      <div ref={resultRef} tabIndex="-1" role="region" aria-label="Practice validation result" className="pt-6 focus:outline-none">
         <ValidationFailure
           report={report}
           odsCode={odsCode}
@@ -648,7 +649,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
 
   if (audit) {
     return (
-      <div ref={resultRef} tabIndex="-1" role="region" aria-label="Inspection results" className="focus:outline-none">
+      <div ref={resultRef} tabIndex="-1" role="region" aria-label="Inspection results" className="pt-6 focus:outline-none">
         <InspectionReport
           key={audit.id}
           audit={audit}
@@ -692,22 +693,9 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
         </button>
       )}
 
-      <Card className="overflow-hidden border-2 border-blue-200 bg-gradient-to-br from-blue-50 via-white to-indigo-50 p-5 sm:p-7">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#005EB8] text-white shadow-sm">
-            <ScanSearch size={28} aria-hidden="true" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Practice Website Inspector</h1>
-              <span className="rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-700">Public websites</span>
-            </div>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
-              Check a GP practice website against all 50 usability standards in NHS England’s benchmarking tool, add your own review, and see what has changed since last time.
-            </p>
-          </div>
-        </div>
-      </Card>
+      <ToolHeading tool="inspector" badge="Public websites">
+        Check a GP practice website against all 50 usability standards in NHS England’s benchmarking tool, add your own review, and see what has changed since last time.
+      </ToolHeading>
 
       {notice && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900" role="status">

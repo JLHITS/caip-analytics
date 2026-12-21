@@ -50,7 +50,7 @@ function NewsPanel() {
 
 export default function HomeNewsSubscribe() {
   return (
-    <section id="caip-news" className="home-wrap home-news" aria-labelledby="news-title">
+    <section id="caip-news" tabIndex={-1} className="home-wrap home-news" aria-labelledby="news-title">
       <NewsPanel />
       <div className="home-subscribe">
         <Mail size={26} aria-hidden="true" />

@@ -1,3 +1,4 @@
+import SiteDialogHeading from './SiteDialogHeading';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -9,7 +10,6 @@ import {
   Send,
   X,
 } from 'lucide-react';
-import { NHS_BLUE } from '../../constants/colors';
 import { searchPracticeDirectory } from '../../utils/practiceDirectory';
 import { NHS_EMAIL_ERROR, isNhsEmail } from '../../utils/nhsEmail';
 
@@ -248,19 +248,7 @@ const FeedbackModal = ({ isOpen, onClose }) => {
         className="relative bg-white rounded-2xl shadow-2xl max-w-3xl w-full p-6 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto"
         onClick={(event) => event.stopPropagation()}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 transition-colors"
-          aria-label="Close feedback form"
-        >
-          <X size={24} />
-        </button>
-
-        <div className="flex items-center gap-3 mb-4">
-          <MessageSquare className="text-blue-500" size={28} />
-          <h3 className="text-xl font-bold text-slate-800">Share Feedback</h3>
-        </div>
+        <SiteDialogHeading icon={MessageSquare} title="Share Feedback" closeLabel="Close feedback form" onClose={onClose} />
 
         {submitted ? (
           <div className="text-center py-8">
@@ -465,10 +453,7 @@ const FeedbackModal = ({ isOpen, onClose }) => {
               <button
                 type="submit"
                 disabled={submitting || !message.trim() || Boolean(emailError)}
-                className="px-5 py-2.5 text-white font-bold rounded-lg transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                style={{ backgroundColor: NHS_BLUE }}
-                onMouseEnter={(event) => !submitting && (event.currentTarget.style.opacity = '0.9')}
-                onMouseLeave={(event) => !submitting && (event.currentTarget.style.opacity = '1')}
+                className="px-5 py-2.5 bg-[#112748] hover:bg-[#1a4068] text-white font-bold rounded-full transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {submitting ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
                 {submitting ? 'Sending...' : 'Send Feedback'}

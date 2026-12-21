@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useCallback, useRef } from 'react';
 import {
-  Upload, FileSpreadsheet, AlertCircle, AlertTriangle, Info, Shield,
+  Upload, AlertCircle, AlertTriangle, Info, Shield,
   Users, UserCheck, UserX, Activity, BarChart3, Table2, Printer, Filter,
   Check, X, Minus, ChevronUp, ChevronDown, ChevronRight, Play, RefreshCw, Loader2,
   Download, HelpCircle, Copy, ListChecks, CheckCircle2, XCircle,
@@ -8,6 +8,7 @@ import {
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import Card from './ui/Card';
+import ToolHeading from './ui/ToolHeading';
 import GSFGuideModal from './modals/GSFGuideModal';
 import GSFCodesModal from './modals/GSFCodesModal';
 import { trackEvent } from '../firebase/config';
@@ -255,28 +256,23 @@ export default function GSFReport() {
     }
   }, [activeTab, summary]);
 
+  const systemBadge = (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2 py-0.5 text-slate-600">
+      <img src={tppLogo} alt="TPP SystmOne" className="h-3.5 w-auto" />
+      TPP SystmOne
+    </span>
+  );
+
   /* ============================ UPLOAD VIEW =========================== */
 
   if (!report) {
     return (
       <div className="space-y-6 max-w-4xl mx-auto">
         {/* Header */}
-        <Card className="bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 border-2 border-amber-200">
-          <div className="text-center py-4">
-            <FileSpreadsheet className="mx-auto text-amber-600 mb-3" size={48} />
-            <div className="flex items-center justify-center gap-2 flex-wrap">
-              <h2 className="text-2xl font-bold text-slate-800">GSF Report</h2>
-              <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wide px-2 py-1 rounded-full font-bold bg-white text-slate-600 border border-slate-200">
-                <img src={tppLogo} alt="TPP SystmOne" className="h-3.5 w-auto" />
-                TPP SystmOne
-              </span>
-            </div>
-            <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
-              Analyse your Gold Standard Framework register for end of life patients instantly — stage breakdowns,
-              completion rates and a print-ready summary for your GSF/MDT meeting.
-            </p>
-          </div>
-        </Card>
+        <ToolHeading tool="gsf" badge={systemBadge}>
+          Analyse your Gold Standard Framework register for end of life patients instantly — stage breakdowns,
+          completion rates and a print-ready summary for your GSF/MDT meeting.
+        </ToolHeading>
 
         {/* Privacy notice */}
         <Card className="bg-emerald-50 border-emerald-200">
@@ -444,42 +440,32 @@ export default function GSFReport() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <Card className="bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 border-2 border-amber-200">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-xl font-bold text-slate-800">GSF Report Dashboard</h2>
-              <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full font-bold bg-white text-slate-600 border border-slate-200">
-                <img src={tppLogo} alt="TPP SystmOne" className="h-3.5 w-auto" />
-                TPP SystmOne
-              </span>
-            </div>
-            <p className="text-sm text-slate-600">
-              {report.patients.length.toLocaleString()} patients | {summary.currentPatients} current | {summary.deceasedPatients} deceased
-            </p>
-            <p className="text-xs text-slate-400 mt-1">
-              {fileName && <span>{fileName} | </span>}Processed {new Date(report.parseDate).toLocaleDateString('en-GB')}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleReset}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 text-xs font-medium text-slate-600"
-            >
-              <RefreshCw size={14} />
-              Upload New Report
-            </button>
-            <button
-              onClick={exportToPDF}
-              disabled={exporting}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 text-xs font-medium text-slate-600 disabled:opacity-50"
-            >
-              {exporting ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
-              {exporting ? 'Exporting…' : 'Export PDF'}
-            </button>
-          </div>
-        </div>
-      </Card>
+      <ToolHeading tool="gsf" title="GSF Report Dashboard" badge={systemBadge} actions={
+        <>
+          <button
+            onClick={handleReset}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 text-xs font-medium text-slate-600"
+          >
+            <RefreshCw size={14} />
+            Upload New Report
+          </button>
+          <button
+            onClick={exportToPDF}
+            disabled={exporting}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 text-xs font-medium text-slate-600 disabled:opacity-50"
+          >
+            {exporting ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
+            {exporting ? 'Exporting…' : 'Export PDF'}
+          </button>
+        </>
+      }>
+        <p>
+          {report.patients.length.toLocaleString()} patients | {summary.currentPatients} current | {summary.deceasedPatients} deceased
+        </p>
+        <p>
+          {fileName && <span>{fileName} | </span>}Processed {new Date(report.parseDate).toLocaleDateString('en-GB')}
+        </p>
+      </ToolHeading>
 
       {/* Example banner */}
       {isViewingExample && (

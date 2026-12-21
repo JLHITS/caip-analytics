@@ -18,25 +18,12 @@ import {
 } from 'chart.js';
 import {
   Upload, FileText, Activity, Users, Clock, Phone, Calendar,
-  BarChart3, PieChart, ArrowRight, ArrowLeft, CheckCircle, AlertCircle,
-  Menu, X, ChevronDown, HelpCircle, Info, Sparkles, XCircle,
+  PieChart, ArrowRight, ArrowLeft, CheckCircle, AlertCircle,
+  Menu, X, ChevronDown, Info, Sparkles, XCircle,
   Download, Loader2, PlayCircle, AlertTriangle, Trash2, Plus, Monitor, User, Search,
-  ArrowUpDown, ArrowUp, ArrowDown, ChevronUp, Copy, Minimize2, Maximize2, Share2, MessageSquare
+  ArrowUpDown, ArrowUp, ArrowDown, ChevronUp, Copy, Minimize2, Maximize2, Share2
 } from 'lucide-react';
 
-// LinkedIn icon component
-const LinkedInIcon = ({ size = 16, className = '' }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className}>
-    <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
-  </svg>
-);
-
-// Coffee icon component for Buy Me a Coffee
-const CoffeeIcon = ({ size = 16, className = '' }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className}>
-    <path d="M20.216 6.415l-.132-.666c-.119-.598-.388-1.163-1.001-1.379-.197-.069-.42-.098-.57-.241-.152-.143-.196-.366-.231-.572-.065-.378-.125-.756-.192-1.133-.057-.325-.102-.69-.25-.987-.195-.4-.597-.634-.996-.788a5.723 5.723 0 00-.626-.194c-1-.263-2.05-.36-3.077-.416a25.834 25.834 0 00-3.7.062c-.915.083-1.88.184-2.75.5-.318.116-.646.256-.888.501-.297.302-.393.77-.177 1.146.154.267.415.456.692.58.36.162.737.284 1.123.366 1.075.238 2.189.331 3.287.37 1.218.05 2.437.01 3.65-.118.299-.033.598-.073.896-.119.352-.054.578-.513.474-.834-.124-.383-.457-.531-.834-.473-.466.074-.96.108-1.382.146-1.177.08-2.358.082-3.536.006a22.228 22.228 0 01-1.157-.107c-.086-.01-.18-.025-.258-.036-.243-.036-.484-.08-.724-.13-.111-.027-.111-.185 0-.212h.005c.277-.06.557-.108.838-.147h.002c.131-.009.263-.032.394-.048a25.076 25.076 0 013.426-.12c.674.019 1.347.067 2.017.144l.228.031c.267.04.533.088.798.145.392.085.895.113 1.07.542.055.137.08.288.111.431l.319 1.484a.237.237 0 01-.199.284h-.003c-.037.006-.075.01-.112.015a36.704 36.704 0 01-4.743.295 37.059 37.059 0 01-4.699-.304c-.14-.017-.293-.042-.417-.06-.326-.048-.649-.108-.973-.161-.393-.065-.768-.032-1.123.161-.29.16-.527.404-.675.701-.154.316-.199.66-.267 1-.069.34-.176.707-.135 1.056.087.753.613 1.365 1.37 1.502a39.69 39.69 0 0011.343.376.483.483 0 01.535.53l-.071.697-1.018 9.907c-.041.41-.047.832-.125 1.237-.122.637-.553 1.028-1.182 1.171-.577.131-1.165.2-1.756.205-.656.004-1.31-.025-1.966-.022-.699.004-1.556-.06-2.095-.58-.475-.458-.54-1.174-.605-1.793l-.731-7.013-.322-3.094c-.037-.351-.286-.695-.678-.678-.336.015-.718.3-.678.679l.228 2.185.949 9.112c.147 1.344 1.174 2.068 2.446 2.272.742.12 1.503.144 2.257.156.966.016 1.942.053 2.892-.122 1.408-.258 2.465-1.198 2.616-2.657.34-3.332.683-6.663 1.024-9.995l.215-2.087a.484.484 0 01.39-.426c.402-.078.787-.212 1.074-.518.455-.488.546-1.124.385-1.766zm-1.478.772c-.145.137-.363.201-.578.233-2.416.359-4.866.54-7.308.46-1.748-.06-3.477-.254-5.207-.498-.17-.024-.353-.055-.47-.18-.22-.236-.111-.71-.054-.995.052-.26.152-.609.463-.646.484-.057 1.046.148 1.526.22.577.088 1.156.159 1.737.212 2.48.226 5.002.19 7.472-.14.45-.06.899-.13 1.345-.21.399-.072.84-.206 1.08.206.166.281.188.657.162.974a.544.544 0 01-.169.364z"/>
-  </svg>
-);
 import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp } from 'firebase/firestore';
 
 // PDF.js setup
@@ -64,8 +51,12 @@ import Toast from './components/ui/Toast';
 import ImportButton from './components/ui/ImportButton';
 import PracticeLookup from './components/ui/PracticeLookup';
 import HomePage from './components/home/HomePage';
+import Brand from './components/home/Brand';
+import { SiteHeader, SiteFooter } from './components/home/SiteChrome';
+import ToolHeading from './components/ui/ToolHeading';
+import './styles/tools.css';
 import PracticeAccessInspector from './components/practice-access/PracticeAccessInspector';
-import GPRunnerGame, { GPManIcon } from './components/ui/GPRunnerGame';
+import SurgeryRunnerDialog from './components/ui/SurgeryRunnerDialog';
 import NationalMaintenanceSplash from './components/ui/NationalMaintenanceSplash';
 import NationalDemandCapacity from './components/NationalDemandCapacity';
 import TriageSlotAnalysis from './components/TriageSlotAnalysis';
@@ -105,9 +96,7 @@ import {
 // Asset imports
 import logo from './assets/logo.png';
 import favicon from './assets/favicon.ico?url';
-import rushcliffeLogo from './assets/rushcliffe.png';
-import nottsWestLogo from './assets/nottswest.png';
-import { db, trackDataSourceSelected, trackTabView, trackPracticeLookup, trackDisclaimerAccepted, trackCoffeeClick } from './firebase/config';
+import { db, trackDataSourceSelected, trackTabView, trackPracticeLookup, trackDisclaimerAccepted } from './firebase/config';
 import { LOCAL_TOOL_IDS, trackLocalToolEvent } from './utils/localToolAnalytics';
 import { isNationalMaintenance } from './utils/splashScreen';
 
@@ -137,8 +126,6 @@ import './styles/print.css';
 // Configure PDF.js worker
 GlobalWorkerOptions.workerSrc = pdfWorker;
 
-// Auto-versioning from package.json via Vite
-const APP_VERSION = __APP_VERSION__;
 // Shown when the failure never reached /api/analyze (network drop, bad JSON).
 // The route supplies its own wording — including the notified-the-team line —
 // whenever it has actually raised an alert.
@@ -534,14 +521,6 @@ export default function App() {
   const [importLoading, setImportLoading] = useState(false);
   const [initialNationalOdsCode, setInitialNationalOdsCode] = useState(null);
   const [initialNationalAutoAnalyze, setInitialNationalAutoAnalyze] = useState(false);
-
-  // Close the Surgery Runner game on Escape
-  useEffect(() => {
-    if (!showGame) return;
-    const onKey = (e) => { if (e.key === 'Escape') setShowGame(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showGame]);
 
   // Fetch CAIP analysis count when About modal opens
   useEffect(() => {
@@ -2333,20 +2312,6 @@ export default function App() {
   const dnaHeader = isFiltered ? 'DNAs (Est. Monthly)' : 'DNAs';
   const seasonalWarning = isFiltered ? <p className="text-xs text-amber-600 mb-3 italic flex items-center gap-1"><Info size={12} />* Monthly averages shown. Exact dates are not available in DNA/Unused CSVs.</p> : null;
 
-  // If showing comparison view, render that instead
-  if (showComparison && comparisonId) {
-    return (
-      <PracticeComparison
-        comparisonId={comparisonId}
-        onClose={() => {
-          setShowComparison(false);
-          setComparisonId(null);
-          window.history.pushState(null, '', '/');
-        }}
-      />
-    );
-  }
-
   // Unsubscribe confirmation screen. Only reachable from a `?unsubscribe=TOKEN`
   // link, and the opt-out is performed by an explicit user click (POST), never
   // on page load — so link scanners can't unsubscribe people automatically.
@@ -2377,9 +2342,9 @@ export default function App() {
     const errored = unsubConfirm.status === 'error';
     const working = unsubConfirm.status === 'working';
     return (
-      <div className="min-h-screen bg-slate-50 font-sans text-slate-800 flex items-center justify-center px-4">
+      <div className="caip-shell flex items-center justify-center px-4">
         <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl shadow-sm p-8 text-center">
-          <img src={logo} alt="CAIP Logo" className="h-12 w-12 rounded-lg object-cover mx-auto mb-5" />
+          <div className="flex justify-center mb-6"><Brand /></div>
           {done ? (
             <>
               <CheckCircle size={40} className="text-emerald-600 mx-auto mb-3" />
@@ -2425,10 +2390,42 @@ export default function App() {
     );
   }
 
+  const comparing = showComparison && comparisonId;
+  const inTool = Boolean(dataSource || comparing);
+  const localDashboard = dataSource === 'local' && mainTab === 'demand' && processedData;
+  const headerActions = {
+    onLearnMore: () => setShowAbout(true),
+    onOpenFeedback: () => setShowFeedback(true),
+    onPlay: () => setShowGame(true),
+  };
+  const footerActions = {
+    onOpenTestimonial: () => setShowTestimonial(true),
+    onOpenProcessing: () => setShowProcessingInfo(true),
+    onPlay: headerActions.onPlay,
+  };
+
+  const showHome = (section = '') => {
+    setShowComparison(false);
+    setComparisonId(null);
+    setDataSource(null);
+    window.history.pushState(null, '', section ? '/#' + section : '/');
+    // Home sections only exist after React has switched away from the tool.
+    requestAnimationFrame(() => {
+      const target = section && document.getElementById(section);
+      if (target) {
+        target.focus({ preventScroll: true });
+        target.scrollIntoView();
+      } else window.scrollTo(0, 0);
+    });
+  };
+
   return (
-    <div className={dataSource ? 'min-h-screen bg-slate-50 font-sans text-slate-800 pb-20' : ''}>
-      {!dataSource ? (
+    <div className={inTool ? 'caip-shell caip-tools' : 'caip-shell'}>
+      {!inTool ? (
         <HomePage
+          {...headerActions}
+          onOpenProcessing={footerActions.onOpenProcessing}
+          onOpenTestimonial={footerActions.onOpenTestimonial}
           disclaimerAccepted={disclaimerAccepted}
           nationalMaintenance={NATIONAL_MAINTENANCE}
           latestExtract={LATEST_NATIONAL_EXTRACT}
@@ -2437,170 +2434,41 @@ export default function App() {
             localStorage.setItem('caip-disclaimer-accepted', 'true');
             trackDisclaimerAccepted();
           }}
-          onLearnMore={() => setShowAbout(true)}
-          onOpenTestimonial={() => setShowTestimonial(true)}
-          onOpenFeedback={() => setShowFeedback(true)}
-          onOpenProcessing={() => setShowProcessingInfo(true)}
-          onPlay={() => setShowGame(true)}
           onSelectTool={handleSelectTool}
         />
       ) : (
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-sm/50 print:hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <button
-            onClick={() => {
-              setDataSource(null);
-              window.history.pushState(null, '', '/');
-            }}
-            className="flex items-center gap-2 sm:gap-4 min-w-0 hover:opacity-80 transition-opacity"
-            title="Back to Home"
-          >
-            <img src={logo} alt="CAIP Logo" className="h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-lg object-cover" />
-            <div className="text-left min-w-0">
-              {/* On the smallest phones let the name fit on two compact lines
-                  to keep it clear of the action buttons in the fixed-height header. */}
-              <h1 className="text-base sm:text-xl font-bold text-slate-900 leading-tight min-[375px]:whitespace-nowrap max-[374px]:text-xs">
-                CAIP Analytics
-                <span className="hidden sm:inline-block text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full align-middle ml-2">{APP_VERSION}</span>
-              </h1>
-              <p className="text-[10px] sm:text-xs text-slate-500 font-medium hidden sm:block">Free data analytics to help you improve capacity and access in primary care</p>
-            </div>
-          </button>
-
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              onClick={() => setShowGame(true)}
-              aria-label="Play Surgery Runner"
-              className="surgery-runner-button group relative inline-flex h-9 min-w-0 sm:min-w-[88px] items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-teal-300 bg-gradient-to-br from-teal-50 via-white to-blue-50 px-2 sm:px-2.5 py-1 text-slate-900 shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-500 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
-              title="Take a break - play Surgery Runner"
-            >
-              <GPManIcon size={22} className="relative z-10 shrink-0" />
-              {/* Label is dropped on phones so the title keeps its space */}
-              <span className="pixel-play-text relative z-10 hidden sm:inline">PLAY</span>
-              <span className="surgery-runner-glint" aria-hidden="true" />
-            </button>
-            <button
-              onClick={() => setShowProcessingInfo(true)}
-              className="p-1.5 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-blue-300 transition-all"
-              title="Data Processing"
-            >
-              <Activity size={16} className="text-blue-500" />
-            </button>
-            <button
-              onClick={() => setShowFeedback(true)}
-              className="p-1.5 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-blue-300 transition-all"
-              title="Share Feedback"
-            >
-              <MessageSquare size={16} className="text-blue-500" />
-            </button>
-            <button
-              onClick={() => setShowAbout(true)}
-              className="p-1.5 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-purple-300 transition-all"
-              title="About CAIP.app"
-            >
-              <HelpCircle size={16} className="text-purple-500" />
-            </button>
-            <a
-              href="https://www.linkedin.com/in/jason-gomez-02a280115/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-1.5 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-blue-400 transition-all"
-              title="Connect on LinkedIn"
-            >
-              <LinkedInIcon size={16} className="text-[#0A66C2]" />
-            </a>
-{/* Hidden for now - set to true to re-enable */}
-            {false && (
-            <a
-              href="https://buymeacoffee.com/jgomez"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-1.5 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-yellow-400 transition-all"
-              title="Buy me a coffee"
-              onClick={() => trackCoffeeClick('header')}
-            >
-              <CoffeeIcon size={16} className="text-[#FFDD00]" />
-            </a>
-            )}
-            <div className="h-8 w-px bg-slate-200 mx-2 hidden sm:block"></div>
-            <div className="hidden lg:flex items-center gap-3 bg-white dark:bg-slate-700 px-4 py-2 rounded-full border border-slate-200 dark:border-slate-600 shadow-sm">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Made in</span>
-              <a href="https://www.rushcliffehealth.org" target="_blank" rel="noopener noreferrer">
-                <img src={rushcliffeLogo} alt="Rushcliffe PCN" className="h-8 w-auto grayscale hover:grayscale-0 transition-all opacity-80 hover:opacity-100" />
-              </a>
-              <a href="https://www.nottinghamwestpcn.co.uk" target="_blank" rel="noopener noreferrer">
-                <img src={nottsWestLogo} alt="Nottingham West PCN" className="h-8 w-auto grayscale hover:grayscale-0 transition-all opacity-80 hover:opacity-100" />
-              </a>
-            </div>
-
-            {/* Only show month filter and reset for Demand & Capacity section */}
-            {dataSource === 'local' && mainTab === 'demand' && processedData && (
-              <div className="flex items-center gap-4 text-sm">
-                <div className="relative group">
-                  <div className="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-lg text-slate-600 cursor-pointer">
-                    <Calendar size={14} />
-                    <select
-                      value={selectedMonth}
-                      onChange={(e) => setSelectedMonth(e.target.value)}
-                      className="bg-transparent border-none outline-none cursor-pointer text-sm font-medium appearance-none pr-4"
-                    >
-                      {availableMonths.map(m => (
-                        <option key={m} value={m}>{m === 'All' ? 'All Months' : m}</option>
-                      ))}
-                    </select>
-                    <ChevronDown size={12} className="absolute right-3 pointer-events-none" />
-                  </div>
-                </div>
-
-                <button
-                  onClick={() => setShowResetConfirm(true)}
-                  className="text-slate-500 hover:text-red-600 transition-colors text-xs font-medium"
-                >
-                  Reset
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
+        <SiteHeader {...headerActions} onHome={showHome} />
       )}
 
-      <main className={dataSource ? 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 print:hidden' : 'hidden'}>
-        {/* Back-to-home bar — replaces the old two-level tab navigation */}
+      {comparing && <PracticeComparison comparisonId={comparisonId} onClose={() => showHome()} />}
+
+      <main className={dataSource && !comparing ? 'tool-main max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 print:hidden' : 'hidden'}>
         {dataSource && (
-          <div className="flex items-center justify-between gap-3 mb-6" data-html2canvas-ignore="true">
-            <button
-              onClick={() => {
-                setDataSource(null);
-                window.history.pushState(null, '', '/');
-              }}
-              className="group inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-            >
-              <ArrowLeft size={15} className="group-hover:-translate-x-0.5 transition-transform" />
-              Back to home
+          <div className={localDashboard ? 'tool-bar tool-bar-pinned' : 'tool-bar'} data-html2canvas-ignore="true">
+            <button type="button" onClick={() => showHome()}>
+              <ArrowLeft size={16} /> Back to home
             </button>
-
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              {!NATIONAL_MAINTENANCE && dataSource === 'national' && (
-                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 font-medium">
-                  <Calendar size={12} />
-                  Latest extract: {LATEST_NATIONAL_EXTRACT}
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* See Example Button - Only on Demand & Capacity tab */}
-        {dataSource === 'local' && mainTab === 'demand' && !processedData && (
-          <div className="flex justify-center mb-6" data-html2canvas-ignore="true">
-            <button
-              onClick={loadExampleData}
-              disabled={isProcessing}
-              className="flex items-center gap-2 px-4 py-2 text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-all font-medium shadow-sm hover:shadow"
-            >
-              {isProcessing ? <Loader2 size={16} className="animate-spin" /> : <PlayCircle size={16} />}
-              See Example
+            {!NATIONAL_MAINTENANCE && dataSource === 'national' && (
+              <span className="tool-extract">
+                <Calendar size={14} /> <span><span className="tool-extract-label">Latest extract: </span>{LATEST_NATIONAL_EXTRACT}</span>
+              </span>
+            )}
+            {localDashboard && (
+              <div className="tool-period">
+                <label>
+                  <Calendar size={15} />
+                  <select aria-label="Dashboard month" value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)}>
+                    {availableMonths.map(month => (
+                      <option key={month} value={month}>{month === 'All' ? 'All Months' : month}</option>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} />
+                </label>
+                <button type="button" onClick={() => setShowResetConfirm(true)}>Reset</button>
+              </div>
+            )}
+            <button type="button" onClick={footerActions.onOpenProcessing} aria-label="Data processing" title="Data processing">
+              <Info size={15} /> <span>Data processing</span>
             </button>
           </div>
         )}
@@ -2608,24 +2476,17 @@ export default function App() {
         {/* DEMAND & CAPACITY TAB */}
         {dataSource === 'local' && mainTab === 'demand' && !processedData && (
           <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
-            {/* Header */}
-            <Card className="bg-gradient-to-r from-blue-50 via-sky-50 to-cyan-50 border-2 border-blue-200">
-              <div className="text-center py-4">
-                <BarChart3 className="mx-auto text-blue-600 mb-3" size={48} />
-                <div className="flex items-center justify-center gap-2">
-                  <h2 className="text-2xl font-bold text-slate-800">Local Demand & Capacity</h2>
-                  <span className="text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                    Legacy
-                  </span>
-                </div>
-                <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
-                  Upload your TPP SystmOne, X-on Surgery Connect or SystmConnect extracts for in-depth utilisation and telephony analysis.
-                </p>
-              </div>
-            </Card>
+            <ToolHeading tool="demand" badge="Legacy" actions={
+              <button type="button" onClick={loadExampleData} disabled={isProcessing} className="tool-primary" data-html2canvas-ignore="true">
+                {isProcessing ? <Loader2 size={16} className="animate-spin" /> : <PlayCircle size={17} />}
+                See Example
+              </button>
+            }>
+              Upload your TPP SystmOne, X-on Surgery Connect or SystmConnect extracts for in-depth utilisation and telephony analysis.
+            </ToolHeading>
 
             {/* Import CAIP Data File - at start of form */}
-            <div className="bg-gradient-to-br from-slate-50 to-slate-100 p-5 rounded-xl shadow border border-slate-200 mb-6">
+            <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 mb-6">
               <div className="flex items-start gap-4">
                 <div className="flex-shrink-0">
                   <div className="w-11 h-11 bg-slate-200 rounded-lg flex items-center justify-center text-slate-600">
@@ -2850,26 +2711,14 @@ export default function App() {
 
         {dataSource === 'local' && mainTab === 'demand' && processedData && (
           <div className="animate-in fade-in duration-700" id="dashboard-content">
-            {/* Tool Header — matches Triage / Follow Up style */}
-            <Card className="bg-gradient-to-r from-blue-50 via-sky-50 to-cyan-50 border-2 border-blue-200 mb-6 print:hidden">
-              <div className="text-center py-4">
-                <BarChart3 className="mx-auto text-blue-600 mb-3" size={48} />
-                <div className="flex items-center justify-center gap-2">
-                  <h2 className="text-2xl font-bold text-slate-800">Local Demand & Capacity</h2>
-                  <span className="text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                    Legacy
-                  </span>
-                </div>
-                <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
-                  In-depth utilisation, telephony and online-request analysis from your local data extracts.
-                </p>
-              </div>
-            </Card>
+            <ToolHeading tool="demand" badge="Legacy" className="mb-6 print:hidden">
+              In-depth utilisation, telephony and online-request analysis from your local data extracts.
+            </ToolHeading>
 
             {/* Practice Header - Visible on screen and print */}
             {config.surgeryName && (
-              <Card className="mb-6 text-center bg-gradient-to-br from-blue-50 to-white border-blue-100">
-                <h1 className="text-3xl font-bold text-slate-900 mb-2">{config.surgeryName}</h1>
+              <Card className="mb-6 text-center">
+                <h2 className="text-3xl font-bold tracking-tight text-slate-900 mb-2">{config.surgeryName}</h2>
                 <p className="text-sm text-slate-500">
                   Practice Population: <span className="font-semibold text-slate-700">{config.population?.toLocaleString()}</span>
                 </p>
@@ -3439,10 +3288,7 @@ export default function App() {
         {/* NATIONAL DATA - offline behind the maintenance splash when SPLASH_SCREEN=enabled */}
         {NATIONAL_MAINTENANCE && dataSource === 'national' && (
           <NationalMaintenanceSplash
-            onGoHome={() => {
-              setDataSource(null);
-              window.history.pushState(null, '', '/');
-            }}
+            onGoHome={() => showHome()}
             onSelectTool={handleSelectTool}
           />
         )}
@@ -3459,10 +3305,7 @@ export default function App() {
             initialOdsCode={initialNationalOdsCode}
             initialAutoAnalyze={initialNationalAutoAnalyze}
             onOpenFeedback={() => setShowFeedback(true)}
-            onExit={() => {
-              setDataSource(null);
-              window.history.pushState(null, '', '/');
-            }}
+            onExit={() => showHome()}
           />
         )}
 
@@ -3490,6 +3333,7 @@ export default function App() {
         </div>
 
       </main>
+      {inTool && <SiteFooter {...footerActions} />}
 
       <DataProcessingModal isOpen={showProcessingInfo} onClose={() => setShowProcessingInfo(false)} />
 
@@ -3558,38 +3402,7 @@ export default function App() {
         caipAnalysisCount={caipAnalysisCount}
       />
 
-      {/* Surgery Runner — tongue-in-cheek mini-game launched from the header GP icon */}
-      {showGame && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 print:hidden"
-          onClick={() => setShowGame(false)}
-        >
-          <div
-            className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 p-4 sm:p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <GPManIcon size={26} />
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 leading-tight">Surgery Runner</h3>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowGame(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
-                title="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <GPRunnerGame />
-            <p className="mt-3 text-center text-[11px] text-slate-400">
-              Press <span className="font-semibold text-slate-500">SPACE</span> or tap to jump · clear a full day's work for a (measly) bonus
-            </p>
-          </div>
-        </div>
-      )}
+      {showGame && <SurgeryRunnerDialog onClose={() => setShowGame(false)} />}
 
       <ComparisonBuilder
         isOpen={showComparisonBuilder}

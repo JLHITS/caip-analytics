@@ -16,7 +16,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-.caip-home {
+.caip-shell {
   --night: #061226;
   --ink: #0d1b34;
   --aqua: #54eed2;
@@ -30,9 +30,9 @@
 }
 
 .home-wrap { width: min(88%, 1300px); margin-inline: auto; }
-.caip-home :is(a, button):focus-visible { outline: 3px solid #159dd8; outline-offset: 4px; }
-.caip-home :is(a, button) { -webkit-tap-highlight-color: transparent; }
-.caip-home button { cursor: pointer; }
+.caip-home :is(a, button):focus-visible, .caip-tools :is(.home-header, .home-footer) :is(a, button):focus-visible { outline: 3px solid #159dd8; outline-offset: 4px; }
+.caip-shell :is(a, button) { -webkit-tap-highlight-color: transparent; }
+.caip-shell button:enabled { cursor: pointer; }
 .caip-home :is(button, a) svg { flex-shrink: 0; }
 
 /* Navigation */
@@ -42,7 +42,7 @@
   display: flex;
   align-items: center;
 }
-.home-header-inner { gap: 26px; min-height: 80px; }
+.home-header-inner { gap: 16px; min-height: 80px; }
 .home-brand { gap: 11px; font-size: 25px; font-weight: 450; letter-spacing: -1.1px; white-space: nowrap; }
 .home-brand strong { font-weight: 800; }
 .home-brand svg { width: 50px; overflow: visible; }
@@ -55,6 +55,7 @@
 .home-brand rect:nth-child(3) { animation-delay: .36s; }
 .home-flight { animation: caip-flight 3s ease-in-out infinite; }
 .home-cape { animation: caip-cape 3s ease-in-out infinite; }
+.caip-shell:not(.caip-home) .home-brand :is(rect, g, path) { animation-iteration-count: 1; }
 .home-brand:hover .home-flight { filter: drop-shadow(0 2px 7px #27c8fe88); }
 
 @keyframes caip-chart {
@@ -74,17 +75,23 @@
 
 #home-navigation {
   flex: 1;
-  gap: clamp(22px, 2.6vw, 42px);
-  padding-left: clamp(18px, 3.5vw, 60px);
+  gap: clamp(18px, 2.2vw, 38px);
+  padding-left: clamp(12px, 2.2vw, 48px);
   color: #d0daea;
   font-size: 15px;
   font-weight: 500;
 }
 #home-navigation :is(a, button) { padding-block: 12px; transition: color .2s; }
 #home-navigation :is(a, button):hover { color: var(--aqua); }
-.home-feedback { margin-left: auto; gap: 9px; }
+.home-feedback { margin-left: auto; margin-right: 6px; gap: 8px; }
 .home-nav-toggle { display: none; }
-.caip-home .home-mail {
+.caip-shell .home-mail, .home-runner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  min-height: 42px;
+  line-height: 20px;
   background: #d8eeff09;
   border: 1px solid #bfdafa52;
   color: #f5faff;
@@ -94,8 +101,19 @@
   font-size: 14px;
   gap: 9px;
 }
-.caip-home .home-mail:hover { background: #ffffff18; border-color: #d8f6ff88; }
+.caip-shell .home-mail:hover { background: #ffffff18; border-color: #d8f6ff88; }
 .home-mail svg { color: var(--aqua); }
+.home-runner {
+  color: var(--aqua);
+  background: #43efd411;
+  border-color: #50e9d250;
+  transition: color .2s, border-color .2s, background .2s;
+}
+.home-runner:hover { color: #a3ffec; border-color: var(--aqua); background: #43efd421; }
+@media (prefers-reduced-motion: no-preference) {
+  .home-runner svg { transition: transform .22s; }
+  .home-runner:hover svg { transform: rotate(-12deg) scale(1.1); }
+}
 
 /* The ink blue background runs straight into the visualisation. */
 .home-hero { position: relative; overflow: hidden; isolation: isolate; }
@@ -275,7 +293,6 @@
 .home-section-title svg { color: #158778; }
 .home-tool-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(12px, 1.25vw, 20px); }
 .home-tool {
-  --accent: #1165df;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -288,10 +305,11 @@
   text-align: left;
   transition: box-shadow .25s, border-color .25s, transform .25s;
 }
-.home-tool[data-tone="purple"] { --accent: #8042da; }
-.home-tool[data-tone="teal"] { --accent: #008578; }
-.home-tool[data-tone="orange"] { --accent: #d35315; }
-.home-tool[data-tone="indigo"] { --accent: #5351d9; }
+:is(.home-tool, .tool-heading)[data-tone="blue"] { --accent: #1165df; }
+:is(.home-tool, .tool-heading)[data-tone="purple"] { --accent: #8042da; }
+:is(.home-tool, .tool-heading)[data-tone="teal"] { --accent: #008578; }
+:is(.home-tool, .tool-heading)[data-tone="orange"] { --accent: #d35315; }
+:is(.home-tool, .tool-heading)[data-tone="indigo"] { --accent: #5351d9; }
 .home-icon {
   display: grid;
   place-items: center;
@@ -353,7 +371,7 @@ body:has(.home-dialog[open]) { overflow: hidden; }
 }
 .home-subscribe > svg { color: var(--aqua); margin-bottom: 18px; }
 .home-news .home-subscribe > p { color: #d4e2f5; line-height: 1.55; }
-.caip-home [role="dialog"] { color: var(--ink); }
+.caip-home [role="dialog"], .home-header [role="dialog"] { color: var(--ink); }
 .home-subscribe small { display: block; font-size: 12px; color: #b4c5dd; margin-top: 14px; }
 .home-footer { border-top: 1px solid var(--edge); background-color: white; padding-block: 28px; }
 .home-footer .home-wrap, .home-footer nav, .home-footer button, .home-partners {
@@ -391,9 +409,14 @@ body:has(.home-dialog[open]) { overflow: hidden; }
   .home-marker > div { font-size: 13px; padding: 8px 12px; }
   .home-actions { gap: 24px; }
 }
-@media (max-width: 1050px) {
-  .home-header-inner { gap: 18px; min-height: 72px; }
+@media (max-width: 1199px) {
+  .home-header-inner { gap: 12px; min-height: 72px; }
+  .home-brand { font-size: 23px; gap: 9px; }
+  .home-brand svg { width: 44px; }
   #home-navigation { gap: 20px; padding-left: 8px; font-size: 14px; }
+  .home-header .home-mail, .home-runner { padding-inline: 14px; }
+}
+@media (max-width: 1050px) {
   .home-intro h1 { font-size: 6.9vw; }
   .home-intro p { font-size: 16px; }
   .home-actions { gap: 16px; }
@@ -404,9 +427,9 @@ body:has(.home-dialog[open]) { overflow: hidden; }
   .home-tool:nth-child(n+4) { grid-column: span 3; }
   .home-footer .home-wrap { justify-content: center; }
 }
-@media (max-width: 900px) {
+@media (max-width: 1023px) {
   .home-header-inner { position: relative; gap: 14px; }
-  .home-header .home-mail { margin-left: auto; }
+  .home-runner { margin-left: auto; }
   .home-nav-toggle { display: flex; order: 1; padding: 9px; margin-right: -8px; }
   #home-navigation {
     display: none;
@@ -426,6 +449,8 @@ body:has(.home-dialog[open]) { overflow: hidden; }
   }
   #home-navigation[data-open="true"] { display: grid; }
   #home-navigation :is(a, button) { margin: 0; text-align: left; padding-inline: 14px; }
+}
+@media (max-width: 900px) {
   .home-status { font-size: 11px; letter-spacing: .1em; gap: 9px; }
   .home-extract { gap: 9px; }
   .home-intro { width: 44%; }
@@ -473,9 +498,13 @@ body:has(.home-dialog[open]) { overflow: hidden; }
   .home-news { grid-template-columns: 1fr; gap: 28px; padding-block: 32px; }
   .home-footer nav { justify-content: center; gap: 14px 22px; }
 }
-@media (max-width: 570px) {
-  .home-header button.home-mail { padding: 11px; font-size: 0; gap: 0; }
+@media (max-width: 660px) {
+  .home-header-inner { gap: 9px; }
+  .home-header button.home-mail, .home-runner { width: 42px; padding: 0; font-size: 0; gap: 0; flex-shrink: 0; }
+  .home-runner span { display: none; }
   .home-header .home-mail svg { width: 18px; height: 18px; }
+}
+@media (max-width: 570px) {
   .home-tools .home-section-title { flex-direction: column; align-items: flex-start; gap: 6px; }
   .home-tool-grid { grid-template-columns: 1fr; gap: 10px; }
   .home-tool { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 13px; padding: 18px 15px; border-radius: 15px; }
@@ -499,12 +528,18 @@ body:has(.home-dialog[open]) { overflow: hidden; }
   .home-paging span { display: none; }
 }
 @media (max-width: 360px) {
-  .home-header-inner { gap: 8px; }
+  .home-header-inner { gap: 4px; }
+  .home-header button.home-mail, .home-runner { width: 36px; min-height: 36px; }
   .home-brand { font-size: 19px; gap: 5px; }
   .home-brand svg { width: 35px; }
   .home-partners img { height: 25px; }
 }
+@media (max-width: 340px) {
+  .home-header .home-brand { font-size: 17px; }
+  .home-header .home-brand svg { width: 30px; }
+}
 @media (prefers-reduced-motion: reduce) {
+  .caip-shell:not(.caip-home) .home-brand :is(rect, g, path) { animation: none; }
   .caip-home *, .caip-home *::after { transition: none; }
   .home-tool:hover, .home-tool:focus-visible, .home-tool:hover .home-tool-arrow, .home-launch:hover svg { transform: none; }
 }

@@ -1,5 +1,6 @@
+import SiteDialogHeading from './SiteDialogHeading';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, History, Loader2, Mail, Megaphone, Users, X } from 'lucide-react';
+import { AlertCircle, CalendarClock, CheckCircle2, History, Loader2, Mail, Megaphone, Users } from 'lucide-react';
 import { NHS_NET_OR_UK_EMAIL_ERROR, isNhsNetOrUkEmail } from '../../utils/nhsEmail';
 import { loadRememberedAnalysisEmail, rememberAnalysisEmail } from '../../utils/caipAnalysisEmail';
 import { FIRST_ANALYSIS_MESSAGES, confirmScheduleCode, requestScheduleCode } from '../../utils/caipSchedule';
@@ -137,7 +138,7 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
     if (step === 'code') confirm();
   };
 
-  const primaryButton = 'inline-flex items-center justify-center gap-2 px-5 py-2.5 text-white font-bold rounded-lg shadow-sm bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:opacity-70 disabled:cursor-wait';
+  const primaryButton = 'inline-flex items-center justify-center gap-2 px-5 py-2.5 text-white font-bold rounded-full shadow-sm bg-[#112748] hover:bg-[#1a4068] disabled:opacity-70 disabled:cursor-wait';
   const secondaryButton = 'px-4 py-2.5 text-slate-600 font-medium hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50';
 
   return (
@@ -152,25 +153,9 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
         className="relative bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
         onClick={event => event.stopPropagation()}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={busy}
-          className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-40"
-          aria-label="Close"
-        >
-          <X size={18} />
-        </button>
-
-        <div className="flex items-center gap-3 mb-4 pr-8">
-          <div className="p-2 bg-gradient-to-br from-purple-500 to-indigo-600 rounded-lg">
-            <CalendarClock className="text-white" size={24} aria-hidden="true" />
-          </div>
-          <div>
-            <h3 id={`${id}-title`} className="text-xl font-bold text-slate-800">Monthly CAIP Analysis</h3>
-            <p className="text-sm text-slate-500">Emailed when new NHS data is published</p>
-          </div>
-        </div>
+        <SiteDialogHeading icon={CalendarClock} title="Monthly CAIP Analysis" id={`${id}-title`} onClose={onClose} busy={busy}>
+          Emailed when new NHS data is published
+        </SiteDialogHeading>
 
         {step === 'done' ? (
           <div>
@@ -204,19 +189,19 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
                 </p>
                 <ul className="mt-3 space-y-1.5 text-sm text-slate-600">
                   <li className="flex items-start gap-2">
-                    <Mail size={16} className="mt-0.5 shrink-0 text-indigo-500" aria-hidden="true" />
+                    <Mail size={16} className="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
                     <span>The full report, with its figures, sent to your NHS inbox.</span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <History size={16} className="mt-0.5 shrink-0 text-indigo-500" aria-hidden="true" />
+                    <History size={16} className="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
                     <span>What changed since last month, figure by figure.</span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <Megaphone size={16} className="mt-0.5 shrink-0 text-indigo-500" aria-hidden="true" />
+                    <Megaphone size={16} className="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
                     <span>Any CAIP.app news too, so it’s the only monthly email you need from us.</span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <Users size={16} className="mt-0.5 shrink-0 text-indigo-500" aria-hidden="true" />
+                    <Users size={16} className="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
                     <span>
                       {alreadyScheduled
                         ? `Colleagues already receive this ${entity}’s analysis; you’ll be added to the same schedule.`

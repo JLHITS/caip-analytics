@@ -33,9 +33,9 @@ const NationalLoader = ({
 
   return (
     <div className="flex items-center justify-center min-h-[60vh] py-10">
-      <div className="w-full max-w-md mx-auto bg-white border border-slate-200 rounded-2xl shadow-sm p-7 sm:p-8">
+      <div className="w-full max-w-md mx-auto bg-white border border-slate-200 rounded-2xl shadow-sm p-7 sm:p-8" role="status">
         <div className="flex items-center gap-3 mb-1">
-          <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center">
             <Loader2 size={18} className="animate-spin" />
           </div>
           <div>
@@ -51,7 +51,7 @@ const NationalLoader = ({
           </div>
           <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
             <div
-              className="h-full bg-blue-600 transition-all duration-500 ease-out"
+              className="h-full bg-gradient-to-r from-blue-600 to-teal-400 transition-all duration-500 ease-out"
               style={{ width: `${overallPercent}%` }}
             />
           </div>
@@ -68,11 +68,11 @@ const NationalLoader = ({
               <li
                 key={item.key}
                 className={`flex items-center justify-between py-1.5 px-2.5 rounded-md transition-colors ${
-                  active ? 'bg-blue-50/70' : ''
+                  active ? 'bg-teal-50/70' : ''
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Icon size={14} className={done ? 'text-emerald-600' : active ? 'text-blue-600' : 'text-slate-400'} />
+                  <Icon size={14} className={done ? 'text-emerald-600' : active ? 'text-teal-700' : 'text-slate-400'} />
                   <span className={`text-sm ${done ? 'text-slate-700' : active ? 'text-slate-900 font-medium' : 'text-slate-400'}`}>
                     {item.label}
                   </span>
@@ -84,7 +84,7 @@ const NationalLoader = ({
                       <span className="text-emerald-700 font-semibold">Done</span>
                     </>
                   ) : active ? (
-                    <span className="text-blue-700 font-semibold tabular-nums">
+                    <span className="text-teal-700 font-semibold tabular-nums">
                       {showAppointmentPercent ? `${Math.round(appointmentsProgress)}%` : 'Loading...'}
                     </span>
                   ) : (

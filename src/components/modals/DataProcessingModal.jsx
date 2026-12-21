@@ -1,5 +1,6 @@
+import SiteDialogHeading from './SiteDialogHeading';
 import React from 'react';
-import { XCircle, FileSpreadsheet, Shield, Cpu, HardDrive, Brain, BarChart3, ArrowRight, Lock, Eye, EyeOff } from 'lucide-react';
+import { FileSpreadsheet, Shield, Cpu, HardDrive, Brain, BarChart3, ArrowRight, Lock, Eye, EyeOff } from 'lucide-react';
 
 const steps = [
   {
@@ -72,22 +73,9 @@ const DataProcessingModal = ({ isOpen, onClose }) => {
         className="relative bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-auto animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between p-4 border-b border-slate-100 bg-white/80 backdrop-blur-md">
-          <div>
-            <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-              <Lock className="text-blue-600" size={20} />
-              Secure Data Processing Workflow
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">Applies to <span className="font-semibold text-blue-600">Local Data</span> options only</p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-500 hover:text-slate-700"
-          >
-            <XCircle size={24} />
-          </button>
-        </div>
+        <SiteDialogHeading sticky icon={Lock} title="Secure Data Processing Workflow" onClose={onClose}>
+          Applies to <strong className="text-teal-200">Local Data</strong> options only
+        </SiteDialogHeading>
 
         {/* Subtitle */}
         <div className="px-6 pt-5 pb-2">

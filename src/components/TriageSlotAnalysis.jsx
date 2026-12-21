@@ -23,6 +23,7 @@ import {
 } from 'chart.js';
 import * as XLSX from 'xlsx';
 import Card from './ui/Card';
+import ToolHeading from './ui/ToolHeading';
 import ShareModal from './modals/ShareModal';
 import Toast from './ui/Toast';
 import { createFirebaseShare, loadFirebaseShare } from '../utils/shareUtils';
@@ -518,15 +519,9 @@ export default function TriageSlotAnalysis() {
     return (
       <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
         {/* Header */}
-        <Card className="bg-gradient-to-r from-purple-50 via-violet-50 to-indigo-50 border-2 border-purple-200">
-          <div className="text-center py-4">
-            <Activity className="mx-auto text-purple-600 mb-3" size={48} />
-            <h2 className="text-2xl font-bold text-slate-800">Triage Analysis</h2>
-            <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
-              Map triage demand into appointment slots and see where care navigation absorbs requests &mdash; built for Rapid Health and SystmConnect extracts.
-            </p>
-          </div>
-        </Card>
+        <ToolHeading tool="triage">
+          Map triage demand into appointment slots and see where care navigation absorbs requests &mdash; built for Rapid Health and SystmConnect extracts.
+        </ToolHeading>
 
         {/* Upload Form */}
         <div>
@@ -544,13 +539,13 @@ export default function TriageSlotAnalysis() {
             {/* System Selection Toggle */}
             <div className="mb-6">
               <p className="text-xs text-slate-500 text-center mb-3 font-medium uppercase tracking-wide">Select your triage system</p>
-              <div className="flex justify-center gap-2">
+              <div className="flex flex-wrap justify-center gap-2">
                 {TRIAGE_SYSTEMS.map((system) => (
                   <button
                     key={system.id}
                     onClick={() => system.enabled && setSelectedSystem(system.id)}
                     disabled={!system.enabled}
-                    className={`relative flex flex-col items-center gap-2 px-4 py-3 rounded-xl border-2 transition-all min-w-[100px] ${
+                    className={`relative flex flex-col items-center gap-2 px-1 sm:px-4 py-3 rounded-xl border-2 transition-all min-w-[92px] sm:min-w-[100px] ${
                       selectedSystem === system.id
                         ? 'border-purple-500 bg-purple-50 shadow-md'
                         : system.enabled
@@ -651,21 +646,15 @@ export default function TriageSlotAnalysis() {
     return (
       <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
         {/* Header */}
-        <Card className="bg-gradient-to-r from-purple-50 via-violet-50 to-indigo-50 border-2 border-purple-200">
-          <div className="text-center py-4">
-            <Activity className="mx-auto text-purple-600 mb-3" size={48} />
-            <h2 className="text-2xl font-bold text-slate-800">Triage Analysis &mdash; SystmConnect</h2>
-            <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
-              TPP SystmOne online consultation triage analysis
-              {systmConnectData.fileCount > 1 && (
-                <span className="ml-2">
-                  ({systmConnectData.fileCount} files combined, {systmConnectData.rows?.length?.toLocaleString()} total rows
-                  {systmConnectData.duplicatesRemoved > 0 && `, ${systmConnectData.duplicatesRemoved} duplicates removed`})
-                </span>
-              )}
-            </p>
-          </div>
-        </Card>
+        <ToolHeading tool="triage" title="Triage Analysis — SystmConnect" className="mb-6">
+          TPP SystmOne online consultation triage analysis
+          {systmConnectData.fileCount > 1 && (
+            <span className="ml-2">
+              ({systmConnectData.fileCount} files combined, {systmConnectData.rows?.length?.toLocaleString()} total rows
+              {systmConnectData.duplicatesRemoved > 0 && `, ${systmConnectData.duplicatesRemoved} duplicates removed`})
+            </span>
+          )}
+        </ToolHeading>
 
         {/* File info and actions */}
         <div className="flex items-center justify-between mb-4">
@@ -697,21 +686,15 @@ export default function TriageSlotAnalysis() {
   return (
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
       {/* Header */}
-      <Card className="bg-gradient-to-r from-purple-50 via-violet-50 to-indigo-50 border-2 border-purple-200 mb-6">
-        <div className="text-center py-4">
-          <Activity className="mx-auto text-purple-600 mb-3" size={48} />
-          <h2 className="text-2xl font-bold text-slate-800">Triage Analysis</h2>
-          <p className="text-sm text-slate-600 mt-2 max-w-2xl mx-auto">
-            {data.tenants.join(', ')} | {dateRangeText} | {data.totalSubmissions.toLocaleString()} total submissions
+      <ToolHeading tool="triage" className="mb-6">
+        {data.tenants.join(', ')} | {dateRangeText} | {data.totalSubmissions.toLocaleString()} total submissions
+        {data.format && (
+          <p>
+            Rapid Health {FORMAT_LABELS[data.format] || 'extract'}
+            {data.duplicatesRemoved > 0 && ` · ${data.duplicatesRemoved.toLocaleString()} duplicate rows removed across files`}
           </p>
-          {data.format && (
-            <p className="text-xs text-slate-500 mt-2">
-              Rapid Health {FORMAT_LABELS[data.format] || 'extract'}
-              {data.duplicatesRemoved > 0 && ` · ${data.duplicatesRemoved.toLocaleString()} duplicate rows removed across files`}
-            </p>
-          )}
-        </div>
-      </Card>
+        )}
+      </ToolHeading>
 
       {/* File info and actions */}
       <div className="flex items-center justify-between mb-4">

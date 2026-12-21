@@ -19,7 +19,7 @@ import { NHS_EMAIL_HINT } from '../../utils/nhsEmail';
  *   onSelectTool({ dataSource, mainTab }) — open one of the still-live tools
  */
 const NationalMaintenanceSplash = ({ onGoHome, onSelectTool }) => (
-  <div className="mx-auto max-w-3xl animate-in fade-in slide-in-from-bottom-4 duration-500">
+  <div className="mx-auto max-w-3xl pt-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
     <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
       <div className="px-6 pt-10 pb-8 text-center sm:px-10 sm:pt-12">
         <img

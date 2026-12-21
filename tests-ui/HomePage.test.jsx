@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import HomePage from '../src/components/home/HomePage';
 import HomeTiles from '../src/components/ui/HomeTiles';
+import { SiteHeader } from '../src/components/home/SiteChrome';
 
 vi.mock('../src/utils/newsStorage', () => ({
   listActiveNews: vi.fn(async () => [{ headline: 'October release' }, { headline: 'Analysis updates' }]),
@@ -115,6 +116,35 @@ describe('Home navigation and motion', () => {
     expect(document.querySelector('#caip-home').dataset.paused).toBe('false');
     await user.click(button('Pause animation'));
     expect(document.querySelector('#caip-home').dataset.paused).toBe('true');
+  });
+
+  it('launches Surgery Runner from the header without selecting a tool', async () => {
+    const user = userEvent.setup();
+    const onPlay = vi.fn();
+    const onSelectTool = vi.fn();
+    render(<HomePage onPlay={onPlay} onSelectTool={onSelectTool} />);
+    await screen.findByText('October release');
+    await user.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Play Surgery Runner' }));
+    expect(onPlay).toHaveBeenCalledOnce();
+    expect(onSelectTool).not.toHaveBeenCalled();
+  });
+
+  it('returns from tools to the right home section and keeps the game independent', async () => {
+    const user = userEvent.setup();
+    const onHome = vi.fn();
+    const onPlay = vi.fn();
+    render(<SiteHeader onHome={onHome} onPlay={onPlay} />);
+    await user.click(button('Open menu'));
+    await user.click(button('Play Surgery Runner'));
+    expect(button('Open menu').getAttribute('aria-expanded')).toBe('false');
+    expect(onPlay).toHaveBeenCalledOnce();
+    expect(onHome).not.toHaveBeenCalled();
+    for (const [name, section] of [['CAIP Analytics home', ''], ['Practice tools', 'practice-tools'], ['News', 'caip-news']]) {
+      const link = screen.getByRole('link', { name });
+      expect(link.getAttribute('href')).toBe(section ? '/#' + section : '/');
+      await user.click(link);
+      expect(onHome).toHaveBeenLastCalledWith(section);
+    }
   });
 
   it('provides navigation, news controls and a monthly email signup', async () => {
