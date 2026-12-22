@@ -323,6 +323,23 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Surgery Runner 3D career scores. Kept apart from the classic game's board.
+    match /surgeryRunner3dScores/{doc} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['name', 'score', 'levels', 'createdAt'])
+                    && request.resource.data.keys().hasAll(['name', 'score', 'levels', 'createdAt'])
+                    && shortString(request.resource.data.name, 10)
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.score is int
+                    && request.resource.data.score >= 0
+                    && request.resource.data.score <= 3750000
+                    && request.resource.data.levels is int
+                    && request.resource.data.levels >= 0
+                    && request.resource.data.levels <= 15
+                    && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     // Practice Access Inspector state is written only by the server-side
     // Admin SDK. Browser clients must never read cache entries, reports,
     // rate-limit counters, ODS lookups or domain locks directly.

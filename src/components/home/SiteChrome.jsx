@@ -59,8 +59,8 @@ export function SiteHeader({ onLearnMore, onOpenFeedback, onPlay, onHome }) {
           </button>
         </nav>
         <button type="button" className="home-runner" onClick={() => { setExpanded(false); onPlay?.(); }}
-          aria-label="Play Surgery Runner" title="Play Surgery Runner">
-          <Gamepad2 size={19} aria-hidden="true" /> <span>Surgery Runner</span>
+          aria-label="Play Surgery Runner 3D" title="Play Surgery Runner 3D">
+          <Gamepad2 size={19} aria-hidden="true" /> <span>Surgery Runner 3D</span>
         </button>
         <SubscribeButton label="Monthly analysis" signupSource={onHome ? 'tool-header' : 'home-header'} className="home-mail" />
       </div>
@@ -85,7 +85,7 @@ export function SiteFooter({ onPlay, onOpenProcessing, onOpenTestimonial }) {
           <button type="button" onClick={onOpenProcessing}>Data processing</button>
           <button type="button" onClick={onOpenTestimonial}><Heart size={15} /> Share a testimonial</button>
           <a href="https://www.linkedin.com/in/jason-gomez-02a280115/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
-          <button type="button" onClick={onPlay}><Gamepad2 size={17} /> Play Surgery Runner</button>
+          <button type="button" onClick={onPlay}><Gamepad2 size={17} /> Play Surgery Runner 3D</button>
           <span>v{__APP_VERSION__}</span>
         </nav>
       </div>

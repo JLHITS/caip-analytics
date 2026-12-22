@@ -121,13 +121,13 @@ describe('Home navigation and motion', () => {
     expect(document.querySelector('#caip-home').dataset.paused).toBe('true');
   });
 
-  it('launches Surgery Runner from the header without selecting a tool', async () => {
+  it('launches Surgery Runner 3D from the header without selecting a tool', async () => {
     const user = userEvent.setup();
     const onPlay = vi.fn();
     const onSelectTool = vi.fn();
     render(<HomePage onPlay={onPlay} onSelectTool={onSelectTool} />);
     await screen.findByText('October release');
-    await user.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Play Surgery Runner' }));
+    await user.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Play Surgery Runner 3D' }));
     expect(onPlay).toHaveBeenCalledOnce();
     expect(onSelectTool).not.toHaveBeenCalled();
   });
@@ -138,7 +138,7 @@ describe('Home navigation and motion', () => {
     const onPlay = vi.fn();
     render(<SiteHeader onHome={onHome} onPlay={onPlay} />);
     await user.click(button('Open menu'));
-    await user.click(button('Play Surgery Runner'));
+    await user.click(button('Play Surgery Runner 3D'));
     expect(button('Open menu').getAttribute('aria-expanded')).toBe('false');
     expect(onPlay).toHaveBeenCalledOnce();
     expect(onHome).not.toHaveBeenCalled();
