@@ -1,0 +1,73 @@
+[
+  {
+    "time": 0,
+    "title": "The practice question",
+    "transcript": [
+      "Your reception team tells you the phones are getting busier. Before you change the rota, how could you check what's happening? In CAIP Analytics, the National Demand and Capacity tool lets you look at calls, online requests and appointments together."
+    ]
+  },
+  {
+    "time": 26.4,
+    "title": "Find your practice or PCN",
+    "transcript": [
+      "Go to CAIP.app and select Open dashboard. On your first visit, read the notice and choose I understand. You're working with published NHS England figures, so you can get started without uploading a file. Never enter information that could identify a patient.",
+      "Search by practice name or ODS code. You can also look up a primary care network, or PCN. We'll use West Bridgford Medical Centre, in Rushcliffe, as an example. Check the code and the network before you select the result."
+    ]
+  },
+  {
+    "time": 63.96,
+    "title": "Read the dashboard",
+    "transcript": [
+      "If you're looking at the original layout, choose New view. Set the date range to Last 6 months. There's an important distinction here. The figures across the top are for the final month in the range. The lines underneath show how you got there.",
+      "Here, the latest month is October 2026. Compared with September, the practice recorded more appointments. Inbound calls fell by 5%, while online requests rose by nearly 15%. So, why might the phones still feel busy?",
+      "First, check the pattern over time. Select a line in the key to hide it, then move across the chart to read each month. Try Per working day. A month with more working days can look busier, even if a typical day feels much the same."
+    ]
+  },
+  {
+    "time": 119.72,
+    "title": "Understand call demand",
+    "transcript": [
+      "Now select Telephony. Notice that missed calls have their own definition. A caller who ends the call in the phone menu, or asks for a callback, appears in a separate group. You can't work out the missed call rate just by subtracting answered calls from the total.",
+      "Scroll down to Call demand by time of day. Here, just over a third of all inbound calls came between 8 and 10 in the morning. That's more than 1,300 calls in those two hours across the month. Monthly volume can fall and the morning peak can still be hard to cover."
+    ]
+  },
+  {
+    "time": 157.36,
+    "title": "Compare with peers",
+    "transcript": [
+      "Below that, compare inbound calls per 1,000 patients. This adjusts for different list sizes. The practice received about 712 calls per 1,000, against a national median of 611. The 69th percentile means roughly 69% of reporting practices had a lower rate. That tells you where you sit in the distribution. A higher percentile isn't always better."
+    ]
+  },
+  {
+    "time": 183.64,
+    "title": "Explore online requests",
+    "transcript": [
+      "Next, open Online Consultations. Of 300 requests, 179 were for admin. Ask the team which tasks come up most often. Are patients phoning to chase a form they've already sent? One person can make several contacts, so adding calls and requests won't tell you how many people needed help."
+    ]
+  },
+  {
+    "time": 208.28,
+    "title": "Check capacity and coverage",
+    "transcript": [
+      "Now look at capacity. Under Appointments, check the staff mix and the wait between booking and the appointment. Select Clinically urgent to see how the picture changes for that group. Check the coverage too. Only some appointments have an urgency recorded.",
+      "In Workforce, switch between whole-time equivalents and headcount. Two people working half time add up to one whole-time equivalent. To check who's actually available at eight on a Monday, you'll still need your rota.",
+      "Before drawing conclusions, open NHS sources and notes. Check for gaps, changes in reporting and any issues with your supplier. Then compare what you've seen with local knowledge, like staff leave or a change to the phone menu."
+    ]
+  },
+  {
+    "time": 260.64,
+    "title": "Use CAIP AI Analysis",
+    "transcript": [
+      "To bring those findings together, select CAIP AI Analysis. If you see View CAIP Analysis instead, open the saved report and check its date. For a new report, read the privacy notice. It explains what goes to OpenAI and gives you the option of an emailed copy. If you're happy to continue, select I understand, proceed. Keep the page open while the report runs.",
+      "Here's an illustrative report. CAIP groups its findings into what's working well, room for improvement, and actions to consider. Pick one suggestion and check the figures behind it. Where you see an arrow beside a measure, follow it back to the data. This feature is in beta. Ask your clinical lead to review the interpretation before acting on it."
+    ]
+  },
+  {
+    "time": 312.32,
+    "title": "Plan a test of change",
+    "transcript": [
+      "Back to that busy morning. Check your local queue times against the rota for a fortnight. If waits are longest on Mondays, could you trial extra phone cover between 8 and 10? Choose a colleague to lead the test, then review waiting times alongside the backlog of online requests. You want to make access easier without moving the queue somewhere else.",
+      "For your next practice meeting, bring one chart, one question and one change you could test. When the next month's figures arrive, go back to CAIP.app and see what's changed."
+    ]
+  }
+]

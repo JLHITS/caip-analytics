@@ -22,6 +22,7 @@ import Toast from './ui/Toast';
 import NationalLoader from './ui/NationalLoader';
 import NhsDataNotes from './ui/NhsDataNotes';
 import './national/navigation.css';
+import GuideLink from './national/GuideLink';
 import AnalysisAtAGlance from './analysis/AnalysisAtAGlance';
 import PreviousAnalysisDialog from './analysis/PreviousAnalysisDialog';
 import NationalTelephony from './NationalTelephony';
@@ -2469,10 +2470,16 @@ const NationalDemandCapacity = ({
       <header className={newView ? 'tool-masthead dc-header' : 'tool-masthead dc-classic'}>
         <div className={newView ? 'contents' : 'flex flex-col lg:flex-row lg:items-center gap-4'}>
           {newView ? (
-            <h1 className="dc-tool-name"><Activity size={18} aria-hidden="true" />National demand &amp; capacity</h1>
+            <div className="dc-heading">
+              <h1 className="dc-tool-name"><Activity size={18} aria-hidden="true" />National demand &amp; capacity</h1>
+              <GuideLink />
+            </div>
           ) : (
             <div className="dc-title flex-1">
-              <h1>National Demand <span>&amp;</span> Capacity</h1>
+              <div className="dc-heading">
+                <h1>National Demand <span>&amp;</span> Capacity</h1>
+                <GuideLink />
+              </div>
               <p>Explore appointments, telephony, online consultations and workforce across England.</p>
             </div>
           )}

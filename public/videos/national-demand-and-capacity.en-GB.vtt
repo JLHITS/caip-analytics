@@ -1,0 +1,334 @@
+WEBVTT
+
+00:00:00.230 --> 00:00:07.700
+[Rising electronic tones and soft chimes]
+
+00:00:08.850 --> 00:00:12.580
+Your reception team tells you
+the phones are getting busier.
+
+00:00:12.590 --> 00:00:17.000
+Before you change the rota,
+how could you check what's happening?
+
+00:00:17.010 --> 00:00:20.720
+In CAIP Analytics, the National
+Demand and Capacity tool
+
+00:00:20.730 --> 00:00:25.760
+lets you look at calls, online
+requests and appointments together.
+
+00:00:26.650 --> 00:00:32.340
+Go to CAIP.app and select Open dashboard.
+
+00:00:32.350 --> 00:00:37.500
+On your first visit, read
+the notice and choose I understand.
+
+00:00:37.510 --> 00:00:40.100
+You're working with published
+NHS England figures,
+
+00:00:40.110 --> 00:00:43.900
+so you can get started
+without uploading a file.
+
+00:00:43.910 --> 00:00:47.500
+Never enter information that
+could identify a patient.
+
+00:00:47.970 --> 00:00:51.600
+Search by practice name or ODS code.
+
+00:00:51.610 --> 00:00:55.640
+You can also look up a primary
+care network, or PCN.
+
+00:00:55.650 --> 00:01:00.400
+We'll use West Bridgford Medical Centre,
+in Rushcliffe, as an example.
+
+00:01:00.410 --> 00:01:03.730
+Check the code and the network
+before you select the result.
+
+00:01:04.210 --> 00:01:08.520
+If you're looking at the original
+layout, choose New view.
+
+00:01:08.530 --> 00:01:12.180
+Set the date range to Last 6 months.
+
+00:01:12.190 --> 00:01:14.140
+There's an important distinction here.
+
+00:01:14.150 --> 00:01:18.280
+The figures across the top are
+for the final month in the range.
+
+00:01:18.290 --> 00:01:21.040
+The lines underneath
+show how you got there.
+
+00:01:21.530 --> 00:01:26.460
+Here, the latest month is October 2026.
+
+00:01:26.470 --> 00:01:30.980
+Compared with September,
+the practice recorded more appointments.
+
+00:01:30.990 --> 00:01:37.440
+Inbound calls fell by 5%, while
+online requests rose by nearly 15%.
+
+00:01:37.450 --> 00:01:41.170
+So, why might the phones still feel busy?
+
+00:01:41.650 --> 00:01:45.100
+First, check the pattern over time.
+
+00:01:45.110 --> 00:01:47.540
+Select a line in the key to hide it,
+
+00:01:47.550 --> 00:01:51.080
+then move across the chart
+to read each month.
+
+00:01:51.090 --> 00:01:53.760
+Try Per working day.
+
+00:01:53.770 --> 00:01:56.780
+A month with more working
+days can look busier,
+
+00:01:56.790 --> 00:01:59.510
+even if a typical day feels much the same.
+
+00:01:59.970 --> 00:02:02.940
+Now select Telephony.
+
+00:02:02.950 --> 00:02:06.000
+Notice that missed calls
+have their own definition.
+
+00:02:06.010 --> 00:02:08.220
+A caller who ends the call
+in the phone menu,
+
+00:02:08.230 --> 00:02:12.460
+or asks for a callback,
+appears in a separate group.
+
+00:02:12.470 --> 00:02:14.160
+You can't work out the missed call rate
+
+00:02:14.170 --> 00:02:17.520
+just by subtracting answered
+calls from the total.
+
+00:02:18.010 --> 00:02:22.140
+Scroll down to Call demand by time of day.
+
+00:02:22.150 --> 00:02:28.100
+Here, just over a third of all inbound
+calls came between 8 and 10 in the morning.
+
+00:02:28.110 --> 00:02:32.880
+That's more than 1,300 calls
+in those two hours across the month.
+
+00:02:32.890 --> 00:02:37.110
+Monthly volume can fall and the morning
+peak can still be hard to cover.
+
+00:02:37.610 --> 00:02:42.040
+Below that, compare inbound
+calls per 1,000 patients.
+
+00:02:42.050 --> 00:02:44.840
+This adjusts for different list sizes.
+
+00:02:44.850 --> 00:02:48.640
+The practice received
+about 712 calls per 1,000,
+
+00:02:48.650 --> 00:02:52.120
+against a national median of 611.
+
+00:02:52.130 --> 00:02:55.240
+The 69th percentile means roughly 69%
+
+00:02:55.250 --> 00:02:58.240
+of reporting practices had a lower rate.
+
+00:02:58.250 --> 00:03:00.820
+That tells you where you
+sit in the distribution.
+
+00:03:00.830 --> 00:03:03.410
+A higher percentile isn't always better.
+
+00:03:03.890 --> 00:03:07.660
+Next, open Online Consultations.
+
+00:03:07.670 --> 00:03:12.840
+Of 300 requests, 179 were for admin.
+
+00:03:12.850 --> 00:03:16.280
+Ask the team which tasks
+come up most often.
+
+00:03:16.290 --> 00:03:20.220
+Are patients phoning to chase
+a form they've already sent?
+
+00:03:20.230 --> 00:03:22.960
+One person can make several contacts,
+
+00:03:22.970 --> 00:03:28.060
+so adding calls and requests won't
+tell you how many people needed help.
+
+00:03:28.530 --> 00:03:31.060
+Now look at capacity.
+
+00:03:31.070 --> 00:03:33.580
+Under Appointments, check the staff mix
+
+00:03:33.590 --> 00:03:37.360
+and the wait between booking
+and the appointment.
+
+00:03:37.370 --> 00:03:42.860
+Select Clinically urgent to see how
+the picture changes for that group.
+
+00:03:42.870 --> 00:03:44.700
+Check the coverage too.
+
+00:03:44.710 --> 00:03:47.350
+Only some appointments
+have an urgency recorded.
+
+00:03:47.810 --> 00:03:52.660
+In Workforce, switch between
+whole-time equivalents and headcount.
+
+00:03:52.670 --> 00:03:57.400
+Two people working half time add
+up to one whole-time equivalent.
+
+00:03:57.410 --> 00:03:58.860
+To check who's actually available
+
+00:03:58.870 --> 00:04:02.240
+at eight on a Monday,
+you'll still need your rota.
+
+00:04:02.730 --> 00:04:08.120
+Before drawing conclusions,
+open NHS sources and notes.
+
+00:04:08.130 --> 00:04:13.980
+Check for gaps, changes in reporting
+and any issues with your supplier.
+
+00:04:13.990 --> 00:04:17.120
+Then compare what you've
+seen with local knowledge,
+
+00:04:17.130 --> 00:04:20.420
+like staff leave or
+a change to the phone menu.
+
+00:04:20.890 --> 00:04:25.980
+To bring those findings together,
+select CAIP AI Analysis.
+
+00:04:25.990 --> 00:04:30.040
+If you see View CAIP Analysis
+instead, open the saved report
+
+00:04:30.050 --> 00:04:32.340
+and check its date.
+
+00:04:32.350 --> 00:04:35.220
+For a new report, read the privacy notice.
+
+00:04:35.230 --> 00:04:40.200
+It explains what goes to OpenAI and gives
+you the option of an emailed copy.
+
+00:04:40.210 --> 00:04:44.400
+If you're happy to continue,
+select I understand, proceed.
+
+00:04:44.410 --> 00:04:46.720
+Keep the page open while the report runs.
+
+00:04:47.210 --> 00:04:49.660
+Here's an illustrative report.
+
+00:04:49.670 --> 00:04:54.480
+CAIP groups its findings into what's
+working well, room for improvement,
+
+00:04:54.490 --> 00:04:57.560
+and actions to consider.
+
+00:04:57.570 --> 00:05:01.320
+Pick one suggestion and check
+the figures behind it.
+
+00:05:01.330 --> 00:05:06.000
+Where you see an arrow beside a measure,
+follow it back to the data.
+
+00:05:06.010 --> 00:05:08.140
+This feature is in beta.
+
+00:05:08.150 --> 00:05:12.090
+Ask your clinical lead to review
+the interpretation before acting on it.
+
+00:05:12.570 --> 00:05:14.680
+Back to that busy morning.
+
+00:05:14.690 --> 00:05:18.680
+Check your local queue times
+against the rota for a fortnight.
+
+00:05:18.690 --> 00:05:20.860
+If waits are longest on Mondays,
+
+00:05:20.870 --> 00:05:24.760
+could you trial extra phone
+cover between 8 and 10?
+
+00:05:24.770 --> 00:05:27.440
+Choose a colleague to lead the test,
+
+00:05:27.450 --> 00:05:31.960
+then review waiting times alongside
+the backlog of online requests.
+
+00:05:31.970 --> 00:05:36.390
+You want to make access easier without
+moving the queue somewhere else.
+
+00:05:36.850 --> 00:05:40.640
+For your next practice meeting,
+bring one chart, one question
+
+00:05:40.650 --> 00:05:43.460
+and one change you could test.
+
+00:05:43.470 --> 00:05:45.300
+When the next month's figures arrive,
+
+00:05:45.310 --> 00:05:48.350
+go back to CAIP.app and see what's changed.
+
+00:05:49.150 --> 00:05:56.680
+[Soft closing chimes]

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, CircleHelp, Pause, Play, ShieldCheck, Wrench, X } from 'lucide-react';
 import { inspector, practiceTools } from './practiceTools';
 import { isPracticeAccessRoute } from '../../utils/practiceAccessRouting';
+import GuideLink from '../national/GuideLink';
 import DataWave from '../home/DataWave';
 
 const national = { dataSource: 'national', mainTab: 'demand-capacity' };
@@ -49,10 +50,13 @@ function Hero({ maintenance, latestExtract, onLaunch, onExplain, paused, onToggl
               : 'Compare your GP practice or PCN with peers across England, explore trends and generate a tailored AI analysis.'}
           </p>
           <div className="home-actions">
-            <button type="button" className="home-launch" onClick={onLaunch}>
-              {maintenance ? 'View maintenance details' : 'Open dashboard'}
-              <ArrowRight size={20} />
-            </button>
+            <div className="home-dashboard">
+              <button type="button" className="home-launch" onClick={onLaunch}>
+                {maintenance ? 'View maintenance details' : 'Open dashboard'}
+                <ArrowRight size={20} />
+              </button>
+              {!maintenance && <GuideLink compact />}
+            </div>
             {!maintenance && (
               <button type="button" className="home-info" onClick={onExplain}>
                 <CircleHelp size={18} /> How it works

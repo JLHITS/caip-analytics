@@ -1,0 +1,97 @@
+.caip-guide { background: var(--night); color: white; }
+.caip-guide .home-header { position: static; }
+.caip-guide .home-header-inner { justify-content: space-between; }
+.caip-guide :is(a, button, summary, video):focus-visible { outline: 3px solid var(--aqua); outline-offset: 3px; }
+.caip-guide main { padding-block: clamp(24px, 3.5vw, 54px) 64px; }
+.guide-home, .guide-actions, .guide-actions :is(a, button), .guide-chapters h2, .guide-transcript summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.guide-home { color: #dae7f8; font-size: 14px; font-weight: 600; min-height: 44px; }
+.guide-home:hover, .guide-actions :is(a, button):hover, .guide-transcript summary:hover { color: var(--aqua); }
+.guide-intro p:first-child {
+  color: var(--aqua);
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: .11em;
+}
+.guide-intro p span { margin-inline: 6px; }
+.guide-intro h1 { font-size: clamp(32px, 4vw, 54px); letter-spacing: -.047em; font-weight: 700; line-height: 1.1; margin: 11px 0; }
+.guide-intro h1 span, .guide-chapters h2 svg, .guide-transcript summary svg:first-child { color: var(--aqua); }
+.guide-intro p:last-child { max-width: 800px; color: #c9daf1; font-size: clamp(16px, 1.6vw, 18px); line-height: 1.5; }
+.guide-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(304px, 26%);
+  gap: clamp(22px, 3vw, 40px);
+  align-items: start;
+  margin-block: 28px 18px;
+}
+.guide-player video {
+  display: block;
+  aspect-ratio: 16/9;
+  width: 100%;
+  background: #000;
+  box-shadow: 0 0 0 1px #334966;
+  border-radius: 16px;
+}
+.guide-player video:fullscreen { border-radius: 0; }
+.guide-player [role="status"] { margin-top: 16px; }
+.guide-actions { gap: 4px 22px; margin-top: 12px; flex-wrap: wrap; }
+.guide-actions :is(a, button) { min-height: 44px; font-size: 14px; font-weight: 600; color: #d5e4f9; }
+.guide-actions a:first-child { color: var(--aqua); }
+.guide-actions input { min-width: 0; color: var(--night); border-radius: 5px; padding: 6px; }
+.guide-chapters h2, .guide-transcript summary { font-size: 19px; font-weight: 650; }
+.guide-chapters h2 { padding: 0 12px 13px; }
+.guide-chapters li + li { margin-top: 3px; }
+.guide-chapters button {
+  padding: 10px 12px;
+  width: 100%;
+  min-height: 44px;
+  border-radius: 9px;
+  font-size: 15px;
+  font-weight: 550;
+  color: #dceaff;
+  text-align: left;
+  display: flex;
+  align-items: baseline;
+}
+.guide-chapters button span { flex: 0 0 54px; font-size: 14px; font-weight: 650; color: #a6bad9; font-variant-numeric: tabular-nums; }
+.guide-chapters button:hover { background: #142744; }
+.guide-chapters button[aria-current] { background: #54eed220; box-shadow: inset 3px 0 var(--aqua); color: white; }
+.guide-chapters button[aria-current] span { color: var(--aqua); }
+.guide-note { color: #afc3de; font-size: 15px; line-height: 1.6; max-width: 920px; }
+.guide-transcript { border-block: 1px solid #31435d; margin-top: 22px; }
+.guide-transcript summary { cursor: pointer; list-style: none; padding: 20px 0; }
+.guide-transcript summary::-webkit-details-marker { display: none; }
+.guide-transcript summary svg:last-child { margin-left: auto; }
+.guide-transcript[open] summary svg:last-child { transform: rotate(180deg); }
+.guide-transcript section { margin: 12px auto 28px; max-width: 76ch; }
+.guide-transcript h2 { font-size: 21px; font-weight: 700; color: var(--aqua); }
+.guide-transcript p { font-size: 17px; line-height: 1.7; margin: 10px 0; color: #dfebff; }
+.guide-transcript > p { font-size: 14px; color: #afc3de; padding-bottom: 20px; }
+@media (max-width: 1060px) {
+  .guide-layout { grid-template-columns: minmax(0, 1fr); }
+  .guide-chapters ol { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .guide-chapters li + li { margin-top: 0; }
+}
+@media (max-width: 680px) {
+  .guide-home { font-size: 13px; gap: 4px; }
+  .guide-intro p:first-child { font-size: 11px; letter-spacing: .065em; }
+  .guide-actions { column-gap: 16px; }
+  .guide-chapters ol { grid-template-columns: minmax(0, 1fr); }
+  .guide-player video { border-radius: 10px; }
+}
+@media (max-width: 390px) {
+  .caip-guide .home-brand { font-size: 18px; }
+  .caip-guide .home-brand svg { width: 32px; }
+  .guide-home svg { display: none; }
+}
+@media (min-width: 1061px) and (max-height: 840px) {
+  .caip-guide main { padding-top: 22px; }
+  .guide-intro h1 { font-size: 39px; margin-block: 7px; }
+  .guide-intro p:last-child { max-width: none; font-size: 16px; }
+  .guide-layout { margin-top: 20px; }
+  .guide-player video { max-height: calc(100vh - 242px); min-height: 360px; }
+}

@@ -50,7 +50,21 @@
   align-items: center;
   gap: 8px;
 }
-.dc-tool-name { grid-area: name; font-size: 12px; text-transform: uppercase; font-weight: 750; letter-spacing: .095em; color: var(--aqua); }
+.dc-heading { grid-area: name; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.dc-video {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  color: white;
+  border: 1px solid #ffffff52;
+  border-radius: 100px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.dc-video svg { color: var(--aqua); }
+.dc-video:hover, .dc-video:focus-visible { border-color: var(--aqua); color: var(--aqua); }
+.dc-tool-name { font-size: 12px; text-transform: uppercase; font-weight: 750; letter-spacing: .095em; color: var(--aqua); }
 .dc-tools { grid-area: tools; justify-self: end; width: min(100%, 510px); }
 .dc-identity { grid-area: practice; min-width: 0; }
 .dc-identity h2 { font-size: clamp(22px, 2.1vw, 30px); letter-spacing: -.035em; font-weight: 720; line-height: 1.2; overflow-wrap: anywhere; }

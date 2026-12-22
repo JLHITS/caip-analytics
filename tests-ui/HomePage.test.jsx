@@ -45,6 +45,9 @@ describe('Home tool selection', () => {
     expect(within(directory).getAllByRole('button')).toHaveLength(5);
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByText('October 2026')).toBeTruthy();
+    const guide = screen.getByRole('link', { name: /National Demand and Capacity video guide/ });
+    expect(button('Open dashboard').parentElement.contains(guide)).toBe(true);
+    expect(button('Open dashboard').contains(guide)).toBe(false);
     for (const [name, dataSource, mainTab] of [
       [/Open dashboard/, 'national', 'demand-capacity'],
       [/Practice Website Inspector/, 'practice-access', 'inspector'],
