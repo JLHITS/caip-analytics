@@ -4,11 +4,13 @@ import SubscribeButton from '../ui/SubscribeButton';
 import rushcliffeLogo from '../../assets/rushcliffe.png';
 import nottsWestLogo from '../../assets/nottswest.png';
 import Brand from './Brand';
+import HeaderChase from './HeaderChase';
 
-export function SiteHeader({ onLearnMore, onOpenFeedback, onPlay, onHome }) {
+export function SiteHeader({ onLearnMore, onOpenFeedback, onPlay, onHome, chase = false }) {
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef(null);
   const header = useRef(null);
+  const runner = useRef(null);
 
   useEffect(() => {
     if (!expanded) return;
@@ -58,12 +60,13 @@ export function SiteHeader({ onLearnMore, onOpenFeedback, onPlay, onHome }) {
             <MessageSquare size={16} /> Feedback
           </button>
         </nav>
-        <button type="button" className="home-runner" onClick={() => { setExpanded(false); onPlay?.(); }}
+        <button type="button" className="home-runner" ref={runner} onClick={() => { setExpanded(false); onPlay?.(); }}
           aria-label="Play Surgery Runner 3D" title="Play Surgery Runner 3D">
           <Gamepad2 size={19} aria-hidden="true" /> <span>Surgery Runner 3D</span>
         </button>
         <SubscribeButton label="Monthly analysis" signupSource={onHome ? 'tool-header' : 'home-header'} className="home-mail" />
       </div>
+      {chase && <HeaderChase button={runner} />}
     </header>
   );
 }

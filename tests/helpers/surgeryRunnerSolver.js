@@ -181,3 +181,7 @@ export function solveCard(level, n, { suit = 'none', timeLimit = 90000 } = {}) {
   });
   return { ...end, stage: 'finish' };
 }
+
+/** The same search in hard mode: more foes, crowds of patients, and no power to help. */
+export const solveHard = (level, { timeLimit = 90000, ...options } = {}) =>
+  solve(level, { maxNodes: 2e6, timeLimit, start: createSim(level, { mute: true, hard: true }), ...options });

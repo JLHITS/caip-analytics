@@ -18,7 +18,7 @@ export default function HomePage({
 
   return (
     <div id="caip-home" className="caip-shell caip-home print:hidden" data-paused={paused}>
-      <SiteHeader onPlay={onPlay} onLearnMore={onLearnMore} onOpenFeedback={onOpenFeedback} />
+      <SiteHeader onPlay={onPlay} onLearnMore={onLearnMore} onOpenFeedback={onOpenFeedback} chase={!paused} />
       <main>
         <HomeTiles {...toolProps} paused={paused} onToggleMotion={() => setPaused(value => !value)} />
         <HomeNewsSubscribe />

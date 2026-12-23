@@ -115,6 +115,44 @@
   .home-runner:hover svg { transform: rotate(-12deg) scale(1.1); }
 }
 
+/* Someone from the game, now and then, chasing a villain along the border. */
+.caip-home .home-header { position: relative; }
+.home-chase { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.home-chase span {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  opacity: 0;
+  animation: caip-chase var(--time) linear both;
+}
+.home-chase i { display: block; position: relative; }
+.home-chase svg { display: block; }
+.home-chase-villain i { animation: caip-chase-hop .3s ease-in-out infinite alternate; }
+.home-chase-villain svg { width: 17px; height: 17px; }
+.home-chase-hero i { padding-bottom: 5px; transform: rotate(7deg); animation: caip-chase-bob .16s ease-in-out infinite alternate; }
+.home-chase-hero svg { width: 21px; height: 21px; filter: drop-shadow(0 0 1px #d8eeffaa); }
+.home-chase-hero b {
+  position: absolute;
+  left: 7px;
+  bottom: 0;
+  width: 4px;
+  height: 7px;
+  border-radius: 0 0 2px 2px;
+  background: linear-gradient(var(--legs) 60%, var(--shoes) 0);
+  transform-origin: top;
+  animation: caip-chase-leg .16s ease-in-out infinite alternate;
+}
+.home-chase-hero b + b { left: 11px; animation-direction: alternate-reverse; }
+@keyframes caip-chase {
+  0% { opacity: .92; transform: translateX(-30px); }
+  92% { opacity: .92; transform: translateX(calc(var(--to) - 22px)); }
+  100% { opacity: 0; transform: translate(calc(var(--to) + 6px), -16px) scale(.35); }
+}
+@keyframes caip-chase-hop { to { transform: translateY(-5px) rotate(8deg); } }
+@keyframes caip-chase-bob { to { transform: rotate(7deg) translateY(-1.5px); } }
+@keyframes caip-chase-leg { from { transform: rotate(42deg); } to { transform: rotate(-42deg); } }
+@media (prefers-reduced-motion: reduce) { .home-chase { display: none; } }
+
 /* The ink blue background runs straight into the visualisation. */
 .home-hero { position: relative; overflow: hidden; isolation: isolate; }
 .home-hero-inner {

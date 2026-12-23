@@ -49,6 +49,29 @@ export function parseSong(s) {
   };
 }
 
+/**
+ * Hard mode's arrangement. Songs in a major key drop to the minor on the same
+ * root, everything sinks and slows, and most of the drums stay in bed.
+ */
+export function gloomier(song) {
+  const key = song.chords[0][0];
+  const major = key.notes[1] - key.root === 4;
+  const flat = (m) => ([4, 9, 11].includes((((m - key.root) % 12) + 12) % 12) ? m - 1 : m) - 3;
+  const sink = major ? flat : (m) => m - 3;
+  const lower = (notes) => notes?.map((n) => ({ ...n, m: sink(n.m) })) ?? null;
+  return {
+    ...song,
+    bpm: song.bpm * 0.84,
+    wet: Math.min(1, (song.wet ?? 0.5) + 0.3),
+    comp: song.comp === 'stab' ? 'pad' : song.comp,
+    harmony: 0,
+    drums: song.drums && { k: song.drums.k, s: song.drums.s },
+    chords: song.chords.map((bar) => bar.map((c) => ({ root: sink(c.root), notes: c.notes.map(sink) }))),
+    notes: lower(song.notes),
+    counter: lower(song.counter),
+  };
+}
+
 export class Sound {
   constructor({ music = true, sfx = true } = {}) {
     this.on = { music, sfx };
@@ -76,7 +99,10 @@ export class Sound {
     out.connect(c.destination);
     this.musicBus = c.createGain();
     this.musicBus.gain.value = this.on.music ? 0.34 : 0;
-    this.musicBus.connect(out);
+    this.dull = c.createBiquadFilter();
+    this.dull.type = 'lowpass';
+    this.musicBus.connect(this.dull);
+    this.dull.connect(out);
     this.sfxBus = c.createGain();
     this.sfxBus.gain.value = this.on.sfx ? 0.5 : 0;
     this.sfxBus.connect(out);
@@ -96,6 +122,29 @@ export class Sound {
     const nd = n.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     this.noise = n;
+    // A steady rain, silent until hard mode asks for it.
+    this.rain = c.createGain();
+    this.rain.gain.value = 0;
+    this.rain.connect(this.sfxBus);
+    [
+      ['lowpass', 520, 0.5],
+      ['highpass', 3800, 0.16],
+    ].forEach(([type, f, gain], i) => {
+      const s = c.createBufferSource();
+      s.buffer = n;
+      s.loop = true;
+      s.playbackRate.value = 0.93 + i * 0.11;
+      const q = c.createBiquadFilter();
+      q.type = type;
+      q.frequency.value = f;
+      const g = c.createGain();
+      g.gain.value = gain;
+      s.connect(q);
+      q.connect(g);
+      g.connect(this.rain);
+      s.start();
+    });
+    this.weather();
     this.timer = setInterval(() => this.schedule(), 60);
     if (this.want) this.play(this.want);
   }
@@ -109,6 +158,21 @@ export class Sound {
     if (this.musicBus && this.on.music) this.musicBus.gain.setTargetAtTime(on ? 0.12 : 0.34, this.ctx.currentTime, 0.12);
   }
 
+  /** Hard mode on or off. Whatever is playing picks up again in the new mood. */
+  setGloom(on) {
+    if (on === this.gloom) return;
+    this.gloom = on;
+    this.songs = {};
+    this.weather();
+    if (this.want) this.play(this.want);
+  }
+  weather() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.dull.frequency.setTargetAtTime(this.gloom ? 2300 : 20000, t, 0.2);
+    this.rain.gain.setTargetAtTime(this.gloom ? 0.2 : 0, t, 0.6);
+  }
+
   // ----- Music -----
   play(key) {
     this.want = key;
@@ -117,7 +181,7 @@ export class Sound {
     this.voice?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.09);
     this.song = null;
     if (!key) return;
-    this.song = this.songs[key] ||= parseSong(SONGS[key]);
+    this.song = this.songs[key] ||= this.gloom ? gloomier(parseSong(SONGS[key])) : parseSong(SONGS[key]);
     this.voice = this.ctx.createGain();
     this.voice.connect(this.musicBus);
     const send = this.ctx.createGain();
@@ -528,10 +592,98 @@ export class Sound {
       case 'star':
         run([79, 84, 91], 0.05, 'square', 0.1, 0.09);
         break;
+      case 'charged':
+        run([79, 83, 86, 91, 95], 0.05, 'triangle', 0.2, 0.09);
+        break;
+      case 'powerEmpty':
+        T('square', 190, 0, 0.06, 0.08);
+        T('square', 160, 0.07, 0.09, 0.08);
+        break;
+      case 'powerEnd':
+        T('sine', 700, 0, 0.18, 0.14, { to: 280 });
+        break;
+      case 'powerUse':
+        this.powerSound(o.kind, t, T, run);
+        break;
+      case 'pulse':
+        // Lub-dub, bigger each time.
+        T('sine', 92 - (o.n || 0) * 8, 0, 0.16, 0.6, { to: 40 });
+        T('sine', 74 - (o.n || 0) * 6, 0.14, 0.2, 0.5, { to: 34 });
+        break;
+      case 'shock':
+        this.hiss(t, 0.35, 0.34, { from: 3200, to: 900 });
+        T('sawtooth', 1400, 0, 0.22, 0.14, { to: 90 });
+        T('sine', 70, 0.02, 0.3, 0.5, { to: 32 });
+        break;
+      case 'audit':
+        T('square', 1320, 0, 0.03, 0.06);
+        T('square', 1760, 0.035, 0.07, 0.06);
+        break;
+      case 'bubbleHit':
+        T('sine', 190, 0, 0.22, 0.34, { to: 420 });
+        T('sine', 300, 0.09, 0.16, 0.18, { to: 210 });
+        break;
+      case 'bubblePop':
+        this.hiss(t, 0.09, 0.4, { from: 1400 });
+        T('sine', 900, 0, 0.07, 0.24, { to: 140 });
+        this.hiss(t + 0.08, 0.5, 0.12, { type: 'bandpass', from: 2400, to: 500, q: 2 });
+        break;
+      case 'horde':
+        // A shuffle of wet shoes. A rush brings the bell for the doors.
+        [0, 0.09, 0.17, 0.27, 0.34].forEach((a) => this.hiss(t + a, 0.05, 0.09, { type: 'lowpass', from: 480 }));
+        if (o.rush) [0, 0.22, 0.44].forEach((a) => T('square', 880, a, 0.14, 0.05, { filter: [2400, 1800] }));
+        break;
+      case 'memo':
+        T('square', 520, 0, 0.09, 0.07);
+        T('square', 390, 0.1, 0.14, 0.07);
+        break;
+      case 'thunder':
+        this.hiss(t, 2.6, 0.5, { type: 'lowpass', from: 420, to: 60 });
+        this.hiss(t + 0.35, 1.9, 0.3, { type: 'lowpass', from: 260, to: 50 });
+        T('sine', 52, 0.05, 1.3, 0.3, { to: 28, attack: 0.2, release: 0.6 });
+        break;
       case 'shatter':
         this.hiss(t, 0.9, 0.4, { from: 2600, to: 7000 });
         T('sine', 180, 0, 0.9, 0.6, { to: 28 });
         run([91, 86, 82, 77, 72], 0.07, 'square', 0.08);
+        break;
+      default:
+        break;
+    }
+  }
+
+  powerSound(kind, t, T, run) {
+    switch (kind) {
+      case 'heartbeat':
+        this.hiss(t, 0.3, 0.14, { type: 'bandpass', from: 500, to: 1500, q: 1.2 }); // the deep breath
+        break;
+      case 'jab':
+        T('sawtooth', 240, 0, 0.42, 0.13, { to: 1500, filter: [1800, 5200] });
+        this.hiss(t, 0.45, 0.26, { type: 'bandpass', from: 900, to: 4200, q: 1.4 });
+        break;
+      case 'storm':
+        for (let i = 0; i < 9; i++) T('triangle', 900 + ((i * 7) % 5) * 180, i * 0.045, 0.03, 0.14, { to: 1500 });
+        break;
+      case 'shock':
+        T('sine', 500, 0, 0.2, 0.16, { to: 2400 }); // charging
+        break;
+      case 'hold':
+        // Every hold tune ever written, all at once.
+        [72, 76, 79, 76, 74, 77, 81, 77, 72, 76, 79, 84].forEach((m, i) =>
+          T('triangle', hz(m), i * 0.17, 0.15, 0.13, { filter: [1900, 1500] }),
+        );
+        break;
+      case 'stretch':
+        T('sawtooth', 130, 0, 0.3, 0.14, { to: 520, filter: [900, 2600] });
+        T('triangle', 640, 0.3, 0.22, 0.22, { to: 210 });
+        break;
+      case 'bubble':
+        [0, 0.12, 0.24].forEach((a, i) => this.hiss(t + a, 0.1, 0.22, { type: 'bandpass', from: 700 + i * 300, q: 1.6 }));
+        T('sine', 200, 0.05, 0.4, 0.2, { to: 520 });
+        break;
+      case 'books':
+        run([84, 88, 91, 96, 91, 96, 100], 0.05, 'square', 0.075, 0.05);
+        T('triangle', 2093, 0.38, 0.4, 0.16);
         break;
       default:
         break;

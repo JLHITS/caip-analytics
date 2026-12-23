@@ -23,7 +23,8 @@ import {
 import { geo } from './kit.js';
 import { KIND, Particles, makeWeather } from './particles.js';
 import { buildTerrain } from './terrain.js';
-import { THEMES, environmentScene, makeBackdrop, makeSky } from './themes.js';
+import { PowerFx } from './powerFx.js';
+import { THEMES, environmentScene, gloomy, makeBackdrop, makeSky } from './themes.js';
 import { softDot, surfaceMaterial, textTexture } from './textures.js';
 import { Kit, mats } from './kit.js';
 
@@ -34,12 +35,14 @@ const HALF = Math.tan((FOV * Math.PI) / 360);
 
 /** Draws one running level. It reads the simulation and never changes it. */
 export class LevelView {
-  constructor(stage, level, { hero, signs = {}, reduced = false }) {
+  constructor(stage, level, { hero, signs = {}, reduced = false, hard = false, onThunder } = {}) {
     this.stage = stage;
     this.level = level;
     this.reduced = reduced;
     this.time = 0;
-    const theme = THEMES[level.theme];
+    this.foeTime = 0; // stops while the world is on hold
+    this.thunder = hard ? { next: 7, flash: 0, on: onThunder } : null;
+    const theme = hard ? gloomy(THEMES[level.theme]) : THEMES[level.theme];
     this.theme = theme;
     this.look = theme.look;
     const scene = new THREE.Scene();
@@ -90,12 +93,15 @@ export class LevelView {
       this.goal = makeGoal();
       this.goal.group.position.set(level.goal.x, level.goal.y, 0);
       scene.add(this.goal.group);
-      const door = makeSurgery(level.theme === 'keep' ? 'STAFF EXIT' : level.theme === 'blood' ? 'IMMUNITY' : 'SURGERY');
+      const door = makeSurgery(
+        hard ? 'NO APPOINTMENTS' : level.theme === 'keep' ? 'STAFF EXIT' : level.theme === 'blood' ? 'IMMUNITY' : 'SURGERY',
+      );
       door.position.set(level.goal.x + 7.2, level.goal.y, -3.4);
       scene.add(door);
     }
     this.hero = new Hero(hero);
     scene.add(this.hero.group);
+    this.fx = new PowerFx(scene, hero, { particles: this.particles, stage, reduced });
     if (level.mode === 'ride') {
       this.bike = makeBike();
       scene.add(this.bike.group);
@@ -336,6 +342,8 @@ export class LevelView {
   }
 
   syncEntities(sim, k, dt) {
+    const foeDt = sim.p.state === 'play' && sim.p.power === 'hold' && sim.p.powT > 0 ? 0 : dt;
+    this.foeTime += foeDt;
     const seen = new Set();
     const cx = this.cam.x;
     const range = 24 * Math.max(1, this.distance / 22);
@@ -357,8 +365,9 @@ export class LevelView {
       if (e.face !== undefined && hasModel(e) && e.type !== 'pill' && e.type !== 'boss')
         v.group.rotation.y = damp(v.group.rotation.y, e.face * (e.type === 'rod' ? Math.PI / 2 : 0.72), 10, dt);
       if (e.type === 'boss') v.group.rotation.y = damp(v.group.rotation.y, clamp((sim.p.x - e.x) * 0.12, -0.75, 0.75), 6, dt);
-      if (v.update) v.update(e, this.time + (e.id % 7) * 0.37, dt);
-      if (e.dead) {
+      if (v.update) v.update(e, (hasModel(e) ? this.foeTime : this.time) + (e.id % 7) * 0.37, hasModel(e) ? foeDt : dt);
+      if (e.dead && v.leave) v.leave(e);
+      else if (e.dead) {
         if (e.how === 'stomp') {
           const s = Math.max(0.12, 1 - e.dead * 9);
           v.group.scale.set(1.25, s, 1.25);
@@ -392,6 +401,7 @@ export class LevelView {
   // ----- Events become sparks, shakes and pops -----
   react(ev) {
     const P = this.particles;
+    this.fx.react(ev);
     const { spark, confetti, bubble } = KIND;
     const swim = this.level.mode === 'swim';
     switch (ev.type) {
@@ -514,10 +524,10 @@ export class LevelView {
       case 'rx': {
         const b = this.rx.get(ev.cy * this.level.w + ev.cx);
         b?.use();
-        P.burst(10, {
+        P.burst(ev.what === 'empty' ? 4 : 10, {
           x: ev.cx + 0.5,
           y: ev.cy + 1.1,
-          color: ['#4dffa6', '#ffffff'],
+          color: ev.what === 'empty' ? '#8d959d' : ['#4dffa6', '#ffffff'],
           speed: 3.5,
           size: 0.35,
           life: 0.5,
@@ -806,6 +816,7 @@ export class LevelView {
         spread: 0.8,
       });
 
+    this.fx.update(p, x, y + (ride ? 0.3 : 0), t, dt);
     this.syncEntities(sim, k, dt);
     this.syncCoins(sim, dt);
     this.rx.forEach((b) => {
@@ -845,16 +856,63 @@ export class LevelView {
     if (this.tide) this.tide.position.y = sim.tideY - 0.25 + Math.sin(t * 2) * 0.08;
     this.terrain.update(t);
     this.moveCamera(sim, x, y, dt);
-    this.updateBackdrop(t, dt, {
-      lightning: (v) => {
-        this.sky.material.uniforms.uFlash.value = v;
-        this.hemi.intensity = this.theme.hemi[2] + v * 3;
-      },
-    });
+    const lightning = (v) => {
+      this.sky.material.uniforms.uFlash.value = v;
+      this.hemi.intensity = this.theme.hemi[2] + v * 3;
+    };
+    this.updateBackdrop(t, dt, { lightning });
+    if (this.thunder) this.stormy(dt, lightning);
+    if (this.theme.wet) this.splash(sim, dt);
     if (this.weather) this.weather.update(t, this.cam, this.pointScale, sim.wind, dt);
     this.particles.update(dt, this.pointScale);
     this.sky.material.uniforms.uTime.value = t;
     if (this.torch) this.syncLamps(p, x, y, dt);
+  }
+
+  /** Thunder now and then. The flash is left out for reduced motion. */
+  stormy(dt, lightning) {
+    const s = this.thunder;
+    s.next -= dt;
+    if (s.next < 0) {
+      s.next = 9 + Math.random() * 11;
+      s.flash = 1;
+      s.on?.();
+    }
+    if (s.flash <= 0) return;
+    s.flash = Math.max(0, s.flash - dt * 1.9);
+    if (!this.reduced && this.level.theme !== 'storm')
+      lightning(s.flash * s.flash * (0.55 + 0.45 * Math.sin(this.time * 60)) * 0.7);
+  }
+
+  /** Rain landing on whatever is there to land on. */
+  splash(sim, dt) {
+    this.drops = (this.drops || 0) + dt * 34;
+    while (this.drops > 1) {
+      this.drops -= 1;
+      const x = this.cam.x + (Math.random() - 0.5) * 26;
+      const tx = Math.floor(x);
+      if (tx < 0 || tx >= this.level.w) continue;
+      for (let ty = Math.min(this.level.h - 1, Math.floor(this.cam.y + 7)); ty >= 0; ty--) {
+        const t = sim.grid[ty * this.level.w + tx];
+        if (!t) continue;
+        if (t !== T.LAVA && t !== T.SHARPS)
+          this.particles.burst(2, {
+            x,
+            y: ty + 1.04,
+            z: 0.3,
+            depth: 1.8,
+            color: '#c3d3e2',
+            speed: 1.5,
+            size: 0.13,
+            life: 0.2,
+            from: 0.5,
+            to: 2.6,
+            g: 9,
+            spread: 0.1,
+          });
+        break;
+      }
+    }
   }
 
   syncCoins(sim, dt) {
@@ -985,6 +1043,7 @@ export class LevelView {
 
   dispose() {
     this.hero.dispose();
+    this.fx.dispose();
     this.weather?.dispose();
     this.particles.dispose();
     this.stage.release(this.env);

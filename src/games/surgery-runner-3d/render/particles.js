@@ -156,6 +156,8 @@ export function makeWeather(kind) {
     embers: { n: 230, size: 0.13, color: '#ff8a2a', v: [0.6, 1.8], sway: 1.2, alpha: 1, add: true, boost: 2.4 },
     paper: { n: 80, size: 0.32, color: '#fffaf0', v: [1.1, -0.7], sway: 1.6, alpha: 0.95, kind: 1 },
     cells: { n: 150, size: 0.26, color: '#ffc0c0', v: [2.4, 0.2], sway: 0.8, alpha: 0.4, kind: 3 },
+    rain: { n: 760, size: 1.05, color: '#c9d8e6', v: [-4.2, -25], sway: 0, alpha: 0.5, kind: 4 },
+    drizzle: { n: 420, size: 0.8, color: '#c9d8e6', v: [-1.6, -17], sway: 0, alpha: 0.36, kind: 4 },
     stars: { n: 60, size: 0.09, color: '#ffe9b0', v: [0.2, 0.3], sway: 0.6, alpha: 0.8, add: true },
   }[kind];
   if (!W) return null;
@@ -184,14 +186,15 @@ export function makeWeather(kind) {
       uSize: { value: W.size },
       uSway: { value: W.sway },
       uKind: { value: W.kind || 0 },
+      uLean: { value: Math.atan2(W.v[0], -W.v[1]) },
     },
     vertexShader: `attribute float aSeed; uniform float uTime,uScale,uSize,uSway,uDrift; uniform vec2 uCam,uV; varying float vSeed; varying float vT;
       void main(){ vec3 p=position; vSeed=aSeed; vT=uTime*(2.+aSeed*4.)+aSeed*40.; float k=.6+aSeed*.8;
       p.xy+=uV*uTime*k; p.x+=uDrift; p.x+=sin(uTime*(.6+aSeed)+aSeed*30.)*uSway; p.y+=cos(uTime*(.5+aSeed)+aSeed*50.)*uSway*.4;
       vec2 b=vec2(44.,26.); p.xy=mod(p.xy-uCam+b*.5,b)-b*.5+uCam; vec4 mv=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv; gl_PointSize=min(90.,uSize*k*uScale/-mv.z); }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uAlpha,uKind; varying float vSeed; varying float vT;
+    fragmentShader: `uniform vec3 uColor; uniform float uAlpha,uKind,uLean; varying float vSeed; varying float vT;
       void main(){ vec2 p=gl_PointCoord*2.-1.; float c=cos(vT),s=sin(vT); float r=length(p); float a;
-      if(uKind<.5) a=pow(smoothstep(1.,0.,r),1.6); else if(uKind<1.5){ p=mat2(c,-s,s,c)*p; a=step(abs(p.x),.6)*step(abs(p.y),abs(sin(vT*.7))*.7+.05); } else a=smoothstep(1.,.85,r)*(.25+.75*smoothstep(.2,.95,r));
+      if(uKind<.5) a=pow(smoothstep(1.,0.,r),1.6); else if(uKind<1.5){ p=mat2(c,-s,s,c)*p; a=step(abs(p.x),.6)*step(abs(p.y),abs(sin(vT*.7))*.7+.05); } else if(uKind>3.5){ float q=cos(uLean),z=sin(uLean); p=mat2(q,-z,z,q)*p; a=smoothstep(.055,.0,abs(p.x))*smoothstep(1.,.3,abs(p.y)); } else a=smoothstep(1.,.85,r)*(.25+.75*smoothstep(.2,.95,r));
       if(a<.02) discard; gl_FragColor=vec4(uColor,a*uAlpha*(.55+.45*vSeed));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>

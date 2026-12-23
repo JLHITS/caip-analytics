@@ -17,15 +17,20 @@ const GradeShader = {
     uFlash: { value: 0 },
     uFlashColor: { value: new THREE.Color('#ffffff') },
     uSplit: { value: 0 },
+    uGloom: { value: 0 },
+    uHold: { value: 0 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVignette,uSat,uTilt,uFocus,uFlash,uSplit; uniform vec2 uTexel; uniform vec3 uFlashColor; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVignette,uSat,uTilt,uFocus,uFlash,uSplit,uGloom,uHold; uniform vec2 uTexel; uniform vec3 uFlashColor; varying vec2 vUv;
     void main(){
       vec3 c; float d=abs(vUv.y-uFocus); float b=uTilt*smoothstep(.13,.55,d);
       if(b>.02){ c=vec3(0.); float w=0.; for(int i=0;i<16;i++){ float a=float(i)*2.39996; float r=sqrt((float(i)+.5)/16.); vec2 o=vec2(cos(a),sin(a))*r*b*9.; vec3 s=texture2D(tDiffuse,vUv+o*uTexel).rgb; float k=.35+dot(s,vec3(.33)); c+=s*k; w+=k; } c/=w; }
       else c=texture2D(tDiffuse,vUv).rgb;
       if(uSplit>.001){ vec2 o=(vUv-.5)*uSplit; c.r=texture2D(tDiffuse,vUv+o).r; c.b=texture2D(tDiffuse,vUv-o).b; }
       float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,uSat); c=mix(c,c*c*(3.-2.*c),.18);
+      // Hard mode drains the world, but spares skin, coins and the brightest colours.
+      if(uGloom>0.){ float hi=max(c.r,max(c.g,c.b)); float s=(hi-min(c.r,min(c.g,c.b)))/max(hi,.001); float m=dot(c,vec3(.299,.587,.114)); c=mix(c,mix(vec3(m)*vec3(.9,.98,1.08),c,mix(.14,.66,max(smoothstep(.5,.95,s),smoothstep(.1,.34,c.r-c.b))))*.94,uGloom); }
+      if(uHold>0.) c=mix(c,vec3(dot(c,vec3(.299,.587,.114)))*vec3(1.,.82,1.3),uHold*.55);
       vec2 q=vUv-.5; c*=1.-uVignette*smoothstep(.22,.86,dot(q,q)*2.4); c=mix(c,uFlashColor,uFlash); gl_FragColor=vec4(c,1.);
     }`,
 };
@@ -68,6 +73,7 @@ export class Stage {
     this.flash = 0;
     this.shake = 0;
     this.split = 0;
+    this.hold = 0;
     this.w = 1;
     this.h = 1;
     this.applyTier();
@@ -126,6 +132,9 @@ export class Stage {
     this.view = view;
     const look = view.look || {};
     this.renderer.toneMappingExposure = look.exposure ?? 1;
+    this.hold = 0;
+    // With no grading pass on the low tier, the browser greys the picture instead.
+    this.canvas.style.filter = look.gloom && !this.composer ? 'grayscale(.62) brightness(.86) contrast(1.06)' : '';
     if (this.composer) {
       this.renderPass.scene = view.scene;
       this.renderPass.camera = view.camera;
@@ -137,6 +146,7 @@ export class Stage {
       u.uSat.value = look.saturation ?? 1.1;
       u.uVignette.value = look.vignette ?? 0.3;
       u.uFocus.value = look.focus ?? 0.46;
+      u.uGloom.value = look.gloom ?? 0;
     }
     view.scene.traverse((o) => {
       if (o.isDirectionalLight && o.userData.sun) this.setupSun(o);
@@ -175,6 +185,7 @@ export class Stage {
     if (u) {
       u.uFlash.value = this.flash * 0.55;
       u.uSplit.value = this.split;
+      u.uHold.value = this.hold;
     }
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.view.scene, this.view.camera);

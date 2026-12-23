@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Kit, eyes, geo, mats, rng } from './kit.js';
+import { makePatient } from './patients.js';
 import { textTexture, softDot } from './textures.js';
 
 /**
@@ -337,13 +338,29 @@ const FOES = {
       m.rotation.z = t * 9;
     };
   }),
-  file: wrap((g) => {
+  patient: makePatient,
+  file: wrap((g, e) => {
     const k = new Kit();
-    k.box(0.86, 0.66, 0.2, '#e3ad5a', { r: 0.04 })
-      .box(0.3, 0.12, 0.2, '#e3ad5a', { x: -0.22, y: 0.37, r: 0.03 })
-      .box(0.78, 0.6, 0.08, '#fffdf5', { y: 0.06, z: 0.02, r: 0.01 })
-      .box(0.88, 0.56, 0.05, '#f2c273', { y: -0.05, z: 0.11, r: 0.03 });
+    if (e.memo) k.box(0.95, 1.15, 0.1, '#f4f6f8', { r: 0.03 }).box(0.95, 0.24, 0.11, '#c0392b', { y: 0.46, r: 0.02 });
+    else
+      k.box(0.86, 0.66, 0.2, '#e3ad5a', { r: 0.04 })
+        .box(0.3, 0.12, 0.2, '#e3ad5a', { x: -0.22, y: 0.37, r: 0.03 })
+        .box(0.78, 0.6, 0.08, '#fffdf5', { y: 0.06, z: 0.02, r: 0.01 })
+        .box(0.88, 0.56, 0.05, '#f2c273', { y: -0.05, z: 0.11, r: 0.03 });
     const m = part(k, mats.toy(), g);
+    if (e.memo)
+      for (const s of [-1, 1]) {
+        const label = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.88, 0.8),
+          new THREE.MeshBasicMaterial({
+            map: textTexture('NEW\nTARGET', { w: 256, h: 232, size: 84, fg: '#a12a1f' }),
+            transparent: true,
+          }),
+        );
+        label.position.set(0, -0.1, s * 0.058);
+        if (s < 0) label.rotation.y = Math.PI;
+        m.add(label);
+      }
     m.position.y = 0.45;
     const mark = new THREE.Mesh(
       new THREE.PlaneGeometry(1.7, 1.7),
@@ -357,8 +374,8 @@ const FOES = {
       mark.visible = warn;
       mark.position.y = e.floor - 3.18 - e.y;
       mark.material.opacity = 0.5 + Math.sin(t * 30) * 0.4;
-      m.rotation.z = Math.sin(e.t * 9) * 0.3;
-      m.rotation.y = t * 2;
+      m.rotation.z = Math.sin(e.t * 9) * (e.memo ? 0.16 : 0.3);
+      m.rotation.y = e.memo ? Math.sin(t * 3) * 0.5 : t * 2;
     };
   }),
   pill: wrap((g) => {

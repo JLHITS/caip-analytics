@@ -32,6 +32,9 @@ test('a play always fits the database rules', () => {
   const block = rules.slice(rules.indexOf('match /surgeryRunner3dPlays/'));
   const allowed = block.match(/hasOnly\(\[([\s\S]*?)\]\)/)[1].match(/\w+/g);
   assert.deepEqual([...Object.keys(wild), 'createdAt'].sort(), allowed.sort());
+  const hard = play({ level: '5-3', hard: true });
+  assert.equal(hard.level, '5-3H');
+  assert.deepEqual(Object.keys(hard), Object.keys(wild), 'hard mode adds no field the rules would refuse');
   Object.values(OUTCOMES).forEach((outcome) => assert.ok(block.includes(`'${outcome}'`), outcome));
 });
 
@@ -39,7 +42,7 @@ test('the admin figures add up', () => {
   const stats = summarisePlays([
     play({ newVisit: true, lostTo: ['fall'] }),
     play({ outcome: OUTCOMES.BURNOUT, score: 900, seconds: 30, lostTo: ['fall', 'fall', 'chase'] }),
-    play({ level: '5-3', score: 15000, seconds: 120, newVisit: true }),
+    play({ level: '5-3', score: 15000, seconds: 120, newVisit: true, hard: true }),
     play({ level: '1-2', outcome: OUTCOMES.LEFT, score: 100, seconds: 10, lostTo: ['other'] }),
   ]);
   assert.deepEqual(
@@ -58,9 +61,11 @@ test('the admin figures add up', () => {
     plays: 2,
     cleared: 1,
     deaths: 4,
+    hard: 0,
     clearRate: 50,
     deathsPerPlay: 2,
   });
+  assert.deepEqual([stats.hard, stats.hardCleared, stats.levels[14].plays, stats.levels[14].hard], [1, 1, 1, 1]);
   assert.deepEqual([stats.levels[2].plays, stats.levels[2].clearRate], [0, null]);
   assert.equal(summarisePlays([]).clearRate, null);
 });

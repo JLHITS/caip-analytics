@@ -1,27 +1,40 @@
 import { COINS_PER_LIFE, MAX_LIVES, START_LIVES } from './constants.js';
-import { HEROES } from './heroes.js';
+import { HARD } from './hard.js';
+import { HEROES, heroById } from './heroes.js';
 import { LEVELS, WORLDS, levelById } from './levels.js';
 import { nodeById, unlocked } from './worldMap.js';
 
 /** Progress. Every function here is pure: it takes a save and returns a new one. */
 export const SAVE_KEY = 'surgeryRunner3d';
 const SUITS = ['none', 'coffee', 'pills', 'boots'];
+const MAX_CHARGE = Math.max(...HEROES.map((h) => h.power.cost));
 const QUALITY = ['auto', 'high', 'medium', 'low'];
 // No honest run gets near this; it only keeps a hand-edited save sensible.
 export const MAX_LEVEL_SCORE = 250000;
 
-export const freshSave = () => ({
-  v: 1,
-  hero: HEROES[0].id,
-  lives: START_LIVES,
+export const startLives = (hard) => (hard ? HARD.LIVES : START_LIVES);
+
+/** One journey across the map. Normal and hard mode each have their own. */
+const freshRun = (hard = false) => ({
+  lives: startLives(hard),
   coins: 0,
   suit: 'none',
+  charge: 0,
   at: 'start',
   wins: 0,
   done: {},
   cafe: {},
   started: false,
   finished: false,
+});
+const RUN_KEYS = Object.keys(freshRun());
+
+export const freshSave = () => ({
+  v: 1,
+  hero: HEROES[0].id,
+  ...freshRun(),
+  hard: false,
+  parked: null, // the journey in the other mode, waiting its turn
   name: '',
   settings: { quality: 'auto', music: true, sfx: true },
 });
@@ -39,22 +52,31 @@ export function readSave(raw) {
   }
   if (!data || typeof data !== 'object' || data.v !== 1) return save;
   if (HEROES.some((h) => h.id === data.hero)) save.hero = data.hero;
-  if (SUITS.includes(data.suit)) save.suit = data.suit;
-  save.lives = int(data.lives, 1, MAX_LIVES, START_LIVES);
-  save.coins = int(data.coins, 0, COINS_PER_LIFE - 1, 0);
-  save.wins = int(data.wins, 0, 1e6, 0);
-  save.started = Boolean(data.started);
-  save.finished = Boolean(data.finished);
+  save.hard = data.hard === true;
+  Object.assign(save, readRun(data, save.hard));
+  if (data.parked && typeof data.parked === 'object') save.parked = readRun(data.parked, !save.hard);
   save.name = typeof data.name === 'string' ? data.name.replace(/[^A-Z0-9]/g, '').slice(0, 10) : '';
   if (QUALITY.includes(data.settings?.quality)) save.settings.quality = data.settings.quality;
   ['music', 'sfx'].forEach((k) => {
     if (typeof data.settings?.[k] === 'boolean') save.settings[k] = data.settings[k];
   });
+  return save;
+}
+
+function readRun(data, hard) {
+  const run = freshRun(hard);
+  if (SUITS.includes(data.suit)) run.suit = data.suit;
+  run.lives = int(data.lives, 1, MAX_LIVES, run.lives);
+  run.coins = int(data.coins, 0, COINS_PER_LIFE - 1, 0);
+  run.charge = int(data.charge, 0, MAX_CHARGE, 0);
+  run.wins = int(data.wins, 0, 1e6, 0);
+  run.started = Boolean(data.started);
+  run.finished = Boolean(data.finished);
   // Levels open in order, so a later one without the earlier ones is not real.
   for (const { id } of LEVELS) {
     const d = data.done?.[id];
-    if (!d || typeof d !== 'object' || !unlocked(id, save.done)) break;
-    save.done[id] = {
+    if (!d || typeof d !== 'object' || !unlocked(id, run.done)) break;
+    run.done[id] = {
       score: int(d.score, 0, MAX_LEVEL_SCORE, 0),
       time: int(d.time, 0, 36000, 0),
       stars: int(d.stars, 1, 3, 1),
@@ -62,11 +84,25 @@ export function readSave(raw) {
     };
   }
   ['cafe-1', 'cafe-2'].forEach((id) => {
-    if (Number.isFinite(data.cafe?.[id])) save.cafe[id] = int(data.cafe[id], 0, save.wins, 0);
+    if (Number.isFinite(data.cafe?.[id])) run.cafe[id] = int(data.cafe[id], 0, run.wins, 0);
   });
-  if (nodeById(data.at) && unlocked(data.at, save.done)) save.at = data.at;
-  return save;
+  if (nodeById(data.at) && unlocked(data.at, run.done)) run.at = data.at;
+  return run;
 }
+
+/** Swap between normal and hard mode, keeping both journeys. */
+export function switchMode(save, hard) {
+  if (save.hard === hard) return save;
+  const parked = Object.fromEntries(RUN_KEYS.map((k) => [k, save[k]]));
+  return { ...save, ...(save.parked || freshRun(hard)), hard, parked };
+}
+/** Start this mode again from the first level. The other one is untouched. */
+export const restartRun = (save) => ({ ...save, ...freshRun(save.hard), started: true });
+/** What the hero's kit needs to know when a level starts. */
+export const kitFor = (save) => {
+  const { power } = heroById(save.hero);
+  return { power: { id: power.id, cost: power.cost }, charge: Math.min(power.cost, save.charge) };
+};
 
 export const hasCards = (level) => level.mode !== 'boss';
 export const CARD_TOTAL = LEVELS.filter(hasCards).length * 3;
@@ -109,7 +145,7 @@ export function addCoin(save) {
 export const addLife = (save) => ({ ...save, lives: Math.min(MAX_LIVES, save.lives + 1) });
 export const loseLife = (save) => ({ ...save, lives: save.lives - 1, suit: 'none' });
 /** Burnout costs the run, never the map. */
-export const afterBurnout = (save) => ({ ...save, lives: START_LIVES, coins: 0, suit: 'none' });
+export const afterBurnout = (save) => ({ ...save, lives: startLives(save.hard), coins: 0, suit: 'none', charge: 0 });
 
 /** The kettle needs a level cleared between brews. */
 export const cafeReady = (save, id) => save.cafe[id] === undefined || save.wins > save.cafe[id];

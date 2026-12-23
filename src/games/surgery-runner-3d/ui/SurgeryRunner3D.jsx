@@ -4,10 +4,16 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Calculator,
   Clock,
+  CloudRain,
   Coffee,
+  Dumbbell,
   Footprints,
   Gamepad2,
+  Gauge,
+  Headset,
+  HeartPulse,
   Lock,
   Magnet,
   Map as MapIcon,
@@ -18,6 +24,9 @@ import {
   RotateCcw,
   Settings,
   Star,
+  Stethoscope,
+  Syringe,
+  Tablets,
   Trophy,
   Users,
   Volume2,
@@ -29,9 +38,11 @@ import { WORLDS, levelById } from '../engine/levels.js';
 import { HEROES, heroById } from '../engine/heroes.js';
 import { BOSS_NAMES } from '../engine/bosses.js';
 import { nodeById, unlocked } from '../engine/worldMap.js';
-import { CARD_TOTAL, RATINGS, cafeReady, cardCount, careerScore, hasCards, pieces } from '../engine/save.js';
+import { CARD_TOTAL, RATINGS, cafeReady, cardCount, careerScore, hasCards, pieces, startLives } from '../engine/save.js';
 import { cleanName, NAME_MAX_LEN } from '../../../utils/gameLeaderboard';
 import { ENDING, POWERS, STORY } from './text.js';
+import { HARD_BLURBS, HARD_CAFE, HARD_ENDING, HARD_STORY } from './quips.js';
+import Face from './Face.jsx';
 import { Game } from './game.js';
 import './surgery-runner-3d.css';
 
@@ -78,43 +89,42 @@ const CardIcon = ({ className = '' }) => (
   </svg>
 );
 
-function Face({ hero }) {
-  return (
-    <svg viewBox="0 0 80 80" aria-hidden="true" className="sr3-face">
-      <path d="M10 80 C10 60 24 56 40 56 C56 56 70 60 70 80 Z" fill={hero.coat} />
-      <path d="M30 56 L40 72 L50 56 Z" fill={hero.scrubs} />
-      <circle cx="40" cy="34" r="22" fill={hero.skin} />
-      {hero.style === 'bun' && <circle cx="40" cy="7" r="7" fill={hero.hair} />}
-      <path
-        d={
-          hero.style === 'beard'
-            ? 'M18 32 C16 10 64 10 62 32 C60 24 50 20 40 20 C30 20 20 24 18 32 Z'
-            : 'M17 32 C12 6 66 2 63 32 C58 20 46 18 36 20 C28 21 20 24 17 32 Z'
-        }
-        fill={hero.hair}
-      />
-      {hero.style === 'beard' && <path d="M19 38 C20 62 60 62 61 38 C56 48 48 46 40 46 C32 46 24 48 19 38 Z" fill={hero.hair} />}
-      <circle cx="32" cy="35" r="5.4" fill="#fff" />
-      <circle cx="48" cy="35" r="5.4" fill="#fff" />
-      <circle cx="33" cy="35.5" r="2.7" fill="#1b2233" />
-      <circle cx="47" cy="35.5" r="2.7" fill="#1b2233" />
-      {hero.specs && (
-        <g fill="none" stroke="#1b2233" strokeWidth="2">
-          <circle cx="32" cy="35" r="7" />
-          <circle cx="48" cy="35" r="7" />
-          <path d="M39 35h2" />
-        </g>
-      )}
-      <path d="M33 46 Q40 51 47 46" stroke="#5a2a1c" strokeWidth="2.4" fill="none" strokeLinecap="round" />
-    </svg>
-  );
-}
+const GEAR_ICON = {
+  stethoscope: Stethoscope,
+  syringe: Syringe,
+  dosette: Tablets,
+  paddles: HeartPulse,
+  headset: Headset,
+  band: Dumbbell,
+  cuff: Gauge,
+  calculator: Calculator,
+};
 
 const Logo = () => (
   <h2 className="sr3-logo" id="sr3-title">
     <span>Surgery</span> <span>Runner</span> <b>3D</b>
   </h2>
 );
+
+/** How charged the hero's kit is: a ring that fills with QOF points. */
+function Meter({ hero, hud, hint }) {
+  const Icon = GEAR_ICON[hero.gear];
+  const ready = hud.charge >= hud.cost;
+  const full = hud.left ? 1 : hud.charge / hud.cost;
+  const text = hud.left ? 'in use' : ready ? 'ready' : `${hud.charge} of ${hud.cost} points`;
+  return (
+    <span
+      className={`sr3-meter ${ready ? 'ready' : ''} ${hud.left ? 'live' : ''}`}
+      style={{ '--power': hero.power.color, '--full': `${full * 360}deg` }}
+      role="img"
+      aria-label={`${hero.power.name}: ${text}`}
+      title={hero.power.name}
+    >
+      <i>{hud.left > 1 ? <b>{hud.left}</b> : <Icon />}</i>
+      {hint && ready && !hud.left && <kbd>C</kbd>}
+    </span>
+  );
+}
 
 function Stars({ n, big }) {
   return (
@@ -149,7 +159,11 @@ function Title({ game, save, onClassic }) {
   return (
     <Panel label="Main menu" className="sr3-title">
       <Logo />
-      <p className="sr3-tag">Five worlds. Fifteen levels. One very large inbox.</p>
+      <p className="sr3-tag">
+        {save.hard
+          ? 'No funding. No support. Longer queue. Also, this is your fault.'
+          : 'Five worlds. Fifteen levels. One very large inbox.'}
+      </p>
       <div className="sr3-menu">
         <Big primary onClick={() => game.start()}>
           <Play fill="currentColor" /> {save.started ? 'Continue' : 'Play'}
@@ -169,11 +183,21 @@ function Title({ game, save, onClassic }) {
           <Gamepad2 /> {save.started ? 'Classic game' : 'Play the classic game'}
         </Big>
       </div>
+      <button type="button" role="switch" aria-checked={save.hard} className="sr3-hard" onClick={() => game.setHard(!save.hard)}>
+        <CloudRain />
+        <span>
+          <strong>Hard mode</strong>
+          <small>{save.hard ? 'On. Three lives, double points, no help' : 'Primary care as it really is'}</small>
+        </span>
+        <i />
+      </button>
     </Panel>
   );
 }
 
 function Heroes({ game, save }) {
+  const hero = heroById(save.hero);
+  const Icon = GEAR_ICON[hero.gear];
   return (
     <Panel label="Choose your hero" className="sr3-heroes">
       <h3>Who is on shift?</h3>
@@ -193,6 +217,16 @@ function Heroes({ game, save }) {
           </button>
         ))}
       </div>
+      <div className="sr3-power" style={{ '--power': hero.power.color }} role="status">
+        <Icon />
+        <div>
+          <strong>{hero.power.name}</strong>
+          <small>
+            {hero.power.kit} · {hero.power.cost} QOF points to charge
+          </small>
+          <p>{hero.power.text}</p>
+        </div>
+      </div>
       <Big primary onClick={() => game.heroDone()}>
         {save.started ? 'Done' : 'Start the shift'} <ArrowRight />
       </Big>
@@ -200,8 +234,9 @@ function Heroes({ game, save }) {
   );
 }
 
-function StoryCard({ game, page }) {
-  const s = STORY[page];
+function StoryCard({ game, page, hard }) {
+  const pages = hard ? HARD_STORY : STORY;
+  const s = pages[page];
   return (
     <Panel key={page} label="Story" className="sr3-story">
       <h3>{s.title}</h3>
@@ -209,7 +244,7 @@ function StoryCard({ game, page }) {
       <div className="sr3-row">
         <Big onClick={() => game.endStory()}>Skip</Big>
         <Big primary onClick={() => game.nextStory()}>
-          {page === STORY.length - 1 ? 'To the map' : 'Next'} <ArrowRight />
+          {page === pages.length - 1 ? 'To the map' : 'Next'} <ArrowRight />
         </Big>
       </div>
     </Panel>
@@ -256,6 +291,7 @@ function MapHud({ game, state }) {
         </div>
       ) : (
         <div className="sr3-map-foot">
+          {save.hard && n && <p className="sr3-forecast">{state.quip}</p>}
           {level && (
             <div className="sr3-node" key={node}>
               <div>
@@ -263,7 +299,7 @@ function MapHud({ game, state }) {
                   {WORLDS[level.world].name} · {level.id}
                 </small>
                 <strong>{level.name}</strong>
-                <p>{level.blurb}</p>
+                <p>{save.hard ? HARD_BLURBS[level.id] : level.blurb}</p>
               </div>
               <div className="sr3-node-side">
                 {done ? (
@@ -303,7 +339,9 @@ function MapHud({ game, state }) {
                 <p>
                   {cafeReady(save, n.id)
                     ? 'Three mugs, one pick. Something good is in all of them.'
-                    : 'The kettle is on. Clear a level and come back.'}
+                    : save.hard
+                      ? `${HARD_CAFE.shut}.`
+                      : 'The kettle is on. Clear a level and come back.'}
                 </p>
               </div>
               <div className="sr3-node-side">
@@ -333,13 +371,14 @@ function MapHud({ game, state }) {
   );
 }
 
-function Hud({ hud, level, best }) {
+function Hud({ hud, level, best, hero, touch }) {
   const [hp, max, kind] = hud.boss ? hud.boss.split('/') : [];
   const cards = hud.cards.split(',');
   const Suit = SUIT_ICON[hud.suit];
   return (
     <div className="sr3-hud">
       <div className="sr3-hud-left">
+        {!touch && <Meter hero={hero} hud={hud} hint />}
         <span className="sr3-stat" title="Lives">
           <Users />
           <b>{hud.lives}</b>
@@ -414,7 +453,7 @@ function Count({ to }) {
   return num(v);
 }
 
-function Results({ game, r, level }) {
+function Results({ game, r, level, quip }) {
   return (
     <Panel label="Level complete" className="sr3-results">
       <small>
@@ -425,6 +464,7 @@ function Results({ game, r, level }) {
       <p className="sr3-rating">
         Inspection rating: <strong>{RATINGS[r.stars]}</strong>
       </p>
+      {quip && <p className="sr3-hint">{quip}</p>}
       <dl>
         <div>
           <dt>Score</dt>
@@ -470,11 +510,17 @@ function Results({ game, r, level }) {
   );
 }
 
-function Cafe({ game, cafe }) {
+function Cafe({ game, cafe, hard }) {
   return (
     <Panel label="Pick a mug" className="sr3-cafe">
-      <h3>{cafe.pick === null ? 'Pick a mug' : POWERS[cafe.prizes[cafe.pick]].name}</h3>
-      <p>{cafe.pick === null ? 'One has your name on it. Nobody washed the others.' : POWERS[cafe.prizes[cafe.pick]].text}</p>
+      <h3>{cafe.pick === null ? (hard ? HARD_CAFE.title : 'Pick a mug') : POWERS[cafe.prizes[cafe.pick]].name}</h3>
+      <p>
+        {cafe.pick !== null
+          ? POWERS[cafe.prizes[cafe.pick]].text
+          : hard
+            ? HARD_CAFE.text
+            : 'One has your name on it. Nobody washed the others.'}
+      </p>
       <div className="sr3-mugs">
         {cafe.prizes.map((prize, i) => {
           const Icon = SUIT_ICON[prize];
@@ -542,6 +588,7 @@ function Scores({ game, save }) {
       <h3>High scores</h3>
       <p>
         Your career score is <strong>{num(score)}</strong>: your best run of every level, added up.
+        {save.hard ? ' Hard mode levels count double.' : ''}
       </p>
       {rows === null && <p role="status">Loading scores…</p>}
       {rows === 'offline' && (
@@ -615,7 +662,7 @@ function Options({ game, save, tier, touch }) {
         game.state.back === 'title' &&
         (sure ? (
           <div className="sr3-row">
-            <span>Clear all progress?</span>
+            <span>{save.hard ? 'Clear all hard mode progress?' : 'Clear all progress?'}</span>
             <Big tone="danger" onClick={() => game.newGame()}>
               Yes, start again
             </Big>
@@ -623,7 +670,7 @@ function Options({ game, save, tier, touch }) {
           </div>
         ) : (
           <Big onClick={() => setSure(true)}>
-            <RotateCcw /> Start a new game
+            <RotateCcw /> {save.hard ? 'Start hard mode again' : 'Start a new game'}
           </Big>
         ))}
       <Big primary onClick={() => game.closePanel()}>
@@ -649,6 +696,9 @@ const Controls = () => (
       <kbd>↓</kbd> Pound, or enter a tube
     </li>
     <li>
+      <kbd>C</kbd> Use your power
+    </li>
+    <li>
       <kbd>X</kbd> Throw pills
     </li>
     <li>
@@ -660,7 +710,9 @@ const Controls = () => (
   </ul>
 );
 
-function Touch({ game, pills }) {
+function Touch({ game, pills, hero, hud }) {
+  const Icon = GEAR_ICON[hero.gear];
+  const ready = hud && hud.charge >= hud.cost;
   const bind = (action) => ({
     onPointerDown: (e) => {
       e.preventDefault();
@@ -689,6 +741,19 @@ function Touch({ game, pills }) {
         {pills && (
           <button type="button" aria-label="Throw pills" className="fire" {...bind('fire')}>
             <Pill />
+          </button>
+        )}
+        {hud && (
+          <button
+            type="button"
+            aria-label={ready ? hero.power.name : `${hero.power.name}, ${hud.charge} of ${hud.cost} points`}
+            className={`power ${ready ? 'ready' : ''}`}
+            style={{ '--power': hero.power.color, '--full': `${(hud.left ? 1 : hud.charge / hud.cost) * 360}deg` }}
+            {...bind('power')}
+          >
+            <i>
+              <Icon />
+            </i>
           </button>
         )}
         <button type="button" aria-label="Jump" className="jump" {...bind('jump')}>
@@ -740,19 +805,27 @@ export default function SurgeryRunner3D({ onClose, onClassic }) {
   }, [screen]);
 
   const s = state;
+  const hero = s && heroById(s.save.hero);
+  const hard = Boolean(s?.save.hard);
   const muted = s && !s.save.settings.music && !s.save.settings.sfx;
   const full = () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else root.current.requestFullscreen?.().catch(() => {});
   };
   return (
-    <div className="sr3" ref={root} tabIndex={-1} data-screen={screen || 'loading'}>
+    <div className="sr3" ref={root} tabIndex={-1} data-screen={screen || 'loading'} data-hard={s?.save.hard || undefined}>
       <div className="sr3-host" ref={host} />
       {s?.hud && s.level && ['play', 'paused', 'results'].includes(screen) && (
-        <Hud hud={s.hud} level={s.level} best={s.save.done[s.level.id]} />
+        <Hud hud={s.hud} level={s.level} best={s.save.done[s.level.id]} hero={hero} touch={s.touch} />
       )}
       <div className="sr3-pops" ref={pops} aria-hidden="true" />
-      {screen === 'play' && s.touch && <Touch game={game} pills={s.hud?.suit === 'pills'} />}
+      {screen === 'play' && s.touch && <Touch game={game} pills={s.hud?.suit === 'pills'} hero={hero} hud={s.hud} />}
+      {s?.news && screen === 'play' && (
+        <div className="sr3-news" aria-hidden="true">
+          <b>News</b>
+          <span key={s.news}>{s.news}</span>
+        </div>
+      )}
       <div className="sr3-iris" ref={iris} aria-hidden="true" />
       {(!s || screen === 'loading') && (
         <div className="sr3-panel sr3-loading" role="status">
@@ -771,7 +844,7 @@ export default function SurgeryRunner3D({ onClose, onClassic }) {
       )}
       {screen === 'title' && <Title game={game} save={s.save} onClassic={onClassic} />}
       {screen === 'heroes' && <Heroes game={game} save={s.save} />}
-      {screen === 'story' && <StoryCard key={s.storyPage} game={game} page={s.storyPage} />}
+      {screen === 'story' && <StoryCard key={s.storyPage} game={game} page={s.storyPage} hard={hard} />}
       {screen === 'map' && <MapHud game={game} state={s} />}
       {screen === 'card' && s.level && (
         <div className="sr3-card" role="status" data-world={s.level.world + 1}>
@@ -780,9 +853,9 @@ export default function SurgeryRunner3D({ onClose, onClassic }) {
               {WORLDS[s.level.world].name} · {s.level.id}
             </small>
             <h3>{s.level.name}</h3>
-            <p>{s.level.blurb}</p>
+            <p>{s.blurb || s.level.blurb}</p>
             <div className="sr3-lives">
-              <Face hero={heroById(s.save.hero)} /> × {s.save.lives}
+              <Face hero={hero} /> × {s.save.lives}
             </div>
             <p className="sr3-hint">{s.tip}</p>
           </div>
@@ -790,7 +863,7 @@ export default function SurgeryRunner3D({ onClose, onClassic }) {
       )}
       {screen === 'paused' && (
         <Panel label="Paused" className="sr3-paused">
-          <h3>Tea break</h3>
+          <h3>{hard ? 'Unpaid break' : 'Tea break'}</h3>
           <p>
             {s.level.id} · {s.level.name}
           </p>
@@ -810,25 +883,27 @@ export default function SurgeryRunner3D({ onClose, onClassic }) {
           </div>
         </Panel>
       )}
-      {screen === 'results' && <Results game={game} r={s.results} level={s.level} />}
+      {screen === 'results' && <Results game={game} r={s.results} level={s.level} quip={hard ? s.quip : ''} />}
       {screen === 'gameover' && (
         <Panel label="Out of lives" className="sr3-over">
           <h3>Burnout!</h3>
           <p>
-            You were finished off by {s.cause}. Occupational Health has signed you off with five fresh lives. Your map progress is
-            safe.
+            You were finished off by {s.cause}.{' '}
+            {hard
+              ? `${s.quip} Here are ${startLives(true)} more lives. Your map progress is safe.`
+              : 'Occupational Health has signed you off with five fresh lives. Your map progress is safe.'}
           </p>
           <Big primary onClick={() => game.quitLevel()}>
             <MapIcon /> Back to the map
           </Big>
         </Panel>
       )}
-      {screen === 'cafe' && <Cafe game={game} cafe={s.cafe} />}
+      {screen === 'cafe' && <Cafe game={game} cafe={s.cafe} hard={hard} />}
       {screen === 'ending' && (
         <Panel label="The end" className="sr3-ending">
           <HeartMeter won={[1, 1, 1, 1, 1]} />
-          <h3>{ENDING.title}</h3>
-          <p>{ENDING.text}</p>
+          <h3>{(hard ? HARD_ENDING : ENDING).title}</h3>
+          <p>{(hard ? HARD_ENDING : ENDING).text}</p>
           <p className="sr3-rating">
             Career score <strong>{num(careerScore(s.save))}</strong> · Cards{' '}
             <strong>

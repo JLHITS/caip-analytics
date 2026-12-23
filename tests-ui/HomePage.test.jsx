@@ -132,6 +132,44 @@ describe('Home navigation and motion', () => {
     expect(onSelectTool).not.toHaveBeenCalled();
   });
 
+  it('sends a hero chasing a villain across the header now and then, and never for reduced motion', async () => {
+    vi.restoreAllMocks();
+    vi.useFakeTimers();
+    // jsdom has no layout, and the chase stays away once the header has scrolled off.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, bottom: 70 });
+    try {
+      const chase = () => document.querySelector('.home-chase-hero');
+      const { unmount } = render(<SiteHeader chase />);
+      expect(chase()).toBeNull();
+      act(() => vi.advanceTimersByTime(20000));
+      expect(chase()).toBeTruthy();
+      expect(document.querySelector('.home-chase').getAttribute('aria-hidden')).toBe('true');
+      const done = new Event('animationend', { bubbles: true });
+      done.animationName = 'caip-chase';
+      act(() => { chase().dispatchEvent(done); });
+      expect(chase()).toBeNull();
+      act(() => vi.advanceTimersByTime(60000));
+      expect(chase()).toBeNull();
+      act(() => vi.advanceTimersByTime(110000));
+      expect(chase()).toBeTruthy();
+      unmount();
+
+      render(<><SiteHeader chase /><div role="dialog" /></>);
+      act(() => vi.advanceTimersByTime(300000));
+      expect(chase()).toBeNull();
+
+      document.body.replaceChildren();
+      const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+      vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true });
+      render(<HomePage disclaimerAccepted />);
+      act(() => vi.advanceTimersByTime(300000));
+      expect(chase()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('returns from tools to the right home section and keeps the game independent', async () => {
     const user = userEvent.setup();
     const onHome = vi.fn();

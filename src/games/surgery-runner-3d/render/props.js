@@ -142,6 +142,26 @@ const ITEMS = {
       m.rotation.z = Math.sin(t * 25) * 0.08;
     };
   },
+  battery: (g) => {
+    const k = new Kit();
+    k.cyl(0.21, 0.21, 0.46, '#2bd46a', { y: 0.32, seg: 24 })
+      .cyl(0.213, 0.213, 0.1, '#20262e', { y: 0.13, seg: 24 })
+      .cyl(0.21, 0.21, 0.05, '#ffd34d', { y: 0.57, seg: 24 })
+      .cyl(0.09, 0.09, 0.08, '#e9eef5', { y: 0.63 })
+      .box(0.05, 0.2, 0.04, '#ffffff', { x: 0.025, y: 0.41, z: 0.2, rz: -0.5, r: 0.01 })
+      .box(0.05, 0.2, 0.04, '#ffffff', { x: -0.025, y: 0.29, z: 0.2, rz: -0.5, r: 0.01 });
+    g.add(k.mesh(mats.gloss()));
+    const c = new Kit();
+    c.add(geo.dome(0.62, 1.15, 18), '#ff5f7a', { y: 1.0, sy: 0.75 });
+    for (const s of [-1, 1]) c.cap(0.012, 0.62, '#ffffff', { x: s * 0.27, y: 0.95, rz: s * -0.72, seg: 5 });
+    const chute = c.mesh(mats.toy());
+    chute.visible = false;
+    g.add(chute);
+    return (t, e) => {
+      chute.visible = Boolean(e.floats && !e.onGround);
+      g.rotation.z = chute.visible ? Math.sin(t * 2.4) * 0.12 : 0;
+    };
+  },
   locum: (g) => {
     const k = new Kit();
     k.box(0.66, 0.46, 0.24, '#7a4422', { y: 0.27, r: 0.09 })
@@ -159,6 +179,7 @@ const ITEM_GLOW = {
   magnet: '#ff8fc0',
   power: '#fff3a0',
   locum: '#8dffb0',
+  battery: '#8dff6a',
 };
 
 export function makeItem(kind) {
@@ -175,7 +196,7 @@ export function makeItem(kind) {
       inner.rotation.y = Math.sin(t * 2.4) * 0.5;
       inner.position.y = 0.04 + Math.sin(t * 4) * 0.03;
       h.material.rotation = t;
-      if (extra) extra(t);
+      if (extra) extra(t, e);
     },
   };
 }

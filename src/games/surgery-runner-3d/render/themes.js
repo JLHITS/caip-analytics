@@ -124,6 +124,61 @@ export const THEMES = {
   },
 };
 
+const GREY = new THREE.Color();
+/** Wash a colour out: `keep` is how much of it survives, `light` how bright. */
+const wash = (hex, keep = 0.3, light = 0.8) => {
+  GREY.set(hex);
+  const l = GREY.r * 0.3 + GREY.g * 0.59 + GREY.b * 0.11;
+  GREY.setRGB(
+    (l * 0.93 + (GREY.r - l * 0.93) * keep) * light,
+    (l + (GREY.g - l) * keep) * light,
+    (l * 1.1 + (GREY.b - l * 1.1) * keep) * light,
+  );
+  return `#${GREY.getHexString()}`;
+};
+
+/** Hard mode's version of a theme: the same place, on a wet Monday in February. */
+export function gloomy(theme) {
+  const outdoors = theme.sky.clouds > 0;
+  const night = theme.look.threshold < 0.9;
+  const day = outdoors && !night;
+  const sky = outdoors
+    ? {
+        top: night ? '#1c232c' : '#39434f',
+        mid: night ? '#343d48' : '#5d6874',
+        low: night ? '#59636d' : '#8b949c',
+        clouds: 1,
+        dark: 1,
+      }
+    : {
+        ...theme.sky,
+        top: wash(theme.sky.top, 0.25, 0.9),
+        mid: wash(theme.sky.mid, 0.25, 0.9),
+        low: wash(theme.sky.low, 0.25, 0.9),
+      };
+  const [sunColor, sunPower, sunAt] = theme.sun;
+  const [up, down, fill] = theme.hemi;
+  return {
+    ...theme,
+    sky,
+    fog: [wash(outdoors ? sky.low : theme.fog[0], 0.2, 0.78), theme.fog[1] * 0.8, theme.fog[2] * 0.72],
+    sun: [wash(sunColor, 0.25, 0.95), sunPower * (day ? 0.42 : 0.72), sunAt],
+    hemi: [wash(up, 0.25, 0.92), wash(down, 0.25, 0.8), fill * (day ? 1.05 : 1.35)],
+    bodyTint: wash(theme.bodyTint || '#ffffff', 0.35, 0.74),
+    cap: { ...theme.cap, color: wash(theme.cap.color, 0.42, 0.66), drip: wash(theme.cap.drip, 0.42, 0.6) },
+    block: [theme.block?.[0] || 'steel', wash(theme.block?.[1] || '#ffffff', 0.35, 0.78)],
+    shelf: theme.shelf.map((c) => wash(c, 0.4, 0.72)),
+    weather: theme.weather === 'cells' ? 'drizzle' : 'rain',
+    wet: true,
+    look: {
+      ...theme.look,
+      gloom: 1,
+      saturation: 0.95,
+      vignette: Math.min(0.6, (theme.look.vignette ?? 0.3) + 0.16),
+    },
+  };
+}
+
 export function makeSky(s) {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,

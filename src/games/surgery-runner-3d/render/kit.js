@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
  * colour into its vertices and merges the lot into a single draw call.
  */
 const cache = new Map();
-const shared = (key, make) => {
+export const shared = (key, make) => {
   if (!cache.has(key)) cache.set(key, make());
   return cache.get(key);
 };

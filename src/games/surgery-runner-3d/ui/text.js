@@ -56,6 +56,7 @@ export const POWERS = {
   boots: { name: 'Home Visit Boots', text: 'Jump again in mid-air' },
   magnet: { name: 'QOF Magnet', text: 'Points come to you' },
   locum: { name: 'Locum Cover', text: 'One extra life' },
+  battery: { name: 'Fresh Battery', text: 'Your power is charged' },
 };
 
 export const TIPS = [
@@ -67,4 +68,7 @@ export const TIPS = [
   'Slide down a wall, then jump off it.',
   'The higher you catch the flagpole, the more it is worth.',
   'Three thank-you cards are hidden in every level that is not a boss.',
+  'QOF points charge your power. When the badge glows, let it go.',
+  'Every hero carries a different power. Swap on the main menu, any time.',
+  'A power that hits everything hurts bosses too.',
 ];

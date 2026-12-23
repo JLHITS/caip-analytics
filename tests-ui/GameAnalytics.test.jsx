@@ -29,7 +29,7 @@ const play = (extra) => ({
 beforeEach(() => {
   mocks.plays3d.mockResolvedValue([
     play({ newVisit: true }),
-    play({ outcome: 'burnout', deaths: 2, lostTo: 'fall,phone', createdAt: at(22) }),
+    play({ outcome: 'burnout', deaths: 2, level: '1-1H', lostTo: 'fall,phone', createdAt: at(22) }),
   ]);
   mocks.board3d.mockResolvedValue([{ id: 'a', name: 'ADA', score: 42000, levels: 6 }]);
   mocks.classicPlays.mockResolvedValue([{ score: 12, days: 0, hitBy: 'Fax', createdAt: at(22) }]);
@@ -43,6 +43,8 @@ describe('Game analytics', () => {
     expect(screen.getByRole('button', { name: 'Surgery Runner 3D' }).getAttribute('aria-pressed')).toBe('true');
     const row = within(table.getByRole('row', { name: /Morning Surgery/ }));
     expect(row.getAllByRole('cell').map((c) => c.textContent)).toEqual(['2', '50%', '1.0']);
+    expect(row.getByRole('rowheader').textContent).toContain('1 hard');
+    expect(screen.getByText('1 in hard mode')).toBeTruthy();
     expect(screen.getByText('ADA')).toBeTruthy();
     expect(screen.getByText('a long drop')).toBeTruthy();
 

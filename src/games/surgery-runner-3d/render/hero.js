@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Kit, geo, mats } from './kit.js';
+import { Kit, geo } from './kit.js';
+import { GEAR, OUTFITS, hair, trimmings } from './outfits.js';
 
 const lerp = (a, b, k) => a + (b - a) * k;
 const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
@@ -25,7 +26,9 @@ export class Hero {
     this.blink = 2;
     this.scale = 1;
     this.time = 0;
+    this.powered = 0; // eases to 1 while a power runs
     this.build(spec);
+    this.gear = GEAR[spec.gear](this);
     this.group.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true;
@@ -35,12 +38,14 @@ export class Hero {
   }
 
   build(c) {
+    const outfit = OUTFITS[c.outfit];
     // ----- Legs -----
     this.legs = [-1, 1].map((s) => {
       const hip = new THREE.Group();
       hip.position.set(s * 0.125, 0.5, 0);
       const leg = new Kit();
-      leg.cap(0.1, 0.2, c.trousers, { y: -0.17 });
+      if (outfit.bare) leg.cap(0.078, 0.2, c.skin, { y: -0.18 }).cyl(0.125, 0.135, 0.17, c.trousers, { y: -0.07 });
+      else leg.cap(0.1, 0.2, c.trousers, { y: -0.17 });
       hip.add(leg.mesh(this.toy));
       const foot = new THREE.Group();
       foot.position.set(0, -0.36, 0);
@@ -91,11 +96,10 @@ export class Hero {
     body.cyl(0.085, 0.1, 0.12, c.skin, { y: 0.48 });
     body.add(geo.torus(0.105, 0.024, Math.PI, 16), c.trim, { y: 0.45, z: 0.07, rx: -0.9, rz: Math.PI });
     this.torso.add(body.mesh(this.toy));
-    const gap = 0.82;
     const coat = new THREE.Mesh(
       geo.lathe(
         [
-          [0.315, -0.17],
+          [outfit.flare, outfit.hem],
           [0.29, 0],
           [0.27, 0.12],
           [0.255, 0.27],
@@ -103,38 +107,18 @@ export class Hero {
           [0.115, 0.475],
         ],
         28,
-        gap / 2,
-        Math.PI * 2 - gap,
+        outfit.gap / 2,
+        Math.PI * 2 - outfit.gap,
       ),
       this.coatMat,
     );
     coat.scale.z = 0.92;
     this.torso.add(coat);
-    const extras = new Kit();
-    for (const s of [-1, 1])
-      extras.box(0.075, 0.27, 0.03, c.trim, { x: s * 0.125, y: 0.31, z: 0.2, rz: s * -0.24, rx: -0.2, r: 0.014 });
-    extras.box(0.12, 0.13, 0.03, c.trim, { x: 0.2, y: 0.06, z: 0.2, ry: 0.7, r: 0.012 });
-    extras.box(0.09, 0.07, 0.02, '#2f86ff', { x: -0.19, y: 0.24, z: 0.195, ry: -0.7, r: 0.01 });
-    extras
-      .cap(0.012, 0.08, '#ff5a5a', { x: 0.185, y: 0.15, z: 0.215 })
-      .cap(0.012, 0.08, '#2f6fe0', { x: 0.225, y: 0.15, z: 0.19 });
-    this.torso.add(extras.mesh(this.toy));
-    // Stethoscope.
-    const steth = new Kit();
-    steth.ring(0.15, 0.022, '#17324f', { y: 0.45, z: 0.02, rx: Math.PI / 2 - 0.35 });
-    steth
-      .cap(0.019, 0.2, '#17324f', { x: -0.09, y: 0.33, z: 0.21, rz: 0.12, rx: -0.18 })
-      .cap(0.019, 0.14, '#17324f', { x: 0.1, y: 0.35, z: 0.2, rz: -0.12, rx: -0.18 });
-    this.torso.add(steth.mesh(this.gloss));
-    const chest = new Kit();
-    chest
-      .cyl(0.055, 0.055, 0.03, '#e9f1f7', { x: -0.075, y: 0.2, z: 0.245, rx: Math.PI / 2 })
-      .cyl(0.03, 0.04, 0.03, '#ffffff', { x: -0.075, y: 0.2, z: 0.262, rx: Math.PI / 2 });
-    this.torso.add(chest.mesh(mats.metal()));
+    this.torso.add(trimmings(c).mesh(this.toy));
     // Coat tails that swing out behind.
     this.tail = new THREE.Group();
     this.tail.position.set(0, -0.12, -0.2);
-    for (const s of [-1, 1]) {
+    for (const s of outfit.tails ? [-1, 1] : []) {
       const flap = new THREE.Mesh(geo.box(0.22, 0.26, 0.035, 0.016), this.coatMat);
       flap.position.set(s * 0.115, -0.1, -0.02);
       flap.rotation.z = s * 0.1;
@@ -146,12 +130,13 @@ export class Hero {
     this.arms = [-1, 1].map((s) => {
       const shoulder = new THREE.Group();
       shoulder.position.set(s * 0.25, 0.36, 0);
-      const sleeve = new THREE.Mesh(geo.capsule(0.085, 0.17), this.coatMat);
-      sleeve.position.y = -0.11;
+      const sleeve = new THREE.Mesh(geo.capsule(0.085, outfit.bare ? 0.04 : 0.17), this.coatMat);
+      sleeve.position.y = outfit.bare ? -0.04 : -0.11;
       shoulder.add(sleeve);
       const hand = new Kit();
+      if (outfit.bare) hand.cap(0.068, 0.16, c.skin, { y: -0.16 });
       hand
-        .cyl(0.088, 0.09, 0.05, c.trim, { y: -0.225 })
+        .cyl(outfit.bare ? 0.094 : 0.088, 0.09, 0.05, c.trim, { y: outfit.bare ? -0.115 : -0.225 })
         .ball(0.095, c.skin, { y: -0.31, sy: 1.05 })
         .ball(0.04, c.skin, { y: -0.29, z: 0.075, x: s * -0.03 });
       shoulder.add(hand.mesh(this.toy));
@@ -165,7 +150,8 @@ export class Hero {
     this.torso.add(this.head);
     const face = new Kit();
     face.ball(0.335, c.skin, { y: 0.27, sy: 0.96, sz: 0.94, seg: 28 });
-    face.ball(0.075, c.skin, { x: -0.33, y: 0.25, sx: 0.6 }).ball(0.075, c.skin, { x: 0.33, y: 0.25, sx: 0.6 });
+    if (c.style !== 'hijab')
+      face.ball(0.075, c.skin, { x: -0.33, y: 0.25, sx: 0.6 }).ball(0.075, c.skin, { x: 0.33, y: 0.25, sx: 0.6 });
     const nose = new THREE.Color(c.skin).offsetHSL(-0.01, 0.06, -0.05).getStyle();
     face.ball(0.062, nose, { y: 0.225, z: 0.33 });
     const blush = new THREE.Color(c.skin).lerp(new THREE.Color('#ff5a4d'), 0.35).getStyle();
@@ -182,29 +168,7 @@ export class Hero {
     }
     this.eyes.add(e.mesh(this.gloss));
     this.head.add(this.eyes);
-    const hair = new Kit();
-    for (const s of [-1, 1])
-      hair.cap(0.018, 0.075, c.hair, { x: s * 0.118, y: 0.425, z: 0.285, rz: Math.PI / 2 - s * 0.16, rx: 0.2 });
-    hair.add(geo.dome(0.352, 1.45, 24), c.hair, { y: 0.29, rx: -0.5, sz: 0.97 });
-    if (c.style === 'quiff') {
-      hair
-        .ball(0.15, c.hair, { y: 0.585, z: 0.17, x: -0.05, sx: 1.4, sy: 0.85, rz: 0.2 })
-        .ball(0.12, c.hair, { y: 0.61, z: 0.13, x: 0.12, sx: 1.1 })
-        .ball(0.13, c.hair, { y: 0.6, z: 0.0, x: -0.02, sx: 1.6, sy: 0.7 });
-    } else if (c.style === 'bun') {
-      hair.ball(0.15, c.hair, { y: 0.68, z: -0.1 }).ring(0.09, 0.03, '#ffd34d', { y: 0.59, z: -0.08, rx: Math.PI / 2 - 0.4 });
-      hair
-        .ball(0.13, c.hair, { x: -0.16, y: 0.5, z: 0.18, sx: 1.2, sy: 0.7, rz: 0.5 })
-        .ball(0.12, c.hair, { x: 0.13, y: 0.52, z: 0.18, sx: 1.2, sy: 0.7, rz: -0.4 });
-      for (const s of [-1, 1]) hair.cap(0.045, 0.12, c.hair, { x: s * 0.31, y: 0.2, z: 0.07 });
-    } else {
-      hair.ball(0.12, c.hair, { y: 0.57, z: 0.14, sx: 1.9, sy: 0.6 });
-      hair.add(geo.dome(0.3, 1.25, 22), c.hair, { y: 0.2, z: 0.03, rx: Math.PI - 0.35, sz: 0.98, sy: 0.92 });
-      hair
-        .cap(0.034, 0.1, c.hair, { x: -0.05, y: 0.18, z: 0.325, rz: 1.35 })
-        .cap(0.034, 0.1, c.hair, { x: 0.05, y: 0.18, z: 0.325, rz: -1.35 });
-    }
-    this.head.add(hair.mesh(this.toy));
+    this.head.add(hair(c).mesh(this.toy));
     if (c.specs) {
       const specs = new Kit();
       for (const s of [-1, 1])
@@ -368,6 +332,48 @@ export class Hero {
       headX = Math.sin(t * 0.9) * 0.05;
     }
     if (p.fireT > 0.02) armB = -1.55;
+    const powered = p.powT > 0 && p.state === 'play';
+    this.powered = damp(this.powered, powered ? 1 : 0, powered ? 22 : 9, dt);
+    if (powered) {
+      switch (p.power) {
+        case 'heartbeat':
+          armB = -1.6;
+          armA = -0.5;
+          break;
+        case 'jab':
+          armA = armB = -1.55;
+          spread = -0.35;
+          lean = 0.55;
+          legA = 0.75;
+          legB = 0.45;
+          headX = -0.45;
+          break;
+        case 'storm':
+          armA = -2.9;
+          break;
+        case 'shock':
+          armA = armB = -1.6;
+          spread = 0.05;
+          break;
+        case 'hold':
+          armB = -2.55;
+          break;
+        case 'stretch':
+          armB = -3 + Math.sin(t * 22) * 0.25;
+          break;
+        case 'bubble':
+          armA = armB = -0.4;
+          spread = 1.15;
+          break;
+        case 'books':
+          armA = -1.5;
+          armB = -1.2 + Math.sin(t * 40) * 0.25;
+          break;
+        default:
+          break;
+      }
+    }
+    this.gear(this.powered, t);
     const q = 1 - Math.exp(-24 * dt);
     const set = (obj, x) => {
       obj.rotation.x = lerp(obj.rotation.x, x, q);
@@ -403,8 +409,17 @@ export class Hero {
         m.emissiveIntensity = 0.55;
       } else m.emissiveIntensity = 0;
     }
-    this.aura.intensity = flash ? 12 : p.magnet > 0 ? 4 + Math.sin(t * 8) * 2 : 0;
-    this.aura.color.set(power ? '#ffd34d' : '#ff5ab4');
+    const ready = p.power && p.charge >= p.cost;
+    this.aura.intensity = flash
+      ? 12
+      : powered
+        ? 3.2
+        : p.magnet > 0
+          ? 4 + Math.sin(t * 8) * 2
+          : ready
+            ? 1.3 + Math.sin(t * 5) * 0.8
+            : 0;
+    this.aura.color.set(power ? '#ffd34d' : p.magnet > 0 && !powered ? '#ff5ab4' : this.spec.power.color);
     this.group.visible = !(p.inv > 0 && !power && p.state === 'play' && Math.floor(t * 16) % 2);
   }
 

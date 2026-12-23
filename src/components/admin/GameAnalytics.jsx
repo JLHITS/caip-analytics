@@ -120,6 +120,7 @@ const LevelTable = ({ levels }) => {
               <tr key={l.id} className="border-b border-slate-100 last:border-0">
                 <th scope="row" className="py-1.5 pr-3 font-medium text-left text-slate-700 whitespace-nowrap">
                   <span className="inline-block w-8 text-slate-400 tabular-nums">{l.id}</span>{l.name}
+                  {l.hard > 0 && <span className="ml-2 font-normal text-slate-500">{num(l.hard)} hard</span>}
                 </th>
                 <td className="py-1.5 pr-3">
                   <div className="flex items-center gap-2">
@@ -147,7 +148,7 @@ const Panel3d = ({ plays, board }) => {
   return (
     <>
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <MiniStat icon={Gamepad2} tone="teal" label="Levels played" value={num(stats.plays)} sub={plays.length >= LIMIT_3D ? `recent ${num(LIMIT_3D)}` : 'all logged'} />
+        <MiniStat icon={Gamepad2} tone="teal" label="Levels played" value={num(stats.plays)} sub={stats.hard ? `${num(stats.hard)} in hard mode` : plays.length >= LIMIT_3D ? `recent ${num(LIMIT_3D)}` : 'all logged'} />
         <MiniStat icon={DoorOpen} tone="slate" label="Visits" value={num(stats.visits)} sub="opened and played" />
         <MiniStat icon={Flag} tone="orange" label="Levels cleared" value={percent(stats.clearRate)} sub={`${num(stats.cleared)} of ${num(stats.plays)}`} />
         <MiniStat icon={Clock} tone="slate" label="Time played" value={duration(stats.seconds)} sub="in levels" />

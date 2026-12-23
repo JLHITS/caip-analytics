@@ -84,4 +84,6 @@ export const FOE_NAMES = Object.freeze({
   chase: 'the 8am phone rush',
   tide: 'the rising inbox',
   squash: 'a dead end',
+  patient: 'the waiting room',
+  memo: 'another new target',
 });

@@ -4,8 +4,8 @@ import { levelById } from '../engine/levels.js';
 import { Kit, geo, mats, rng } from './kit.js';
 import { Hero } from './hero.js';
 import { makeFoe } from './foes.js';
-import { KIND, Particles } from './particles.js';
-import { makeSky, environmentScene, makeLava, THEMES } from './themes.js';
+import { KIND, Particles, makeWeather } from './particles.js';
+import { gloomy, makeSky, environmentScene, makeLava, THEMES } from './themes.js';
 import { makeHeartPiece, makeSurgery } from './props.js';
 import { surfaceMaterial, textTexture } from './textures.js';
 
@@ -35,6 +35,7 @@ const heal = {
   uHeal: { value: [0, 0, 0, 0, 0] },
   uMid: { value: REGIONS.map((r) => new THREE.Vector2(r.x, r.z)) },
   uEdge: { value: 0.12 },
+  uDull: { value: 0 },
 };
 function healing(material) {
   material.onBeforeCompile = (s) => {
@@ -48,13 +49,13 @@ function healing(material) {
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vMapPos; uniform float uHeal[5]; uniform vec2 uMid[5]; uniform float uEdge;',
+        '#include <common>\nvarying vec3 vMapPos; uniform float uHeal[5]; uniform vec2 uMid[5]; uniform float uEdge,uDull;',
       )
       .replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
         { float d=1e4; float h=0.; for(int i=0;i<5;i++){ float w=float(i)*2.3; float q=distance(vMapPos.xz,uMid[i])+(sin(vMapPos.x*.55+w)+sin(vMapPos.z*.7-w)+sin((vMapPos.x-vMapPos.z)*1.3+w)*.4)*.8; if(q<d){ d=q; h=uHeal[i]; } }
-          float edge=d+sin(vMapPos.x*1.7+vMapPos.z*1.1)*.5; float ok=smoothstep(h+1.2,h-1.2,edge); float l=dot(gl_FragColor.rgb,vec3(.3,.59,.11));
+          float edge=d+sin(vMapPos.x*1.7+vMapPos.z*1.1)*.5; float ok=smoothstep(h+1.2,h-1.2,edge)*(1.-uDull); float l=dot(gl_FragColor.rgb,vec3(.3,.59,.11));
           vec3 sick=mix(vec3(l)*vec3(.62,.68,.84),gl_FragColor.rgb,.2)*.82; gl_FragColor.rgb=mix(sick,gl_FragColor.rgb,ok); gl_FragColor.rgb+=vec3(1.,.8,.35)*smoothstep(.55,0.,abs(edge-h-.5))*step(.5,h)*step(h,23.)*uEdge; }`,
       );
   };
@@ -64,25 +65,40 @@ function healing(material) {
 const NODE_COLORS = { done: '#ffc62e', open: '#ff3f6c', locked: '#7a8496' };
 
 export class MapView {
-  constructor(stage, { hero, save, reduced = false }) {
+  constructor(stage, { hero, save, reduced = false, onThunder }) {
     this.stage = stage;
     this.reduced = reduced;
     this.time = 0;
-    this.look = { exposure: 0.84, bloom: 0.26, threshold: 1.12, saturation: 1.12, tilt: 1, focus: 0.47, vignette: 0.24 };
+    // Hard mode gets its own island: same place, no sunshine, no help.
+    const hard = Boolean(save.hard);
+    this.hard = hard;
+    heal.uDull.value = hard ? 0.62 : 0;
+    this.thunder = hard ? { next: 5, flash: 0, on: onThunder } : null;
+    this.look = {
+      exposure: hard ? 0.8 : 0.84,
+      bloom: 0.26,
+      threshold: 1.12,
+      saturation: hard ? 0.95 : 1.12,
+      tilt: 1,
+      focus: 0.47,
+      vignette: hard ? 0.44 : 0.24,
+      gloom: hard ? 0.92 : 0,
+    };
     const scene = new THREE.Scene();
     this.scene = scene;
     this.camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 400);
-    scene.fog = new THREE.Fog('#a9dcf7', 75, 230);
+    scene.fog = new THREE.Fog(hard ? '#7d8790' : '#a9dcf7', hard ? 40 : 75, hard ? 150 : 230);
     this.sky = makeSky({
-      top: '#2e8ae6',
-      mid: '#93d4ff',
-      low: '#e9f6ff',
-      sun: [-0.5, 0.5, -0.7],
+      top: hard ? '#3a434e' : '#2e8ae6',
+      mid: hard ? '#626d78' : '#93d4ff',
+      low: hard ? '#8b949c' : '#e9f6ff',
+      sun: hard ? undefined : [-0.5, 0.5, -0.7],
       sunColor: '#fff3d0',
-      clouds: 0.5,
+      clouds: hard ? 1 : 0.5,
+      dark: hard ? 1 : 0,
     });
     scene.add(this.sky);
-    const env = environmentScene(THEMES.village);
+    const env = environmentScene(hard ? gloomy(THEMES.village) : THEMES.village);
     this.env = stage.environment(env);
     env.traverse((o) => {
       o.geometry?.dispose();
@@ -90,13 +106,21 @@ export class MapView {
     });
     scene.environment = this.env;
     scene.environmentIntensity = 0.4;
-    this.sun = new THREE.DirectionalLight('#fff0cf', 3.3);
+    this.sun = new THREE.DirectionalLight(hard ? '#c3ccd6' : '#fff0cf', hard ? 1.5 : 3.3);
     this.sun.userData.sun = true;
     Object.assign(this.sun.shadow.camera, { left: -34, right: 34, top: 30, bottom: -30, near: 5, far: 110 });
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.06;
     this.sun.shadow.intensity = 0.8;
-    scene.add(this.sun, this.sun.target, new THREE.HemisphereLight('#d5eeff', '#7fae6a', 1.15));
+    this.hemi = new THREE.HemisphereLight(hard ? '#aeb9c4' : '#d5eeff', hard ? '#56604f' : '#7fae6a', hard ? 1.25 : 1.15);
+    scene.add(this.sun, this.sun.target, this.hemi);
+    if (hard) {
+      // The rain hangs in front of the camera, wherever it goes.
+      this.rain = makeWeather('rain');
+      this.rain.points.position.z = -20;
+      this.camera.add(this.rain.points);
+      scene.add(this.camera);
+    }
     this.toy = healing(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
     this.glow = healing(new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(1.5, 1.5, 1.5) }));
     this.updates = [];
@@ -168,14 +192,19 @@ export class MapView {
   }
 
   buildSea() {
-    const uniforms = { uTime: { value: 0 }, uFog: { value: new THREE.Color('#a9dcf7') }, uCam: { value: new THREE.Vector3() } };
+    const uniforms = {
+      uTime: { value: 0 },
+      uFog: { value: new THREE.Color(this.hard ? '#7d8790' : '#a9dcf7') },
+      uCam: { value: new THREE.Vector3() },
+      uGrim: { value: this.hard ? 1 : 0 },
+    };
     const material = new THREE.ShaderMaterial({
       uniforms,
       transparent: true,
       vertexShader:
         'varying vec3 vP; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-      fragmentShader: `varying vec3 vP; uniform float uTime; uniform vec3 uFog,uCam; float h(vec2 p){ p=fract(p*vec2(123.34,345.45)); p+=dot(p,p+34.345); return fract(p.x*p.y); } float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
-        void main(){ vec2 p=vP.xz; float a=n(p*.5+uTime*.22)+n(p*.9-uTime*.27+9.)*.7; float b=n(p*2.2+uTime*.5)*.5; vec3 c=mix(vec3(.02,.33,.62),vec3(.05,.62,.78),smoothstep(.4,1.4,a+b*.4)); float line=smoothstep(.05,.0,abs(fract(a*1.6)-.5)-.02); c+=line*.13; float gl=pow(smoothstep(.72,1.,n(p*3.1+uTime*.9)*.6+n(p*5.3-uTime)*.5),3.); c+=vec3(1.,.95,.8)*gl*1.1;
+      fragmentShader: `varying vec3 vP; uniform float uTime,uGrim; uniform vec3 uFog,uCam; float h(vec2 p){ p=fract(p*vec2(123.34,345.45)); p+=dot(p,p+34.345); return fract(p.x*p.y); } float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+        void main(){ vec2 p=vP.xz; float a=n(p*.5+uTime*.22)+n(p*.9-uTime*.27+9.)*.7; float b=n(p*2.2+uTime*.5)*.5; vec3 c=mix(vec3(.02,.33,.62),vec3(.05,.62,.78),smoothstep(.4,1.4,a+b*.4)); float line=smoothstep(.05,.0,abs(fract(a*1.6)-.5)-.02); c+=line*.13; float gl=pow(smoothstep(.72,1.,n(p*3.1+uTime*.9)*.6+n(p*5.3-uTime)*.5),3.); c+=vec3(1.,.95,.8)*gl*1.1*(1.-uGrim); c=mix(c,vec3(dot(c,vec3(.3,.59,.11)))*vec3(.62,.72,.8)*.62,uGrim);
         float d=distance(uCam,vP); c=mix(c,uFog,smoothstep(80.,230.,d)); gl_FragColor=vec4(c,.86);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -184,7 +213,10 @@ export class MapView {
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(520, 420), material);
     sea.rotation.x = -Math.PI / 2;
     this.scene.add(sea);
-    const bed = new THREE.Mesh(new THREE.PlaneGeometry(520, 420), new THREE.MeshBasicMaterial({ color: '#0b6f9c' }));
+    const bed = new THREE.Mesh(
+      new THREE.PlaneGeometry(520, 420),
+      new THREE.MeshBasicMaterial({ color: this.hard ? '#2c3a44' : '#0b6f9c' }),
+    );
     bed.rotation.x = -Math.PI / 2;
     bed.position.y = -2.5;
     this.scene.add(bed);
@@ -712,7 +744,7 @@ export class MapView {
       return k;
     };
     this.clouds = Array.from({ length: 9 }, (_, i) => {
-      const m = puff(i + 3, '#ffffff').mesh(mats.matte(), { receive: false });
+      const m = puff(i + 3, this.hard ? '#8d959d' : '#ffffff').mesh(mats.matte(), { receive: false });
       m.position.set(-80 + i * 19, 13 + (i % 3) * 2, -20 - ((i * 7) % 16));
       m.scale.setScalar(0.7 + (i % 3) * 0.2);
       this.scene.add(m);
@@ -874,7 +906,8 @@ export class MapView {
   // ----- Progress -----
   healFor(save, w) {
     const n = [1, 2, 3].filter((i) => save.done[`${w + 1}-${i}`]).length;
-    return n === 3 ? 26 : w === 0 ? [10, 13, 16][n] : n ? 4 + n * 5 : 0;
+    const r = n === 3 ? 26 : w === 0 ? [10, 13, 16][n] : n ? 4 + n * 5 : 0;
+    return save.hard ? Math.min(r, 14) * 0.75 : r;
   }
 
   setSave(save, { animate = false } = {}) {
@@ -979,6 +1012,8 @@ export class MapView {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.fit = Math.max(1, 1.25 / (w / h));
+    // A narrow screen stands the camera further back, so the murk starts further off.
+    if (this.hard) Object.assign(this.scene.fog, { near: 40 * this.fit, far: 150 * this.fit });
     this.pointScale = (h * this.stage.renderer.getPixelRatio()) / (2 * Math.tan(Math.PI / 12));
   }
 
@@ -1066,6 +1101,8 @@ export class MapView {
         });
     });
     const full = this.mode === 'title' || (this.mode === 'story' && !this.broken);
+    // Nothing is ever quite mended in hard mode.
+    const bright = this.hard ? 7 : 26;
     this.gloom.forEach((g, w) => {
       const u = g.userData;
       u.k = damp(u.k ?? 0, full ? 0 : this.gloomTo[w], 1.4, dt);
@@ -1145,9 +1182,9 @@ export class MapView {
       look.x = damp(look.x, 5, 1.8, dt);
       look.y = damp(look.y, 6, 1.8, dt);
       look.z = damp(look.z, 0, 1.8, dt);
-      heal.uHeal.value = heal.uHeal.value.map((v, i) => damp(v, full ? 26 : this.healTo[i], 1.1, dt));
+      heal.uHeal.value = heal.uHeal.value.map((v, i) => damp(v, full ? bright : this.healTo[i], 1.1, dt));
     } else {
-      heal.uHeal.value = heal.uHeal.value.map((v, i) => damp(v, full ? 26 : this.healTo[i], full ? 3 : 1.1, dt));
+      heal.uHeal.value = heal.uHeal.value.map((v, i) => damp(v, full ? bright : this.healTo[i], full ? 3 : 1.1, dt));
       look.x = damp(
         look.x,
         this.pos.x +
@@ -1176,6 +1213,24 @@ export class MapView {
     this.sun.position.set(sx - 22, 40, sz + 22);
     this.sun.target.position.set(sx, 0, sz);
     this.particles.update(dt, this.pointScale);
+    if (this.rain) this.rain.update(t, { x: 0, y: 0 }, this.pointScale, 0, dt);
+    if (this.thunder) this.storm(dt);
+  }
+
+  storm(dt) {
+    const s = this.thunder;
+    s.next -= dt;
+    if (s.next < 0) {
+      s.next = 10 + Math.random() * 12;
+      s.flash = 1;
+      s.on?.();
+    }
+    if (s.flash <= 0) return;
+    s.flash = Math.max(0, s.flash - dt * 1.9);
+    if (this.reduced) return;
+    const v = s.flash * s.flash * (0.55 + 0.45 * Math.sin(this.time * 60)) * 0.6;
+    this.sky.material.uniforms.uFlash.value = v;
+    this.hemi.intensity = 1.25 + v * 2.4;
   }
 
   fireworks() {
@@ -1215,6 +1270,7 @@ export class MapView {
   dispose() {
     this.hero.dispose();
     this.particles.dispose();
+    this.rain?.dispose();
     this.stage.release(this.env);
     this.scene.traverse((o) => {
       if (o.isMesh || o.isPoints) {

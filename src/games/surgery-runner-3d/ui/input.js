@@ -16,6 +16,9 @@ const KEYS = {
   KeyX: 'fire',
   KeyJ: 'fire',
   KeyF: 'fire',
+  KeyC: 'power',
+  KeyE: 'power',
+  KeyQ: 'power',
   Enter: 'enter',
   Escape: 'pause',
   KeyP: 'pause',
@@ -25,7 +28,7 @@ const PAD = {
   0: 'jump',
   1: 'down',
   2: 'fire',
-  3: 'fire',
+  3: 'power',
   4: 'run',
   5: 'run',
   6: 'run',
@@ -114,6 +117,7 @@ export class Input {
       jump: h('jump') || (h('up') && !this.padUp()),
       run: h('run') || push,
       fire: h('fire'),
+      power: h('power'),
     };
   }
 

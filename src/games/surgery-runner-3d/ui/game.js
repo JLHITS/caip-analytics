@@ -11,10 +11,13 @@ import {
   careerScore,
   drink,
   freshSave,
+  kitFor,
   loseLife,
   readSave,
   recordClear,
+  restartRun,
   SAVE_KEY,
+  switchMode,
 } from '../engine/save.js';
 import { neighbours, nodeById, route, step as mapStep, unlocked } from '../engine/worldMap.js';
 import { OUTCOMES, playRecord } from '../playStats.js';
@@ -26,10 +29,29 @@ import { disposeTextures } from '../render/textures.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { BOSS_LINES, POWERS, STORY, TIPS, signsFor } from './text.js';
+import {
+  BLAME,
+  EMPTY_LINES,
+  HARD_BLURBS,
+  HARD_BOSS_LINES,
+  HARD_BURNOUT,
+  HARD_CAFE,
+  HARD_RESULTS,
+  HARD_SIGNS,
+  HARD_STORY,
+  HARD_TIPS,
+  HORDE_LINES,
+  MAP_LINES,
+  NEWS,
+  OVERTIME,
+  RUSH_LINES,
+  pick,
+} from './quips.js';
 
 const DIR = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1], jump: null };
 /** The world holds its breath for a moment on the big hits. */
-const FREEZE = { stomp: 0.045, bossHit: 0.13, hurt: 0.09, crate: 0.02, foe: 0.02 };
+const FREEZE = { stomp: 0.045, bossHit: 0.13, hurt: 0.09, crate: 0.02, foe: 0.02, powerUse: 0.07, bubbleHit: 0.05 };
+const NEWS_EVERY = 9;
 const SOUNDS = new Set([
   'jump',
   'doubleJump',
@@ -67,6 +89,17 @@ const SOUNDS = new Set([
   'boom',
   'bossGone',
   'heart',
+  'charged',
+  'powerEmpty',
+  'powerUse',
+  'powerEnd',
+  'pulse',
+  'shock',
+  'audit',
+  'bubbleHit',
+  'bubblePop',
+  'horde',
+  'memo',
 ]);
 const OVERLAYS = ['title', 'heroes', 'story', 'cafe', 'paused', 'results', 'gameover', 'ending', 'scores', 'settings', 'confirm'];
 
@@ -118,8 +151,14 @@ export class Game {
       cafe: null,
       cause: '',
       tip: '',
+      blurb: '',
+      quip: '',
+      news: null,
     };
     this.sound = new Sound(this.save.settings);
+    this.sound.setGloom(this.save.hard);
+    this.taught = 0; // how often we have said which button the power is on
+    this.deck = {};
     this.input = new Input((a, e) => this.press(a, e));
   }
 
@@ -132,6 +171,16 @@ export class Game {
     this.save = save;
     storage.save(save);
     this.patch({ save });
+  }
+  /** Deals from a shuffled list, so no joke comes round twice in a row. */
+  deal(name, list) {
+    if (!this.deck[name]?.length) {
+      this.deck[name] = list
+        .map((v) => [Math.random(), v])
+        .sort((a, b) => a[0] - b[0])
+        .map(([, v]) => v);
+    }
+    return this.deck[name].pop();
   }
   after(sec) {
     return new Promise((resolve) => {
@@ -168,9 +217,7 @@ export class Game {
     if (this.dead) return;
     try {
       this.stage = new Stage(this.canvas, { quality: this.save.settings.quality, onTier: (tier) => this.patch({ tier }) });
-      this.map = new MapView(this.stage, { hero: heroById(this.save.hero), save: this.save, reduced: this.reduced });
-      this.map.place('start');
-      this.map.mode = 'title';
+      this.makeMap();
       this.measure();
       this.stage.useView(this.map);
       this.map.update(0.016);
@@ -212,6 +259,17 @@ export class Game {
       this.tick(now);
     };
     this.raf = requestAnimationFrame(loop);
+  }
+
+  makeMap() {
+    this.map = new MapView(this.stage, {
+      hero: heroById(this.save.hero),
+      save: this.save,
+      reduced: this.reduced,
+      onThunder: () => this.sound.sfx('thunder'),
+    });
+    this.map.place('start');
+    this.map.mode = 'title';
   }
 
   async compile(view) {
@@ -314,6 +372,13 @@ export class Game {
     }
     view.sync(sim, this.freeze > 0 ? 1 : this.acc / DT, dt);
     this.updateHud(sim);
+    if (sim.hard) {
+      this.newsT = (this.newsT || 0) - dt;
+      if (this.newsT <= 0) {
+        this.newsT = NEWS_EVERY;
+        this.patch({ news: this.deal('news', NEWS) });
+      }
+    }
     if (sim.p.state === 'dead' && sim.p.t > 1 && !this.closing) {
       this.closing = true;
       this.wipe(true, 0.6);
@@ -355,8 +420,43 @@ export class Game {
           this.banner('Thank-you card', `${sim.cards.filter(Boolean).length} of 3 found`, 'card');
           break;
         case 'check':
-          this.banner('Checkpoint', 'Tea break taken', 'good');
+          this.banner('Checkpoint', sim.hard ? 'No tea. Keep moving' : 'Tea break taken', 'good');
           break;
+        case 'charged':
+          this.pop(ev.x, ev.y + 1.6, 'READY!', 'ready');
+          if (this.taught < 3 && !this.state.banner) {
+            this.taught += 1;
+            this.banner(
+              this.hero.power.name,
+              this.touch ? 'Ready. Tap the glowing button' : 'Ready. Press C to use it',
+              'good',
+              2.6,
+            );
+          }
+          break;
+        case 'powerUse':
+          this.taught = 3;
+          this.pop(ev.x, ev.y + 2, `${this.hero.power.name}${/[!?]$/.test(this.hero.power.name) ? '' : '!'}`, 'ready');
+          break;
+        case 'powerEmpty':
+          this.pop(ev.x, ev.y + 1.6, `${ev.need} more points`, '');
+          break;
+        case 'rx':
+          if (ev.what === 'empty') this.pop(ev.cx + 0.5, ev.cy + 1.6, this.deal('empty', EMPTY_LINES), 'grim');
+          break;
+        case 'horde': {
+          const late = ev.overtime && !this.run.overtime;
+          if (late) this.run.overtime = true;
+          const lines = late
+            ? OVERTIME
+            : ev.rush
+              ? this.deal('rush', RUSH_LINES)
+              : sim.hordes === 1
+                ? this.deal('horde', HORDE_LINES)
+                : null;
+          if (lines) this.banner(lines[0], lines[1], 'grim', 2.6);
+          break;
+        }
         case 'power':
           if (POWERS[ev.suit])
             this.banner(
@@ -373,7 +473,7 @@ export class Game {
           this.sound.rate = 1;
           break;
         case 'bossIntro':
-          this.banner(BOSS_NAMES[ev.kind] || 'Boss', BOSS_LINES[ev.kind], 'boss', 3.4);
+          this.banner(BOSS_NAMES[ev.kind] || 'Boss', (sim.hard ? HARD_BOSS_LINES : BOSS_LINES)[ev.kind], 'boss', 3.4);
           this.sound.sfx('roar');
           break;
         case 'bossDown':
@@ -410,6 +510,9 @@ export class Game {
       suit: p.suit,
       hour: Math.ceil(p.powerHour),
       magnet: Math.ceil(p.magnet),
+      charge: p.powT > 0 ? 0 : p.charge,
+      cost: p.cost,
+      left: Math.ceil(p.powT),
       boss: awake ? `${boss.hp}/${boss.maxHp}/${boss.kind}` : '',
     };
     const key = Object.values(hud).join('|');
@@ -615,6 +718,21 @@ export class Game {
     });
     this.sound.sfx('power');
   }
+  get hero() {
+    return heroById(this.save.hero);
+  }
+  /** Hard mode is its own journey: each keeps its place while the other is on. */
+  setHard(on) {
+    if (this.busy || on === this.save.hard || this.state.screen !== 'title') return;
+    this.sound.sfx(on ? 'thunder' : 'power');
+    this.cut(() => {
+      this.store(switchMode(this.save, on));
+      this.map.dispose();
+      this.makeMap();
+      this.stage.useView(this.map);
+      this.sound.setGloom(on);
+    });
+  }
   heroDone() {
     this.sound.sfx('select');
     if (this.save.started) this.patch({ screen: 'title' });
@@ -628,13 +746,14 @@ export class Game {
   }
   nextStory() {
     const page = this.state.storyPage + 1;
-    if (page >= STORY.length) {
+    const pages = this.save.hard ? HARD_STORY : STORY;
+    if (page >= pages.length) {
       this.endStory();
       return;
     }
     this.sound.sfx('select');
     this.patch({ storyPage: page });
-    if (STORY[page].shatter) {
+    if (pages[page].shatter) {
       this.map.shatter();
       this.sound.sfx('shatter');
       this.sound.play('boss');
@@ -654,8 +773,7 @@ export class Game {
     );
   }
   newGame() {
-    const { settings, hero, name } = this.save;
-    this.store({ ...freshSave(), settings, hero, name });
+    this.store({ ...restartRun(this.save), started: false });
     this.map.broken = false;
     this.map.setSave(this.save);
     this.map.place('start');
@@ -680,7 +798,15 @@ export class Game {
     this.map.setSave(this.save, { animate: true });
     this.map.place(this.save.at);
     this.sound.play('map');
-    this.patch({ screen: 'map', node: this.save.at, banner: null, hud: null, level: null });
+    this.patch({
+      screen: 'map',
+      node: this.save.at,
+      banner: null,
+      hud: null,
+      level: null,
+      news: null,
+      quip: this.deal('map', MAP_LINES),
+    });
   }
   get mapBusy() {
     return this.busy || this.map.walk || this.map.cinema || this.state.screen !== 'map';
@@ -758,7 +884,7 @@ export class Game {
   openCafe(id) {
     this.sound.sfx('select');
     if (!cafeReady(this.save, id)) {
-      this.banner(nodeById(id).name, 'The kettle is on. Clear a level and come back', '', 2.4);
+      this.banner(nodeById(id).name, this.save.hard ? HARD_CAFE.shut : 'The kettle is on. Clear a level and come back', '', 2.4);
       return;
     }
     const prizes = ['pills', 'boots', 'locum'];
@@ -796,16 +922,22 @@ export class Game {
       level: meta,
       node: null,
       banner: null,
-      tip: TIPS[(this.save.wins + LEVELS.indexOf(meta)) % TIPS.length],
+      news: null,
+      blurb: this.save.hard ? HARD_BLURBS[id] : meta.blurb,
+      tip: pick(this.save.hard ? HARD_TIPS : TIPS, this.save.wins + LEVELS.indexOf(meta)),
     });
+    this.newsT = 4;
     const shown = this.after(1.9);
     await this.frame();
     if (this.dead) return;
     this.run = { meta, id, level: meta.build(), deaths: 0, coins: 0, by: '', seconds: 0, lostTo: [], logged: false };
     this.view = new LevelView(this.stage, this.run.level, {
       hero: heroById(this.save.hero),
-      signs: signsFor(this.touch),
+      // Anyone starting on hard still gets told which button jumps.
+      signs: this.save.hard && (this.save.wins || this.save.parked?.wins) ? HARD_SIGNS : signsFor(this.touch),
       reduced: this.reduced,
+      hard: this.save.hard,
+      onThunder: () => this.sound.sfx('thunder'),
     });
     this.begin({ suit: this.save.suit });
     this.stage.useView(this.view);
@@ -816,7 +948,12 @@ export class Game {
     this.openUp();
   }
   begin(options) {
-    this.sim = createSim(this.run.level, { seed: Math.floor(Math.random() * 1e9), ...options });
+    this.sim = createSim(this.run.level, {
+      seed: Math.floor(Math.random() * 1e9),
+      hard: this.save.hard,
+      ...kitFor(this.save),
+      ...options,
+    });
     this.acc = 0;
     this.freeze = 0;
     this.closing = false;
@@ -841,7 +978,7 @@ export class Game {
       this.logPlay(OUTCOMES.BURNOUT);
       this.store(afterBurnout(save));
       this.sound.sfx('over');
-      this.patch({ screen: 'gameover', cause });
+      this.patch({ screen: 'gameover', cause, quip: this.deal('burnout', HARD_BURNOUT) });
       return;
     }
     this.store(save);
@@ -850,11 +987,23 @@ export class Game {
     this.view.reset(back || run.level.spawn);
     this.begin(
       back
-        ? { spawn: back, taken: sim.taken, cards: sim.cards, score: sim.score, clock: sim.clock, suit: 'coffee' }
-        : { suit: 'none' },
+        ? {
+            spawn: back,
+            taken: sim.taken,
+            cards: sim.cards,
+            score: sim.score,
+            clock: sim.clock,
+            suit: save.hard ? 'none' : 'coffee',
+            charge: sim.p.charge,
+          }
+        : { suit: 'none', charge: sim.p.charge },
     );
     this.view.sync(this.sim, 1, 0.016);
-    this.after(0.25).then(() => this.openUp());
+    this.after(0.25).then(() => {
+      this.openUp();
+      if (save.hard)
+        this.banner(this.deal('blame', BLAME), save.lives === 1 ? 'Last life' : `${save.lives} lives left`, 'grim', 2.8);
+    });
   }
   restart() {
     this.sound.sfx('select');
@@ -893,7 +1042,7 @@ export class Game {
     const { sim, run } = this;
     this.logPlay(OUTCOMES.CLEARED);
     const cards = sim.cards.map(Boolean);
-    const out = recordClear(this.save, run.id, {
+    const out = recordClear({ ...this.save, charge: sim.p.charge }, run.id, {
       score: sim.score,
       time: sim.clock,
       cards,
@@ -905,6 +1054,7 @@ export class Game {
     this.patch({
       screen: 'results',
       banner: null,
+      quip: this.deal('results', HARD_RESULTS),
       results: {
         ...out,
         save: undefined,
@@ -926,6 +1076,7 @@ export class Game {
   }
   quitLevel() {
     this.logPlay(OUTCOMES.LEFT);
+    if (this.state.screen === 'paused') this.store({ ...this.save, charge: this.sim.p.charge });
     this.sound.sfx('back');
     this.running = false;
     this.sound.duck(false);
@@ -945,6 +1096,7 @@ export class Game {
       cards: sim.cards,
       lostTo: run.lostTo,
       newVisit: !this.counted,
+      hard: sim.hard,
     });
     this.counted = true;
     import('./plays.js').then(({ recordPlay }) => recordPlay(record)).catch(() => {});
@@ -970,7 +1122,16 @@ export class Game {
     this.stage.useView(this.map);
     this.map.update(0.016);
     this.busy = false;
-    this.patch({ screen: 'map', node: this.save.at, results: null, hud: null, level: null, banner: null });
+    this.patch({
+      screen: 'map',
+      node: this.save.at,
+      results: null,
+      hud: null,
+      level: null,
+      banner: null,
+      news: null,
+      quip: this.deal('map', MAP_LINES),
+    });
     this.sound.play('map');
     await this.wipe(false, 0.6);
     if (!out?.first || this.dead) return;

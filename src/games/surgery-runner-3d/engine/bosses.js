@@ -1,5 +1,6 @@
 import { DT } from './constants.js';
 import { addEntity, award, bounce, emit, hurtPlayer, isFoe, killFoe, moveBody, overlap, playerStomps, random } from './sim.js';
+import { powerOn } from './powers.js';
 
 /**
  * Five bosses, one small state machine. Every boss telegraphs, attacks, then
@@ -28,7 +29,7 @@ const go = (e, st) => {
   e.f = 0;
 };
 const every = (e, seconds) => Math.floor(e.t / seconds) !== Math.floor((e.t - DT) / seconds);
-const minions = (sim) => sim.ents.filter((e) => isFoe(e) && !e.dead && !e.gone).length;
+const minions = (sim) => sim.ents.filter((e) => isFoe(e) && e.type !== 'patient' && !e.dead && !e.gone).length;
 
 export function hitBoss(sim, e) {
   if (e.inv > 0 || e.st === 'dying') return;
@@ -382,7 +383,8 @@ const BRAINS = {
 export function stepBoss(sim, e) {
   const p = sim.p;
   const { floor } = sim.level.arena;
-  e.t += DT;
+  const held = p.state === 'play' && powerOn(p, 'hold') && e.st !== 'dying';
+  if (!held) e.t += DT;
   if (e.inv > 0) e.inv -= DT;
 
   if (e.st === 'sleep') {
@@ -407,13 +409,16 @@ export function stepBoss(sim, e) {
     }
     return;
   }
-  if (e.st === 'stagger') {
+  if (held) {
+    e.guard = false; // on hold: nothing to do but be stomped
+  } else if (e.st === 'stagger') {
     e.vx *= 0.92;
     if (e.kind !== 'superbug') physics(sim, e);
     if (e.t > 1.05) go(e, 'idle');
   } else {
     e.guard = false;
-    BRAINS[e.kind](sim, e, 1 - e.hp / e.maxHp);
+    // On hard mode they turn up already cross.
+    BRAINS[e.kind](sim, e, Math.min(1.15, 1 - e.hp / e.maxHp + (sim.hard ? 0.3 : 0)));
   }
 
   if (p.state !== 'play' || !overlap(p, e, 0.12)) return;
@@ -433,5 +438,5 @@ export function stepBoss(sim, e) {
     p.lock = 0.25;
     return;
   }
-  if (e.inv <= 0 || e.guard) hurtPlayer(sim, 'boss');
+  if (!held && (e.inv <= 0 || e.guard)) hurtPlayer(sim, 'boss');
 }

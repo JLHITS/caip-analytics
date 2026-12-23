@@ -1,5 +1,7 @@
 import { DT, T, isSolid, PLAYER as P, SCORE, POWER_HOUR_SECONDS, MAGNET_SECONDS } from './constants.js';
 import { stepBoss, bossSpec, hitBoss } from './bosses.js';
+import { HARD, cutBacks, stepHorde } from './hard.js';
+import { cushion, dashInto, floatOut, gainCharge, isProjectile, powerOn, steerPower, stepBattery, stepPower } from './powers.js';
 
 /**
  * Deterministic, fixed-step game simulation.
@@ -23,6 +25,7 @@ const FOE_SPECS = {
   virus: { w: 0.9, h: 0.9, stomp: false },
   rod: { w: 1.1, h: 0.6, stomp: false },
   fax: { w: 1.0, h: 1.0, stomp: true },
+  patient: { w: 0.75, h: 1.4, stomp: true },
 };
 
 const ITEM_POINTS = SCORE.ITEM;
@@ -30,12 +33,15 @@ export const isFoe = (e) => Boolean(FOE_SPECS[e.type]);
 
 export function createSim(level, options = {}) {
   const spawn = options.spawn || level.spawn;
+  const hard = Boolean(options.hard);
+  const power = options.power || null; // { id, cost } of the hero's kit
   const sim = {
     level,
     W: level.w,
     H: level.h,
     grid: level.grid.slice(),
-    contents: { ...level.contents },
+    contents: hard ? cutBacks(level.contents) : { ...level.contents },
+    hard,
     coins: level.coins, // immutable positions; `taken` holds the state
     taken: options.taken ? options.taken.slice() : new Uint8Array(level.coins.length),
     cards: options.cards ? [...options.cards] : [false, false, false],
@@ -43,6 +49,7 @@ export function createSim(level, options = {}) {
     nextId: 1,
     seed: options.seed ?? 20260805,
     time: 0,
+    world: 0, // stands still while everything is on hold
     clock: options.clock || 0, // level time carried through checkpoints
     score: options.score || 0,
     coinCount: 0,
@@ -55,6 +62,11 @@ export function createSim(level, options = {}) {
     tideY: level.mode === 'climb' ? spawn.y - 7 : null,
     scrollX: level.mode === 'ride' ? spawn.x + 3 : null,
     wind: 0,
+    stall: 0, // how long whatever is chasing the hero is held up for
+    batteryT: 6,
+    hordeT: HARD.FIRST_HORDE,
+    hordes: 0,
+    memoT: 0,
     bossId: 0,
     p: {
       x: spawn.x,
@@ -88,8 +100,20 @@ export function createSim(level, options = {}) {
       pd: false,
       warp: null,
       poleY: 0,
+      power: power ? power.id : '',
+      cost: power ? power.cost : 0,
+      charge: power ? Math.min(power.cost, options.charge || 0) : 0,
+      powT: 0,
+      powN: 0,
+      pw: false,
+      lift: 0,
     },
   };
+  if (power) {
+    // One of the plain pharmacy boxes holds a spare battery instead.
+    const plain = Object.keys(sim.contents).filter((k) => sim.contents[k] === 'coin');
+    if (plain.length) sim.contents[plain[plain.length >> 1]] = 'battery';
+  }
   // A card already in the pocket stays there after a checkpoint restart.
   level.ents.forEach((def) => {
     if (def.type === 'card' && sim.cards[def.n]) return;
@@ -144,7 +168,8 @@ export function addEntity(sim, def) {
   };
   if (def.type === 'boss') {
     const b = bossSpec(def.kind);
-    Object.assign(e, { w: b.w, h: b.h, hp: b.hp, maxHp: b.hp, st: 'sleep', n: 0, inv: 0, guard: false });
+    const hp = b.hp + (sim.hard ? HARD.BOSS_HP : 0);
+    Object.assign(e, { w: b.w, h: b.h, hp, maxHp: hp, st: 'sleep', n: 0, inv: 0, guard: false });
     sim.bossId = e.id;
   }
   sim.ents.push(e);
@@ -238,6 +263,7 @@ function takeCoin(sim, i, magnet) {
   sim.coinCount += 1;
   sim.score += SCORE.COIN;
   emit(sim, 'coin', { i, x: c.x, y: c.y, magnet });
+  gainCharge(sim, 1);
 }
 
 function giveSuit(sim, suit, e) {
@@ -274,6 +300,11 @@ function collectItem(sim, e) {
     case 'locum':
       emit(sim, 'life', { x: e.x, y: e.y });
       break;
+    case 'battery':
+      award(sim, ITEM_POINTS, e.x, e.y + 1);
+      emit(sim, 'power', { suit: 'battery', x: p.x, y: p.y });
+      gainCharge(sim, p.cost);
+      break;
     default:
       break;
   }
@@ -288,8 +319,10 @@ function openRx(sim, cx, cy) {
     sim.coinCount += 1;
     sim.score += SCORE.COIN;
     emit(sim, 'coin', { i: -1, x: cx + 0.5, y: cy + 1.5 });
+    gainCharge(sim, 1);
     return;
   }
+  if (what === 'empty') return;
   // A coffee is always useful: if the hero already has one, upgrade the prize.
   const item = what === 'coffee' && sim.p.suit !== 'none' ? sim.contents[`${key}+`] || 'pills' : what;
   const walks = item === 'coffee' || item === 'locum' || item === 'power';
@@ -319,7 +352,7 @@ function bumpAbove(sim, cx, cy) {
   }
 }
 
-function breakCrate(sim, cx, cy) {
+export function breakCrate(sim, cx, cy) {
   sim.grid[cy * sim.W + cx] = T.EMPTY;
   sim.score += 20;
   emit(sim, 'crate', { cx, cy });
@@ -349,6 +382,7 @@ export function killPlayer(sim, by) {
   const p = sim.p;
   if (p.state !== 'play') return;
   p.state = 'dead';
+  p.powT = 0;
   p.t = 0;
   p.vx = 0;
   p.vy = by === 'fall' || by === 'lava' ? 0 : 15;
@@ -358,13 +392,14 @@ export function killPlayer(sim, by) {
 
 export function hurtPlayer(sim, by) {
   const p = sim.p;
-  if (p.state !== 'play' || p.inv > 0 || p.powerHour > 0) return;
+  if (p.state !== 'play' || p.inv > 0 || p.powerHour > 0 || powerOn(p, 'jab')) return;
+  if (cushion(sim, by)) return;
   if (p.suit === 'none') {
     killPlayer(sim, by);
     return;
   }
   p.suit = p.suit === 'coffee' ? 'none' : 'coffee';
-  p.inv = P.INVULNERABLE;
+  p.inv = sim.hard ? HARD.INVULNERABLE : P.INVULNERABLE;
   emit(sim, 'hurt', { x: p.x, y: p.y, by });
 }
 
@@ -376,6 +411,7 @@ export function killFoe(sim, e, how) {
   if (how !== 'stomp') e.vx = (e.x >= sim.p.x ? 1 : -1) * 4;
   emit(sim, 'foe', { kind: e.type, how, x: e.x, y: e.y });
   if (how !== 'stomp') award(sim, SCORE.FOE, e.x, e.y + 1);
+  if (how !== 'power') gainCharge(sim, 1);
 }
 
 const COMBO_POINTS = [200, 400, 800, 1000, 2000, 4000, 8000];
@@ -383,7 +419,8 @@ function comboAward(sim, e) {
   const p = sim.p;
   const points = COMBO_POINTS[Math.min(p.combo, COMBO_POINTS.length - 1)];
   award(sim, points, e.x, e.y + 1, p.combo > 0 ? `x${p.combo + 1}` : '');
-  if (p.combo === 6) emit(sim, 'life', { x: e.x, y: e.y });
+  // Nobody sends a locum on hard mode, however well it is going.
+  if (p.combo === 6 && !sim.hard) emit(sim, 'life', { x: e.x, y: e.y });
   p.combo += 1;
 }
 
@@ -416,6 +453,8 @@ function stepPlayer(sim, inp) {
   p.pj = inp.jump;
   p.pf = inp.fire;
   p.pd = inp.down;
+  const powerPressed = Boolean(inp.power) && !p.pw;
+  p.pw = Boolean(inp.power);
 
   if (p.inv > 0) p.inv -= DT;
   if (p.fireT > 0) p.fireT -= DT;
@@ -429,6 +468,8 @@ function stepPlayer(sim, inp) {
     }
   }
   if (p.drop > 0) p.drop -= DT;
+  stepPower(sim, powerPressed);
+  const stretching = powerOn(p, 'stretch');
 
   let dir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   if (p.lock > 0) {
@@ -508,9 +549,9 @@ function stepPlayer(sim, inp) {
         p.buffer = 0;
         p.wall = 0;
         emit(sim, 'wallJump', { x: p.x + p.face * -0.35, y: p.y + 0.7 });
-      } else if (p.suit === 'boots' && p.airJump && jumpPressed) {
+      } else if (jumpPressed && (stretching || (p.suit === 'boots' && p.airJump))) {
         p.vy = 16.4;
-        p.airJump = false;
+        if (!stretching) p.airJump = false;
         p.buffer = 0;
         p.pound = 0;
         p.spin = 0.45;
@@ -539,6 +580,8 @@ function stepPlayer(sim, inp) {
   }
   if (p.spin > 0) p.spin -= DT;
 
+  steerPower(sim);
+
   // ----- Move -----
   let push = 0;
   if (p.onGround && p.surface === T.BELT_R) push = 3.2;
@@ -548,7 +591,10 @@ function stepPlayer(sim, inp) {
   const wasY = p.y;
   p.ride = 0;
   moveBody(sim, p, (p.vx + push) * DT, p.vy * DT, { oneWay: p.drop <= 0 });
-  if (p.hitWall) p.vx = 0;
+  if (p.hitWall) {
+    dashInto(sim);
+    p.vx = 0;
+  }
   if (p.hitHead) {
     p.vy = swim ? -1 : -2;
     headbutt(sim, p);
@@ -587,7 +633,7 @@ function stepPlayer(sim, inp) {
     p.y = sim.H - 2;
     p.vy = Math.min(0, p.vy);
   }
-  if (p.y < -2.5) {
+  if (p.y < -2.5 && !floatOut(sim)) {
     killPlayer(sim, 'fall');
     return;
   }
@@ -600,7 +646,7 @@ function stepPlayer(sim, inp) {
   for (let y = ty0; y <= ty1; y++) {
     for (let x = tx0; x <= tx1; x++) {
       const t = tileAt(sim, x, y);
-      if (t === T.LAVA && p.y < y + 0.7) {
+      if (t === T.LAVA && p.y < y + 0.7 && !(p.lift > 0) && !floatOut(sim)) {
         killPlayer(sim, 'lava');
         return;
       }
@@ -634,7 +680,7 @@ function stepPlayer(sim, inp) {
   // ----- Pharmacist's pill blaster -----
   if (firePressed && p.suit === 'pills' && p.fireT <= 0) {
     let shots = 0;
-    for (const e of sim.ents) if (e.type === 'pill' && !e.gone) shots += 1;
+    for (const e of sim.ents) if (e.type === 'pill' && !e.home && !e.gone) shots += 1;
     if (shots < 3) {
       p.fireT = 0.16;
       addEntity(sim, {
@@ -673,6 +719,7 @@ function stepPlayer(sim, inp) {
   if (goal && p.x > goal.x - 0.35 && p.x < goal.x + 3 && p.y < goal.y + 11) {
     const height = clamp((p.y + 0.4 - goal.y) / 8, 0, 1);
     p.state = 'goal';
+    p.powT = 0;
     p.t = 0;
     p.poleY = p.y;
     p.x = goal.x - 0.3;
@@ -771,6 +818,7 @@ function complete(sim) {
   const left = Math.max(0, Math.ceil(sim.level.par - sim.clock));
   sim.timeBonus = left * SCORE.SECOND;
   sim.score += sim.timeBonus;
+  if (sim.hard) sim.score *= HARD.SCORE; // unpaid overtime, at double points
   sim.done = 'complete';
 }
 
@@ -779,7 +827,7 @@ function complete(sim) {
 function foeContact(sim, e, inp) {
   const p = sim.p;
   if (p.state !== 'play' || !overlap(p, e, 0.06)) return;
-  if (p.powerHour > 0) {
+  if (p.powerHour > 0 || powerOn(p, 'jab') || powerOn(p, 'hold')) {
     killFoe(sim, e, 'power');
     return;
   }
@@ -841,16 +889,17 @@ function walk(sim, e, speed, { turnAtEdge = false } = {}) {
 function stepFoe(sim, e, inp) {
   const p = sim.p;
   const aim = p.x < e.x ? -1 : 1;
+  const k = sim.hard ? HARD.FOE_SPEED : 1;
   if (e.grace > 0) e.grace -= DT;
   switch (e.type) {
     case 'germ':
-      walk(sim, e, e.speed || 1.7, { turnAtEdge: e.smart !== false });
+      walk(sim, e, (e.speed || 1.7) * k, { turnAtEdge: e.smart !== false });
       break;
     case 'phone':
       e.vy = Math.max(e.vy - 36 * DT, -18);
       if (e.onGround) {
         e.face = aim;
-        if (e.t > (e.wait || 0.75)) {
+        if (e.t > (e.wait || 0.75) / k) {
           e.vy = e.jump || 13;
           e.vx = aim * 2.6;
           e.t = 0;
@@ -861,7 +910,7 @@ function stepFoe(sim, e, inp) {
       if (e.onGround && e.vy < 0) e.vy = 0;
       break;
     case 'letter':
-      e.x += (e.speed ?? -2.6) * DT;
+      e.x += (e.speed ?? -2.6) * k * DT;
       e.y = e.y0 + Math.sin(e.t * 2.6 + (e.phase || 0)) * (e.amp ?? 1);
       e.face = (e.speed ?? -2.6) < 0 ? -1 : 1;
       break;
@@ -881,7 +930,7 @@ function stepFoe(sim, e, inp) {
       break;
     }
     case 'clip':
-      if (!e.shell) walk(sim, e, 1.9, { turnAtEdge: true });
+      if (!e.shell) walk(sim, e, 1.9 * k, { turnAtEdge: true });
       else {
         e.vy = Math.max(e.vy - 50 * DT, -18);
         moveBody(sim, e, e.vx * DT, e.vy * DT);
@@ -907,12 +956,12 @@ function stepFoe(sim, e, inp) {
       e.y = e.y0 + Math.cos(e.t * (e.rate || 1.2) + (e.phase || 0)) * (e.dy ?? 1.2);
       break;
     case 'rod':
-      e.x += (e.speed || -3) * DT;
+      e.x += (e.speed || -3) * k * DT;
       e.y = e.y0 + Math.sin(e.t * 1.7 + (e.phase || 0)) * 0.7;
       break;
     case 'fax':
       e.face = aim;
-      if (e.t > (e.every || 2.6)) {
+      if (e.t > (e.every || 2.6) / k) {
         e.t = 0;
         const near = Math.abs(p.x - e.x);
         if (near < 17 && near > 1.6) {
@@ -930,6 +979,9 @@ function stepFoe(sim, e, inp) {
         }
       }
       break;
+    case 'patient':
+      stepPatient(sim, e, aim);
+      break;
     default:
       break;
   }
@@ -944,6 +996,52 @@ function walkRoll(sim, e) {
   moveBody(sim, e, e.face * (e.speed || 4.2) * DT, e.vy * DT);
   if (e.onGround) e.vy = 0;
   if (e.hitWall) e.face = -e.hitWall;
+}
+
+/**
+ * Hard mode's waiting room. They walk to wherever the hero is, hop over
+ * whatever is in the way, and some of them arrive by umbrella.
+ */
+function stepPatient(sim, e, aim) {
+  const { p } = sim;
+  if (Math.abs(p.x - e.x) > 30) {
+    e.gone = true;
+    return;
+  }
+  if (e.way === 'swim') {
+    e.x += e.face * e.speed * DT;
+    e.y += clamp(p.y + 0.2 - e.y, -1, 1) * 0.9 * DT;
+    if (Math.abs(p.x - e.x) > 24) e.gone = true;
+    return;
+  }
+  if (e.way === 'brolly') {
+    e.face = aim;
+    e.vy = -2.7;
+    moveBody(sim, e, (aim * 1.1 + Math.sin(e.t * 2.2) * 1.4) * DT, e.vy * DT);
+    if (e.onGround) {
+      e.way = 'walk';
+      e.vy = 0;
+    }
+    return;
+  }
+  // They take a moment to turn round, so a well-timed jump leaves them behind.
+  if (aim !== e.face) {
+    e.turn = (e.turn || 0) + DT;
+    if (e.turn > 0.55) {
+      e.face = aim;
+      e.turn = 0;
+    }
+  } else e.turn = 0;
+  e.vy = Math.max(e.vy - 50 * DT, -18);
+  if (e.onGround) {
+    const ahead = Math.floor(e.x + e.face * (e.w / 2 + 0.25));
+    const below = tileAt(sim, ahead, Math.floor(e.y - 0.5));
+    if (e.stuck || (!isSolid(below) && below !== T.SHELF && tileAt(sim, ahead, Math.floor(e.y - 1.5)) === T.EMPTY)) e.vy = 16;
+  }
+  moveBody(sim, e, e.face * e.speed * (e.onGround ? 1 : 1.35) * DT, e.vy * DT);
+  e.stuck = Boolean(e.hitWall);
+  if (e.onGround) e.vy = 0;
+  if (e.hitHead) e.vy = -1;
 }
 
 function touchHazard(sim, e, by, pad = 0.12) {
@@ -968,7 +1066,9 @@ function stepEntity(sim, e, inp) {
         e.y += 1.7 * DT;
         break;
       }
-      if (e.item === 'power') {
+      if (e.floats) {
+        moveBody(sim, e, 0, -2.6 * DT);
+      } else if (e.item === 'power') {
         e.vy -= 34 * DT;
         moveBody(sim, e, e.dir * 4 * DT, e.vy * DT);
         if (e.onGround) e.vy = 12;
@@ -998,7 +1098,8 @@ function stepEntity(sim, e, inp) {
         e.on = true;
         sim.checkpoint = { x: e.x, y: e.y };
         emit(sim, 'check', { x: e.x, y: e.y });
-        if (p.suit === 'none') {
+        // There is always a coffee here, unless the machine has been cut.
+        if (p.suit === 'none' && !sim.hard) {
           p.suit = 'coffee';
           emit(sim, 'power', { suit: 'coffee', x: p.x, y: p.y });
         }
@@ -1016,7 +1117,7 @@ function stepEntity(sim, e, inp) {
       }
       break;
     case 'bar': {
-      const a = (e.phase || 0) + sim.time * (e.speed || 1.6);
+      const a = (e.phase || 0) + sim.world * (e.speed || 1.6);
       e.a = a;
       if (p.state !== 'play') break;
       for (let r = 0.6; r <= e.len; r += 0.55) {
@@ -1033,7 +1134,7 @@ function stepEntity(sim, e, inp) {
       stepStamp(sim, e);
       break;
     case 'ember': {
-      const c = (sim.time + (e.phase || 0)) % (e.every || 2.8);
+      const c = (sim.world + (e.phase || 0)) % (e.every || 2.8);
       const up = 1.5;
       e.y = c < up ? e.y0 + Math.sin((c / up) * Math.PI) * (e.rise || 6) : e.y0 - 3;
       e.vy = c < up / 2 ? 1 : -1;
@@ -1098,7 +1199,7 @@ function stepEntity(sim, e, inp) {
         emit(sim, 'puff', { x: e.x, y: Math.ceil(e.y) });
         break;
       }
-      touchHazard(sim, e, 'file');
+      touchHazard(sim, e, e.memo ? 'memo' : 'file');
       break;
     case 'heart':
       e.y = Math.max(e.floor, e.y - 2.4 * DT);
@@ -1117,14 +1218,16 @@ function stepEntity(sim, e, inp) {
 }
 
 function stepPill(sim, e) {
-  if (sim.level.mode === 'swim') {
+  if (e.home) {
+    seek(sim, e);
+  } else if (sim.level.mode === 'swim') {
     e.vx *= 0.995;
   } else e.vy -= 42 * DT;
-  moveBody(sim, e, e.vx * DT, e.vy * DT);
+  if (!e.home) moveBody(sim, e, e.vx * DT, e.vy * DT);
   if (e.onGround) {
     e.vy = 9.5;
   }
-  if (e.hitWall || e.t > 1.9 || e.y < -2) {
+  if (e.hitWall || e.t > (e.home ? 2.6 : 1.9) || e.y < -2) {
     e.gone = true;
     emit(sim, 'pillPop', { x: e.x, y: e.y });
     return;
@@ -1144,13 +1247,34 @@ function stepPill(sim, e) {
         }
         return;
       }
-    } else if (isFoe(o) && !(o.type === 'ghost' && o.faded) && overlap(e, o, -0.05)) {
+    } else if (isFoe(o) && (e.home || !(o.type === 'ghost' && o.faded)) && overlap(e, o, -0.05)) {
       e.gone = true;
       emit(sim, 'pillPop', { x: e.x, y: e.y });
-      killFoe(sim, o, 'pill');
+      killFoe(sim, o, e.home ? 'power' : 'pill');
       return;
     }
   }
+}
+
+/** A dispensed capsule bends towards the nearest trouble, walls or no walls. */
+function seek(sim, e) {
+  let goal = null;
+  let d = 18;
+  for (const o of sim.ents) {
+    if (o.dead || o.gone || !(isFoe(o) || (o.type === 'boss' && !['sleep', 'intro', 'dying'].includes(o.st)))) continue;
+    const far = Math.hypot(o.x - e.x, o.y + o.h / 2 - e.y);
+    if (far < d) {
+      goal = o;
+      d = far;
+    }
+  }
+  if (goal) {
+    const k = Math.min(1, 9 * DT);
+    e.vx += (((goal.x - e.x) / (d || 1)) * 17 - e.vx) * k;
+    e.vy += (((goal.y + goal.h / 2 - e.y) / (d || 1)) * 17 - e.vy) * k;
+  }
+  e.x += e.vx * DT;
+  e.y += e.vy * DT;
 }
 
 function stepStamp(sim, e) {
@@ -1159,7 +1283,7 @@ function stepStamp(sim, e) {
   if (!e.st) e.st = 'wait';
   if (e.st === 'wait') {
     const near = Math.abs(p.x - e.x) < 3.4 && p.y < e.y0 + 1;
-    if (e.auto ? (sim.time + (e.phase || 0)) % e.auto < DT : near && e.t > 0.5) {
+    if (e.auto ? (sim.world + (e.phase || 0)) % e.auto < DT : near && e.t > 0.5) {
       e.st = 'shake';
       e.t = 0;
     }
@@ -1221,20 +1345,30 @@ function stepPlatform(sim, e) {
 
 // ----- The tick ---------------------------------------------------------------
 
-export const NO_INPUT = Object.freeze({ left: false, right: false, down: false, jump: false, run: false, fire: false });
+export const NO_INPUT = Object.freeze({
+  left: false,
+  right: false,
+  down: false,
+  jump: false,
+  run: false,
+  fire: false,
+  power: false,
+});
 
 export function step(sim, inp = NO_INPUT) {
   if (sim.done) return sim;
   const p = sim.p;
   const L = sim.level;
   sim.time += DT;
+  const held = p.state === 'play' && powerOn(p, 'hold');
+  if (!held) sim.world += DT;
   if (p.state === 'play') sim.clock += DT;
 
   if (L.wind) {
     // Gusts build and drop on a steady rhythm so they can be learnt.
     const c = sim.time % L.wind.period;
     const k = c < L.wind.calm ? 0 : Math.sin(((c - L.wind.calm) / (L.wind.period - L.wind.calm)) * Math.PI);
-    sim.wind = L.wind.force * k;
+    sim.wind = held ? 0 : L.wind.force * k;
   }
 
   // Platforms move first and carry whoever is standing on them.
@@ -1260,14 +1394,16 @@ export function step(sim, inp = NO_INPUT) {
   else stepScripted(sim);
 
   // Whatever is chasing the hero.
-  if (p.state === 'play') {
+  if (sim.stall > 0) sim.stall -= DT;
+  if (p.state === 'play' && !held) {
+    const rate = sim.stall > 0 ? 0 : sim.hard ? HARD.CHASE : 1;
     if (sim.chaseX !== null && sim.time > 1.6) {
-      sim.chaseX = Math.max(sim.chaseX + L.scrollSpeed * DT, p.x - 13.5);
+      sim.chaseX = Math.max(sim.chaseX + L.scrollSpeed * rate * DT, p.x - 13.5);
       if (L.goal) sim.chaseX = Math.min(sim.chaseX, L.goal.x - 7);
       if (p.x - 0.5 < sim.chaseX) killPlayer(sim, 'chase');
     }
     if (sim.tideY !== null && sim.time > 2) {
-      sim.tideY = Math.min(L.goal.y - 5, Math.max(sim.tideY + L.scrollSpeed * DT, p.y - 9.5));
+      sim.tideY = Math.min(L.goal.y - 5, Math.max(sim.tideY + L.scrollSpeed * rate * DT, p.y - 9.5));
       if (p.y < sim.tideY - 0.2) killPlayer(sim, 'tide');
     }
     if (sim.scrollX !== null) {
@@ -1276,6 +1412,11 @@ export function step(sim, inp = NO_INPUT) {
       if (sim.scrollX < end) p.x = Math.min(p.x, sim.scrollX + 9);
       if (p.x < sim.scrollX - 10.5) killPlayer(sim, 'squash');
     }
+  }
+
+  if (p.state === 'play' && !held) {
+    if (sim.hard) stepHorde(sim);
+    stepBattery(sim);
   }
 
   // Entities. New ones may be appended while iterating; they start next tick.
@@ -1299,6 +1440,10 @@ export function step(sim, inp = NO_INPUT) {
     }
     if (e.type === 'boss') {
       stepBoss(sim, e);
+      continue;
+    }
+    if (held && (isFoe(e) || isProjectile(e) || e.type === 'stamp')) {
+      if (isFoe(e)) foeContact(sim, e, inp);
       continue;
     }
     if (p.state === 'play' || !isFoe(e)) stepEntity(sim, e, inp);
