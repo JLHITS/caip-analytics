@@ -204,6 +204,7 @@ export function makePatient(e) {
   const bubble = talks ? sprite(bubbleTexture(PATIENT_LINES[said++ % PATIENT_LINES.length]), 2.5, 0.86, 0, group) : null;
   bubble?.material.color.set('#c4cad0'); // or the bloom washes the words out
   const seen = sprite(textTexture('SEEN', { w: 256, h: 112, size: 88, fg: '#5dffa0', stroke: '#0d3b26' }), 1.3, 0.57, 0.7, group);
+  seen.material.depthTest = false; // the good news goes in front of everything
   seen.visible = false;
   let fold = brolly ? 1 : 0;
   return {
@@ -241,7 +242,7 @@ export function makePatient(e) {
         f.visible = false;
       });
       seen.visible = p.dead < 0.95;
-      seen.position.y = 0.9 + k * 0.9;
+      seen.position.y = 1.65 + k * 0.6;
       const s = Math.min(1, k * 4);
       seen.scale.set(1.3 * s, 0.57 * s, 1);
     },
