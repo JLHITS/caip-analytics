@@ -340,6 +340,35 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // One anonymous record for each visit to a Surgery Runner 3D level.
+    match /surgeryRunner3dPlays/{doc} {
+      allow read: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly([
+                        'level', 'outcome', 'score', 'seconds', 'cards', 'deaths', 'lostTo', 'newVisit', 'createdAt'
+                      ])
+                    && request.resource.data.keys().hasAll([
+                        'level', 'outcome', 'score', 'seconds', 'cards', 'deaths', 'lostTo', 'newVisit', 'createdAt'
+                      ])
+                    && shortString(request.resource.data.level, 8)
+                    && request.resource.data.outcome in ['cleared', 'burnout', 'left']
+                    && request.resource.data.score is int
+                    && request.resource.data.score >= 0
+                    && request.resource.data.score <= 250000
+                    && request.resource.data.seconds is int
+                    && request.resource.data.seconds >= 0
+                    && request.resource.data.seconds <= 36000
+                    && request.resource.data.cards is int
+                    && request.resource.data.cards >= 0
+                    && request.resource.data.cards <= 3
+                    && request.resource.data.deaths is int
+                    && request.resource.data.deaths >= 0
+                    && request.resource.data.deaths <= 999
+                    && shortString(request.resource.data.lostTo, 200)
+                    && request.resource.data.newVisit is bool
+                    && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     // Practice Access Inspector state is written only by the server-side
     // Admin SDK. Browser clients must never read cache entries, reports,
     // rate-limit counters, ODS lookups or domain locks directly.

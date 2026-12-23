@@ -34,6 +34,7 @@ test('Firestore policy keeps admin collections behind the custom claim', async (
   assert.match(rules, /match \/practiceAccessEvents\/\{doc\}[\s\S]*?allow read: if isAdmin\(\)[\s\S]*?allow write: if false/);
   assert.match(rules, /match \/practiceAccessFeedback\/\{doc\}[\s\S]*?allow read: if isAdmin\(\)[\s\S]*?allow write: if false/);
   assert.match(rules, /match \/practiceAccessRateLimits\/\{doc\}[\s\S]*?allow read, write: if false/);
+  assert.match(rules, /match \/surgeryRunner3dPlays\/\{doc\}[\s\S]*?allow read: if isAdmin\(\)[\s\S]*?allow update, delete: if false/);
   assert.match(rules, /match \/news\/\{newsId\}[\s\S]*?allow delete: if isAdmin\(\)/);
   assert.doesNotMatch(rules, /match \/news\/\{newsId\}[\s\S]*?allow delete: if true/);
 });

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Bar } from 'react-chartjs-2';
+import './adminCharts';
 import {
   RefreshCw,
   Download,

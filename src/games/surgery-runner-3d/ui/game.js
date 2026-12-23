@@ -17,6 +17,7 @@ import {
   SAVE_KEY,
 } from '../engine/save.js';
 import { neighbours, nodeById, route, step as mapStep, unlocked } from '../engine/worldMap.js';
+import { OUTCOMES, playRecord } from '../playStats.js';
 import { Stage, webglAvailable } from '../render/stage.js';
 import { LevelView } from '../render/levelView.js';
 import { MapView } from '../render/mapView.js';
@@ -236,6 +237,7 @@ export class Game {
   }
 
   dispose() {
+    this.logPlay(OUTCOMES.LEFT);
     this.dead = true;
     cancelAnimationFrame(this.raf);
     this.observer?.disconnect();
@@ -294,6 +296,7 @@ export class Game {
 
   play(dt) {
     const { sim, view } = this;
+    this.run.seconds += dt;
     if (this.freeze > 0) this.freeze -= dt;
     else {
       this.acc = Math.min(0.1, this.acc + dt);
@@ -798,7 +801,7 @@ export class Game {
     const shown = this.after(1.9);
     await this.frame();
     if (this.dead) return;
-    this.run = { meta, id, level: meta.build(), deaths: 0, coins: 0, by: '' };
+    this.run = { meta, id, level: meta.build(), deaths: 0, coins: 0, by: '', seconds: 0, lostTo: [], logged: false };
     this.view = new LevelView(this.stage, this.run.level, {
       hero: heroById(this.save.hero),
       signs: signsFor(this.touch),
@@ -832,8 +835,10 @@ export class Game {
   died() {
     const save = loseLife(this.save);
     this.run.deaths += 1;
+    this.run.lostTo.push(this.run.by || 'other');
     const cause = FOE_NAMES[this.run.by] || 'the job';
     if (save.lives <= 0) {
+      this.logPlay(OUTCOMES.BURNOUT);
       this.store(afterBurnout(save));
       this.sound.sfx('over');
       this.patch({ screen: 'gameover', cause });
@@ -886,6 +891,7 @@ export class Game {
 
   cleared() {
     const { sim, run } = this;
+    this.logPlay(OUTCOMES.CLEARED);
     const cards = sim.cards.map(Boolean);
     const out = recordClear(this.save, run.id, {
       score: sim.score,
@@ -919,10 +925,29 @@ export class Game {
     this.leaveLevel(this.out);
   }
   quitLevel() {
+    this.logPlay(OUTCOMES.LEFT);
     this.sound.sfx('back');
     this.running = false;
     this.sound.duck(false);
     this.leaveLevel(null);
+  }
+
+  /** One anonymous record for each visit to a level, for the admin page. */
+  logPlay(outcome) {
+    const { run, sim } = this;
+    if (!run || run.logged || !run.seconds) return;
+    run.logged = true;
+    const record = playRecord({
+      level: run.id,
+      outcome,
+      score: sim.score,
+      seconds: run.seconds,
+      cards: sim.cards,
+      lostTo: run.lostTo,
+      newVisit: !this.counted,
+    });
+    this.counted = true;
+    import('./plays.js').then(({ recordPlay }) => recordPlay(record)).catch(() => {});
   }
 
   async leaveLevel(out) {
