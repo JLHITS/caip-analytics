@@ -22,7 +22,7 @@ import Toast from './ui/Toast';
 import NationalLoader from './ui/NationalLoader';
 import NhsDataNotes from './ui/NhsDataNotes';
 import './national/navigation.css';
-import GuideLink from './national/GuideLink';
+import GuideLink from './guides/GuideLink';
 import AnalysisAtAGlance from './analysis/AnalysisAtAGlance';
 import PreviousAnalysisDialog from './analysis/PreviousAnalysisDialog';
 import NationalTelephony from './NationalTelephony';
@@ -2472,13 +2472,13 @@ const NationalDemandCapacity = ({
           {newView ? (
             <div className="dc-heading">
               <h1 className="dc-tool-name"><Activity size={18} aria-hidden="true" />National demand &amp; capacity</h1>
-              <GuideLink />
+              <GuideLink guide="demandCapacity" />
             </div>
           ) : (
             <div className="dc-title flex-1">
               <div className="dc-heading">
                 <h1>National Demand <span>&amp;</span> Capacity</h1>
-                <GuideLink />
+                <GuideLink guide="demandCapacity" />
               </div>
               <p>Explore appointments, telephony, online consultations and workforce across England.</p>
             </div>

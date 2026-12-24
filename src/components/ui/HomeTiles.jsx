@@ -3,7 +3,7 @@ import { ArrowRight, ArrowUpRight, CircleHelp, Pause, Play, ShieldCheck, Wrench,
 import { inspector, practiceTools, qofCompass } from './practiceTools';
 import { isPracticeAccessRoute } from '../../utils/practiceAccessRouting';
 import { isQofRoute } from '../../utils/qof/route';
-import GuideLink from '../national/GuideLink';
+import GuideLink from '../guides/GuideLink';
 import DataWave from '../home/DataWave';
 
 const national = { dataSource: 'national', mainTab: 'demand-capacity' };
@@ -63,7 +63,7 @@ function Hero({ maintenance, latestExtract, onLaunch, onExplain, paused, onToggl
                 {maintenance ? 'View maintenance details' : 'Open dashboard'}
                 <ArrowRight size={20} />
               </button>
-              {!maintenance && <GuideLink compact />}
+              {!maintenance && <GuideLink guide="demandCapacity" variant="home" />}
             </div>
             {!maintenance && (
               <button type="button" className="home-info" onClick={onExplain}>

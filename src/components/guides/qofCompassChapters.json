@@ -1,0 +1,102 @@
+[
+  {
+    "time": 0,
+    "title": "Where do you start?",
+    "transcript": [
+      "It’s late December. QOF is scored on the 31st of March, and the recall list is longer than the time you have left. So which patients should you see first, and which work will count the most?",
+      "QOF Compass can help you decide. It takes your practice’s figures and turns them into a short list of what to do next."
+    ]
+  },
+  {
+    "time": 29.52,
+    "title": "Find your practice",
+    "transcript": [
+      "Go to CAIP.app, scroll down to ‘More practice tools’ and choose QOF Compass. On your first visit, read the notice and choose ‘I understand’.",
+      "Search by practice name, ODS code or postcode. We’ll use Example Surgery. It’s a made-up practice, so all the figures in this film are illustrative.",
+      "There’s nothing to upload yet. Last year’s published results are already here for practices across England, scored against this year’s rules."
+    ]
+  },
+  {
+    "time": 61.64,
+    "title": "Read the Overview",
+    "transcript": [
+      "Start with the big number. That’s what QOF is worth to the practice at these figures, with the points behind it and the money still available. On the right, you can see how many patients may be missing from your registers, and how long you have until QOF closes.",
+      "Further down, ‘Where the money is’ breaks it down by area. The dark bars are money you’ve earned. The light bars are still to earn.",
+      "‘One visit, several gaps closed’ shows where a single appointment can do more than one job. One blood pressure reading, for example, can count for up to three indicators."
+    ]
+  },
+  {
+    "time": 98.84,
+    "title": "Add your own report",
+    "transcript": [
+      "Last year’s results are only a starting point. To see where you are today, choose ‘Add your figures’.",
+      "In SystmOne, open the QOF screen, right-click the list of indicators and save the table as a CSV file. In EMIS, or any other system, export the QOF achievement report to CSV or Excel.",
+      "Choose your file, and you’ll see what was found before anything changes. This one has 42 results and 5 registers. If that looks right, choose ‘Use these figures’.",
+      "The file is read in your browser and isn’t uploaded. Use a report with totals only. If it looks like a list of patients, QOF Compass won’t load it."
+    ]
+  },
+  {
+    "time": 140.0,
+    "title": "Focus on these first",
+    "transcript": [
+      "Now for the most useful part. As soon as your report loads, you’ll see three things to focus on first. Choose ‘Show me what to do’ for the full picture.",
+      "At the top is the clearest place to start. Here, it’s blood sugar control for people with diabetes and frailty. Getting 12 more patients to target would be worth £1,271.",
+      "Underneath are three lists. Quick wins are only a few patients away from full points.",
+      "Falling behind means you’re further back than last year at this stage. This practice has half of its patients at target for high blood pressure. It would usually have 63% by now.",
+      "Biggest gaps show the most points and money still to earn. Every line gives you the patients, the points and the pounds.",
+      "And if something is likely to reach full points anyway, it stays off the list. That way, the team isn’t chasing work that’s already on course."
+    ]
+  },
+  {
+    "time": 198.8,
+    "title": "Track your progress",
+    "transcript": [
+      "Scroll down to ‘Are you on track?’ Overall, this practice is about 22 points ahead of last year. But the table picks out four indicators that have slipped, so a good total can’t hide them.",
+      "Load a new report each month, and the chart will show how far you’ve come."
+    ]
+  },
+  {
+    "time": 218.88,
+    "title": "Check every indicator",
+    "transcript": [
+      "For more detail, choose ‘See the full list’. It opens Achievement, with your priorities at the top. Choose ‘All’ to see all 43 indicators.",
+      "The blue dot is your result. Points build up along the shaded band, and the dark line is the England average.",
+      "Open a row to see what helps, what the thresholds are and the official wording. If a result has changed since your report, type in the new one.",
+      "You can also sort by best value per patient, filter by area or search for a word."
+    ]
+  },
+  {
+    "time": 254.76,
+    "title": "Find missing patients",
+    "transcript": [
+      "Next, Prevalence. Bigger registers raise the value of each point, so a missing diagnosis affects income as well as care.",
+      "QOF Compass compares your registers with the 100 practices most like yours for age and deprivation. You can switch to the England average or set your own targets.",
+      "Here, coronary heart disease stands out. The register is about 53 patients smaller than you’d expect. That doesn’t prove anyone has been missed, but it tells you where to search. Open the row for ideas on where to look."
+    ]
+  },
+  {
+    "time": 289.32,
+    "title": "Plan the income",
+    "transcript": [
+      "Income shows when the money arrives: the part paid monthly, and what’s left to settle once the year is scored. Part-way through the year, you may see an amount to pay back. It falls as you earn more points. For a closer estimate, enter the monthly payment from your statement.",
+      "Below that, you can see what a point is worth for each condition. And for childhood vaccinations, you can compare the usual route with the points for improving."
+    ]
+  },
+  {
+    "time": 319.44,
+    "title": "Work as a PCN and a team",
+    "transcript": [
+      "PCN puts your network side by side. Darker squares mean more of the points have been earned, and ‘Learn from each other’ shows who’s doing well. Just remember that a report you’ve added is part-way through the year, while the other practices show last year’s final results.",
+      "Team turns the gaps into hours. Choose who does the work and how long it takes, then add your staff to see whether you have enough time. The suggested minutes and pay are only starting points, so change them to suit your practice."
+    ]
+  },
+  {
+    "time": 352.2,
+    "title": "Share the plan",
+    "transcript": [
+      "When you’re ready to share, choose Export. The one-page summary puts your priorities on a single sheet for the next partners’ meeting. You can download everything to Excel too.",
+      "Treat the figures as a planning guide, not a payment statement. A few indicators are new this year, so they start from an estimate until you add your own results.",
+      "So load your report, choose one quick win and agree who’ll take it on. Then come back next month and see what’s changed."
+    ]
+  }
+]

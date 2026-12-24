@@ -5,7 +5,7 @@ import { pointValueTable } from '../../utils/qof/exports';
 import { Explain, NumberField, Panel } from './parts';
 import { count, exactMoney, money, percent, points } from './format';
 
-function CashFlow({ model, record, update }) {
+function CashFlow({ model, record, update, position }) {
   const estimate = estimateAspiration(model);
   const own = record.aspirationMonthly;
   const known = own !== null || estimate !== null;
@@ -14,6 +14,8 @@ function CashFlow({ model, record, update }) {
   const { value, maximumValue, gapValue } = model.totals;
   const { balance, monthlyRecovery } = balancingPayment(value, annual);
   const scale = Math.max(maximumValue, annual);
+  // A report from part-way through the year always looks short of what has been paid.
+  const soFar = model.usesOwnFigures && position.isToolYear && position.daysLeft > 0;
   const parts = [
     ['paid', 'Paid monthly', Math.min(annual, value)],
     ...(balance >= 0 ? [['due', 'Final payment', balance]] : [['repay', 'To pay back', -balance]]),
@@ -28,7 +30,7 @@ function CashFlow({ model, record, update }) {
         <div><dt><i data-key="paid" /> Paid monthly</dt><dd>{known ? money(annual) : 'Not known'}</dd><dd>{known ? `${money(monthly)} a month, April to March${own === null ? ' (our estimate)' : ''}` : 'Enter your monthly payment below'}</dd></div>
         {balance >= 0
           ? <div><dt><i data-key="due" /> {known ? 'Final payment' : 'Total for the year'}</dt><dd>{money(balance)}</dd><dd>{known ? 'Due' : 'The rest is due'} by the end of June, after the year closes on {QOF_YEAR.closes}</dd></div>
-          : <div><dt><i data-key="repay" /> To pay back</dt><dd>{money(-balance)}</dd><dd>Taken from next year’s monthly payments, {money(monthlyRecovery)} a month</dd></div>}
+          : <div><dt><i data-key="repay" /> To pay back</dt><dd>{money(-balance)}</dd><dd>{soFar ? `On your figures so far. Points you earn by ${QOF_YEAR.closes} will reduce this.` : `Taken from next year’s monthly payments, ${money(monthlyRecovery)} a month`}</dd></div>}
         <div><dt><i data-key="left" /> Still available</dt><dd>{money(gapValue)}</dd><dd>If every indicator reached full points</dd></div>
       </dl>
       <div className="qof-inline-edit">

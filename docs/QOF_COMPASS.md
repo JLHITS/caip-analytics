@@ -37,6 +37,8 @@ Addresses can be shared: `/qof-compass/A81001/prevalence`. Parsing is in
 | `src/utils/qof/storage.js` | Saves a practice’s own figures in this browser |
 | `src/data/qofRepository.js` | Loads and checks the published data |
 | `src/components/qof/` | The screens |
+| `src/components/guides/` | The video guide page (`/guides/qof-compass`), its chapters and transcript |
+| `public/videos/qof-compass.*` | The film, its poster and its captions |
 | `scripts/import-qof-results.py` | Turns an NHS England release into one compact CSV |
 | `scripts/lib/qofArtifacts.js` | Builds and verifies `public/data/v2/qof/` |
 
@@ -165,3 +167,7 @@ don’t include the practice code or any figures.
 
 Figures saved in a browser belong to one QOF year. Once `QOF_YEAR.id` changes, old
 results are dropped and the team plan is kept.
+
+The video guide shows the 2026/27 rules with a made-up practice, Example Surgery.
+Replace the film when the screens, thresholds or dates it shows change. Keep the
+captions, chapter times and transcript in step with it.

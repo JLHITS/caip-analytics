@@ -1,8 +1,6 @@
 import { useRef, useState } from 'react';
 import { ArrowLeft, Captions, Check, ChevronDown, Copy, Download, FileText, ListVideo } from 'lucide-react';
-import Brand from '../../home/Brand';
-import chapters from './chapters.json';
-import { mediaPath } from './paths';
+import Brand from '../home/Brand';
 import './guide.css';
 
 function timestamp(seconds) {
@@ -34,7 +32,8 @@ function ShareGuide() {
   );
 }
 
-export default function DemandCapacityGuide() {
+/** One film with its chapters, captions, downloads and transcript. */
+export default function VideoGuide({ guide, chapters, length, title, summary, note, narrator, captionsOn = false }) {
   const player = useRef(null);
   const [current, setCurrent] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -59,25 +58,25 @@ export default function DemandCapacityGuide() {
       </header>
       <main className="home-wrap">
         <div className="guide-intro">
-          <p>Video guide for GP practices <span>·</span> 5 min 57 sec</p>
-          <h1>National Demand <span>&amp;</span> Capacity</h1>
-          <p>Why do the phones still feel busy when calls are down? Follow one practice’s figures from the dashboard to a team discussion.</p>
+          <p>Video guide for GP practices <span>·</span> {length}</p>
+          <h1>{title}</h1>
+          <p>{summary}</p>
         </div>
         <div className="guide-layout">
           <div className="guide-player">
-            <video aria-label="National Demand and Capacity video guide" ref={player}
-              controls playsInline preload="metadata" poster={mediaPath + '.jpg'} src={mediaPath + '.mp4'}
+            <video aria-label={`${guide.name} video guide`} ref={player}
+              controls playsInline preload="metadata" poster={guide.media + '.jpg'} src={guide.media + '.mp4'}
               onPlaying={() => setPrompt('')} onError={() => setFailed(true)}
               onTimeUpdate={event => {
                 const time = event.currentTarget.currentTime;
                 setCurrent(chapters.findLastIndex(chapter => chapter.time <= time));
               }}>
-              <track kind="captions" src={mediaPath + '.en-GB.vtt'} srcLang="en-GB" label="English (UK)" />
+              <track kind="captions" src={guide.media + '.en-GB.vtt'} srcLang="en-GB" label="English (UK)" default={captionsOn} />
             </video>
             {(failed || prompt) && <p role="status">{failed ? 'Video unavailable. Try downloading the MP4 or read the transcript below.' : prompt}</p>}
             <div className="guide-actions">
-              <a href={mediaPath + '.mp4'} download><Download size={17} aria-hidden="true" />Download MP4</a>
-              <a href={mediaPath + '.en-GB.vtt'} download><Captions size={19} aria-hidden="true" />Captions (VTT)</a>
+              <a href={guide.media + '.mp4'} download><Download size={17} aria-hidden="true" />Download MP4</a>
+              <a href={guide.media + '.en-GB.vtt'} download><Captions size={19} aria-hidden="true" />Captions (VTT)</a>
               <ShareGuide />
             </div>
           </div>
@@ -94,7 +93,7 @@ export default function DemandCapacityGuide() {
             </ol>
           </nav>
         </div>
-        <p className="guide-note">This example uses October 2026 figures published by NHS England. The AI report is illustrative. Check your own figures and review suggestions with your clinical lead.</p>
+        <p className="guide-note">{note}</p>
         <details className="guide-transcript">
           <summary><FileText size={20} aria-hidden="true" />Video transcript<ChevronDown size={19} aria-hidden="true" /></summary>
           {chapters.map(({ title, time, transcript }) => (
@@ -103,7 +102,7 @@ export default function DemandCapacityGuide() {
               {transcript.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
             </section>
           ))}
-          <p>Narrated with Google Gemini 3.8 Flash TTS. CAIP Analytics was built in Rushcliffe PCN with Partners Health and Nottingham West PCN with CoreCare West.</p>
+          <p>Narrated with {narrator}. CAIP Analytics was built in Rushcliffe PCN with Partners Health and Nottingham West PCN with CoreCare West.</p>
         </details>
       </main>
     </div>

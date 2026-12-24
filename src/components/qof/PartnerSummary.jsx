@@ -49,7 +49,7 @@ export default function PartnerSummary({ model, prevalence, record, position, fo
       <section className="qof-paper-totals">
         <div><span>Worth now</span><strong>{money(totals.value)}</strong><small>{points(totals.points)} of {totals.maximumPoints} points</small></div>
         <div><span>Still available</span><strong>{money(totals.gapValue)}</strong><small>of {money(totals.maximumValue)}</small></div>
-        <div><span>{balance >= 0 ? 'Final payment' : 'To pay back'}</span><strong>{monthly ? money(Math.abs(balance)) : '–'}</strong><small>{monthly ? `after ${money(monthly)} a month${record.aspirationMonthly === null ? ' (estimate)' : ''}` : 'no monthly payment known'}</small></div>
+        <div><span>{balance >= 0 ? 'Final payment' : 'To pay back'}</span><strong>{monthly ? money(Math.abs(balance)) : '–'}</strong><small>{monthly ? `${balance < 0 && model.usesOwnFigures && position.daysLeft > 0 ? 'on figures so far, ' : ''}after ${money(monthly)} a month${record.aspirationMonthly === null ? ' (estimate)' : ''}` : 'no monthly payment known'}</small></div>
         <div><span>{pace.rows.length > 0 ? 'Compared with last year' : 'Time left'}</span><strong>{pace.rows.length > 0 ? PACE[pace.verdict] : `${count(position.weeksLeft)} weeks`}</strong><small>{count(position.daysLeft)} days to 31 March</small></div>
       </section>
       <section>

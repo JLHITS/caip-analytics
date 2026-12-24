@@ -3,6 +3,7 @@ import {
   Banknote, ChevronDown, ClipboardCheck, Compass, Download, FileSpreadsheet, Loader2, Network, PencilLine,
   Printer, Search, Star, Users, UsersRound,
 } from 'lucide-react';
+import GuideLink from '../guides/GuideLink';
 import ToolHeading from '../ui/ToolHeading';
 import { loadQofPractice } from '../../data/qofRepository';
 import { BASIS, buildModel, buildPrevalence } from '../../utils/qof/model';
@@ -50,7 +51,7 @@ const readRoute = () => parseQofRoute(window.location.pathname) || { odsCode: nu
 function Start({ bookmarks, onSelect }) {
   return (
     <div className="qof-narrow">
-      <ToolHeading tool="qof" badge={QOF_YEAR.label}>
+      <ToolHeading tool="qof" badge={QOF_YEAR.label} actions={<GuideLink guide="qofCompass" />}>
         See what QOF is worth to your practice this year, which patients to see next, and who may be missing from your registers.
       </ToolHeading>
       <section className="dc-panel qof-start">
@@ -243,6 +244,7 @@ export default function QofCompass({ bookmarks = [], onBookmarksChange, today: f
             </button>
           )}
           <button type="button" className="qof-ghost" onClick={() => go(null)}><Search size={16} aria-hidden="true" /> Change practice</button>
+          <GuideLink guide="qofCompass" />
         </>
       )}>
         <p>{[practice.odsCode, `${count(model.listSize)} patients`, practice.pcnName].filter(Boolean).join(' · ')}</p>
