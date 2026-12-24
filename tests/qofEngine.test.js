@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import {
   AREAS, AREA_APART, CERVICAL, COMBINED_REGISTERS, ENGLAND_AVERAGE_LIST, FLAT, INDICATORS, INDICATOR_BY_CODE,
@@ -17,6 +18,7 @@ import {
   DEFAULT_PLAN, FULL_TIME_HOURS, areaWorkload, assignTeam, planTeam, rosterFromWorkforce,
 } from '../src/utils/qof/team.js';
 import { buildNetwork } from '../src/utils/qof/pcn.js';
+import { readQofReleases } from '../scripts/lib/qofArtifacts.js';
 import { buildQofWording, WORDING_PATH } from '../scripts/build-qof-wording.js';
 import { averagePractice, directory, index, loadPractice } from './helpers/qofData.js';
 
@@ -49,6 +51,26 @@ test('points are nothing at the lower threshold, full at the upper, and a straig
   assert.equal(pointsFor(20, 70, 45, 70), 20);
   assert.equal(pointsFor(20, 99, 45, 70), 20);
   assert.equal(pointsFor(20, null, 45, 70), 0);
+});
+
+test('the scoring gives every practice in England the 2025/26 points it was paid for', () => {
+  const { meta, practices } = readQofReleases(fileURLToPath(new URL('../src/assets/qof', import.meta.url))).at(-1);
+  // The one carried-over indicator whose limits moved for 2026/27.
+  const upperLastYear = { AF006: 90 };
+  let checked = 0;
+  const carriedOver = Object.entries(meta.indicatorPoints).filter(([code, points]) => points > 0 && INDICATOR_BY_CODE.has(code));
+  assert.ok(carriedOver.length >= 28);
+  carriedOver.forEach(([code, points]) => {
+    const { lower, upper } = INDICATOR_BY_CODE.get(code);
+    practices.forEach(({ indicators }, odsCode) => {
+      const { numerator, denominator, points: published } = indicators[code];
+      if (!denominator || published === null) return;
+      checked += 1;
+      const ours = pointsFor(points, (numerator / denominator) * 100, lower, upperLastYear[code] ?? upper);
+      if (Math.abs(ours - published) > 0.011) assert.fail(`${odsCode} ${code}: ${ours} is not ${published}`);
+    });
+  });
+  assert.ok(checked > 160000);
 });
 
 test('patients needed are exact, including where floating point would ask for one too many', () => {

@@ -59,8 +59,9 @@ Rules come from the General Medical Services Statement of Financial Entitlements
 Directions and the 2026/27 QOF guidance.
 
 - **Points.** Nothing at or below the lower threshold, full points at or above the
-  upper threshold, and a straight line between. The same function reproduces every
-  practice’s published 2025/26 points.
+  upper threshold, and a straight line between. The same function gives
+  every practice its published 2025/26 points on the 32 indicators that carried over
+  (AF006 with last year’s 90% upper threshold).
 - **Price of a point.** `£227.95 × (practice list ÷ 10,295) × (practice prevalence ÷
   England prevalence)`. List size cancels out, so this is `£227.95 × register ÷
   (10,295 × England rate)`.
@@ -136,7 +137,8 @@ don’t include the practice code or any figures.
    `node scripts/build-qof-wording.js`.
 5. Check the improvement baselines, and the years named in the Income view.
 6. Run `npm test`. `tests/qofEngine.test.js` checks the totals and re-scores every
-   practice against its published points.
+   practice on the indicators that carried over. When a threshold moves, add last
+   year’s to `upperLastYear` in that test.
 
 Figures saved in a browser belong to one QOF year. Once `QOF_YEAR.id` changes, old
 results are dropped and the team plan is kept.
