@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AREAS, QOF_YEAR } from '../../utils/qof/rules';
+import { FOCUS_GROUPS, topFocus } from '../../utils/qof/focus';
 import { nextSteps } from '../../utils/qof/model';
 import { balancingPayment, estimateAspiration } from '../../utils/qof/income';
 import { comparePace } from '../../utils/qof/pace';
@@ -9,7 +10,7 @@ import { count, day, money, percent, points } from './format';
 const PACE = { ahead: 'Ahead', on: 'On track', behind: 'Behind' };
 
 /** One A4 page for a partners' meeting. It exists only while the print window is open. */
-export default function PartnerSummary({ model, prevalence, record, position, today, onDone }) {
+export default function PartnerSummary({ model, prevalence, record, position, focus, today, onDone }) {
   useEffect(() => {
     const title = document.title;
     document.title = `QOF ${QOF_YEAR.id} summary ${model.practice.odsCode}`;
@@ -34,7 +35,7 @@ export default function PartnerSummary({ model, prevalence, record, position, to
   const monthly = record.aspirationMonthly ?? estimate?.monthly;
   const { balance } = balancingPayment(totals.value, (monthly || 0) * 12);
   const pace = comparePace(model, today);
-  const { rows: actions } = nextSteps(model, 6);
+  const actions = focus?.first ? topFocus(focus, 6) : nextSteps(model, 6).rows;
   const missing = prevalence.rows.filter((row) => row.pays && !row.subsetOf && row.missing > 0).sort((a, b) => b.value - a.value).slice(0, 5);
   const basis = model.basisCounts.yours > 0 ? `${count(model.basisCounts.yours)} of ${count(model.indicators.length)} results come from the practice’s own figures${record.upload ? ` (${day(record.upload.at)})` : ''}. The rest are published ${model.index.years.at(-1).label} results.`
     : model.hasPublished ? `Based on published ${model.index.years.at(-1).label} results, scored with ${QOF_YEAR.label} rules.` : 'Based on England averages, as no results are published for this practice.';
@@ -56,7 +57,7 @@ export default function PartnerSummary({ model, prevalence, record, position, to
         {actions.length === 0 ? <p>There is nothing left to earn on these figures.</p> : (
           <table><thead><tr><th>Indicator</th><th>Now</th><th>Patients to full points</th><th>Worth</th></tr></thead>
             <tbody>{actions.map((row) => (
-              <tr key={row.code}><td><b>{row.title}</b><small>{AREAS[row.area].short}, {row.code}. {row.tip}</small></td><td>{percent(row.percentage, 0)}</td><td>{count(row.toFull)}</td><td>{money(row.gapValue)}</td></tr>
+              <tr key={row.code}><td><b>{row.title}</b><small>{row.focus && `${FOCUS_GROUPS[row.focus].name.replace(/s$/, '')}. `}{AREAS[row.area].short}, {row.code}. {row.tip}</small></td><td>{percent(row.percentage, 0)}</td><td>{count(row.toFull)}</td><td>{money(row.gapValue)}</td></tr>
             ))}</tbody></table>
         )}
       </section>

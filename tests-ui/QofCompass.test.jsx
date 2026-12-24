@@ -86,6 +86,35 @@ describe('QOF Compass', () => {
     await waitFor(() => expect(tab('PCN').getAttribute('aria-current')).toBe('page'));
   });
 
+  it('points to the clearest quick wins as soon as a report is loaded', async () => {
+    const user = await open();
+    expect(screen.queryByRole('heading', { name: 'Focus on these first' })).toBeNull();
+    await load(user, report([
+      'Indicator,Numerator,Denominator', 'COPD010,34,40', 'HYP010,200,500', 'NDH003,60,240', 'DM020,150,200', 'MH003,20,28', 'CHOL004,20,200',
+    ].join('\n')));
+    const dialog = await screen.findByRole('dialog', { name: 'Your figures' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Use these figures' }));
+    expect(within(dialog).getByRole('heading', { name: 'Focus on these first' })).toBeTruthy();
+    expect(within(dialog).getAllByText('Quick win').length).toBeGreaterThan(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Show me what to do' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const panel = screen.getByRole('region', { name: 'Focus on these first' });
+    const list = (name) => within(panel).getByRole('region', { name });
+    expect(within(list('Quick wins')).getByRole('button', { name: /COPD010/ })).toBeTruthy();
+    expect(within(list('Falling behind')).getByRole('button', { name: /HYP010.*more patients/ })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: /Start with/ }).textContent).toMatch(/patients?for £[\d,]+ and [\d.]+ points?/);
+    expect(panel.textContent).toMatch(/37 not in your report/);
+
+    await user.click(within(panel).getByRole('button', { name: /See the full list/ }));
+    expect(button('Focus first').getAttribute('aria-pressed')).toBe('true');
+    const table = screen.getByRole('table', { name: /QOF indicators/ });
+    expect(within(table).getByText('COPD010')).toBeTruthy();
+    expect(within(table).queryByText('DM020')).toBeNull();
+    await user.click(button('All'));
+    expect(within(screen.getByRole('table', { name: /QOF indicators/ })).getAllByText('Falling behind').length).toBeGreaterThan(0);
+  });
+
   it('shows what a report contains before using it, then keeps it for next time', async () => {
     const user = await open();
     const before = document.querySelector('.qof-hero').textContent;

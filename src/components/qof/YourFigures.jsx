@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { CheckCircle2, FileUp, Loader2, ShieldCheck } from 'lucide-react';
 import { QofFileError, importQofFile } from '../../utils/qof/upload';
+import { FocusPreview } from './Focus';
 import { Dialog, Explain, NumberField } from './parts';
 import { count, day, percent, plural, points } from './format';
 
@@ -32,13 +33,14 @@ function Preview({ result, fileName, listSize, onUse, onCancel }) {
   );
 }
 
-export default function YourFigures({ model, record, update, onUpload, onReset, onClose }) {
+export default function YourFigures({ model, record, focus, update, onUpload, onReset, onClose, onFocus }) {
   const input = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [done, setDone] = useState('');
+  const [justLoaded, setJustLoaded] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const results = Object.keys(record.indicators).length;
   const registers = Object.keys(record.registers).length;
@@ -49,6 +51,7 @@ export default function YourFigures({ model, record, update, onUpload, onReset, 
     setBusy(true);
     setError('');
     setDone('');
+    setJustLoaded(false);
     setPreview(null);
     try {
       setPreview({ result: await importQofFile(file, model.listSize), fileName: file.name });
@@ -67,6 +70,7 @@ export default function YourFigures({ model, record, update, onUpload, onReset, 
             onUpload(preview.result);
             setDone('Your figures are loaded. Every page now uses them.');
             setPreview(null);
+            setJustLoaded(true);
           }} />
       ) : (
         <>
@@ -81,6 +85,7 @@ export default function YourFigures({ model, record, update, onUpload, onReset, 
           </label>
           {error && <p className="qof-notice" role="alert">{error}</p>}
           {done && <p className="qof-done" role="status"><CheckCircle2 size={17} aria-hidden="true" /> {done}</p>}
+          {justLoaded && focus?.first && <FocusPreview focus={focus} onOpen={onFocus} />}
           <p className="qof-safe"><ShieldCheck size={16} aria-hidden="true" /> The file is read in your browser and isn’t uploaded. Use reports with totals only. Patient lists are refused.</p>
           <Explain title="Which report do I need?">
             <p><strong>SystmOne:</strong> open the QOF screen, right-click the list of indicators and save the table as CSV. The Prevalence screen works in the same way.</p>

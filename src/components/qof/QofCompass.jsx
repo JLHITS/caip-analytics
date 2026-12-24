@@ -7,6 +7,7 @@ import ToolHeading from '../ui/ToolHeading';
 import { loadQofPractice } from '../../data/qofRepository';
 import { BASIS, buildModel, buildPrevalence } from '../../utils/qof/model';
 import { QOF_YEAR, ROLES } from '../../utils/qof/rules';
+import { buildFocus } from '../../utils/qof/focus';
 import { yearPosition } from '../../utils/qof/pace';
 import { planTeam } from '../../utils/qof/team';
 import {
@@ -115,19 +116,19 @@ export default function QofCompass({ bookmarks = [], onBookmarksChange, today: f
   const [saveFailed, setSaveFailed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [printing, setPrinting] = useState(false);
-  const [focus, setFocus] = useState(null);
+  const [target, setTarget] = useState(null); // where a link inside the tool should land
   const { odsCode, view } = route;
   const loadKey = `${odsCode} ${attempt}`;
   const { source = null, error = null } = loaded?.key === loadKey ? loaded : {};
 
-  const go = useCallback((nextOds, nextView = 'overview', nextFocus = null) => {
+  const go = useCallback((nextOds, nextView = 'overview', nextTarget = null) => {
     window.history.pushState(null, '', qofPath(nextOds, nextView));
-    setFocus(nextFocus);
+    setTarget(nextTarget);
     setRoute({ odsCode: nextOds, view: nextView });
   }, []);
 
   useEffect(() => {
-    const sync = () => { setFocus(null); setRoute(readRoute()); };
+    const sync = () => { setTarget(null); setRoute(readRoute()); };
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
   }, []);
@@ -159,6 +160,7 @@ export default function QofCompass({ bookmarks = [], onBookmarksChange, today: f
   const model = useMemo(() => (source ? buildModel({ ...source, saved: record }) : null), [source, record]);
   const prevalence = useMemo(() => (model ? buildPrevalence(model, record.prevalence) : null), [model, record.prevalence]);
   const position = useMemo(() => yearPosition(today), [today]);
+  const focus = useMemo(() => (model ? buildFocus(model, today) : null), [model, today]);
 
   if (!odsCode) return <div className="dc-view qof"><Start bookmarks={bookmarks} onSelect={(code) => go(code)} /></div>;
 
@@ -219,7 +221,7 @@ export default function QofCompass({ bookmarks = [], onBookmarksChange, today: f
   const exported = (format) => track('report_exported', 'qof_exported', { export_format: format });
   const exportWorkbook = async () => {
     await downloadWorkbook([
-      { name: 'Achievement', rows: achievementTable(model) },
+      { name: 'Achievement', rows: achievementTable(model, focus) },
       { name: 'Prevalence', rows: prevalenceTable(model, prevalence) },
       { name: 'Value of a point', rows: pointValueTable(model) },
       { name: 'Team', rows: teamTable(planTeam(model, record.plan), (role) => ROLES[role].name) },
@@ -227,14 +229,14 @@ export default function QofCompass({ bookmarks = [], onBookmarksChange, today: f
     exported('xlsx');
   };
   const exportCsv = (rows, part) => { downloadCsv(rows, fileName(odsCode, part)); exported('csv'); };
-  const shared = { model, prevalence, record, update, position, today, open: (next, nextFocus) => go(odsCode, next, nextFocus), exportCsv };
+  const shared = { model, prevalence, record, update, position, focus, today, open: (next, nextTarget) => go(odsCode, next, nextTarget), exportCsv };
 
   return (
     <div className="dc-view qof">
       <ToolHeading tool="qof" title={practice.name} badge={`QOF ${QOF_YEAR.label}`} actions={(
         <>
           <button type="button" className="tool-primary" onClick={() => setEditing(true)}><FileSpreadsheet size={17} aria-hidden="true" /> Add your figures</button>
-          <ExportMenu onSummary={() => setPrinting(true)} onWorkbook={exportWorkbook} onCsv={() => exportCsv(achievementTable(model), 'achievement')} />
+          <ExportMenu onSummary={() => setPrinting(true)} onWorkbook={exportWorkbook} onCsv={() => exportCsv(achievementTable(model, focus), 'achievement')} />
           {onBookmarksChange && (
             <button type="button" className="qof-ghost" aria-pressed={saved} onClick={toggleSaved} title={saved ? 'Remove from saved practices' : 'Save this practice'} aria-label="Save this practice">
               <Star size={17} fill={saved ? 'currentColor' : 'none'} aria-hidden="true" />
@@ -267,8 +269,8 @@ export default function QofCompass({ bookmarks = [], onBookmarksChange, today: f
       )}
 
       <div className="qof-view" key={view}>
-        {view === 'overview' && <Overview {...shared} onAdd={() => setEditing(true)} />}
-        {view === 'achievement' && <Achievement {...shared} focus={focus} />}
+        {view === 'overview' && <Overview {...shared} target={target} onAdd={() => setEditing(true)} />}
+        {view === 'achievement' && <Achievement {...shared} target={target} />}
         {view === 'prevalence' && <Prevalence {...shared} />}
         {view === 'income' && <Income {...shared} />}
         {view === 'pcn' && <PcnView {...shared} onSelect={(code) => go(code)} />}
@@ -281,7 +283,8 @@ export default function QofCompass({ bookmarks = [], onBookmarksChange, today: f
       </p>
 
       {editing && (
-        <YourFigures model={model} record={record} update={update} onUpload={loadUpload} onReset={reset} onClose={() => setEditing(false)} />
+        <YourFigures model={model} record={record} focus={focus} update={update} onUpload={loadUpload} onReset={reset} onClose={() => setEditing(false)}
+          onFocus={() => { setEditing(false); go(odsCode, 'overview', { focus: true }); }} />
       )}
       {printing && (
         <PartnerSummary {...shared} onDone={() => { setPrinting(false); exported('pdf'); }} />

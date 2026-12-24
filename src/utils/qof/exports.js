@@ -1,19 +1,21 @@
 /** Tables for download. The spreadsheet and the CSV files share the same rows. */
 import { AREAS, INDICATOR_BY_CODE, QOF_YEAR, payerName } from './rules.js';
 import { BASIS } from './model.js';
+import { FOCUS_GROUPS } from './focus.js';
 import { pointValueBreakdown } from './income.js';
 
 const round = (value, places = 0) => (Number.isFinite(value) ? Number(value.toFixed(places)) : '');
 
-export function achievementTable(model) {
+export function achievementTable(model, focus = null) {
   return [
     ['Code', 'Indicator', 'Area', 'Result %', 'Patients achieved', 'Patients eligible', 'Where the result came from',
       'Points earned', 'Points available', 'Starts paying above %', 'Full points at %', 'Patients to full points',
-      'Worth now £', 'Still available £', 'England %'],
+      'Worth now £', 'Still available £', 'England %', ...(focus ? ['Focus'] : [])],
     ...model.indicators.map((row) => [
       row.code, row.title, AREAS[row.area].name, round(row.percentage, 1), round(row.numerator), round(row.denominator),
       BASIS[row.basis].label, round(row.earned, 2), row.points, round(row.startsAt, 1), round(row.fullAt, 1), round(row.toFull),
       round(row.value), round(row.gapValue), round(row.england, 1),
+      ...(focus ? [focus.byCode.has(row.code) ? FOCUS_GROUPS[focus.byCode.get(row.code).focus].name : ''] : []),
     ]),
   ];
 }

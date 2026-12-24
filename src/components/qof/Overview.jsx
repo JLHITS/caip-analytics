@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight, CalendarClock, FileSpreadsheet, SearchCheck, TrendingUp } from 'lucide-react';
 import { AREAS, QOF_YEAR, VISITS } from '../../utils/qof/rules';
 import { nextSteps, patientRange } from '../../utils/qof/model';
 import { comparePace } from '../../utils/qof/pace';
+import { FocusPanel } from './Focus';
 import { BasisTag, Panel } from './parts';
 import { count, day, money, percent, plural, points } from './format';
 
@@ -203,7 +204,13 @@ function Progress({ model, record, today, open, onAdd }) {
 }
 
 export default function Overview(props) {
-  const { model, prevalence, position, open } = props;
+  const { model, prevalence, position, focus, target, open } = props;
+  useEffect(() => {
+    if (!target?.focus) return;
+    const panel = document.querySelector('[data-focus]');
+    panel?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    panel?.querySelector('.qof-focus-first')?.focus({ preventScroll: true });
+  }, [target]);
   const paid = prevalence.rows.filter((row) => row.pays && !row.subsetOf && row.missing > 0).sort((a, b) => b.value - a.value);
   return (
     <div className="dc-dashboard">
@@ -222,7 +229,7 @@ export default function Overview(props) {
           </div>
         </div>
       </div>
-      <StartHere {...props} />
+      {focus ? <FocusPanel focus={focus} open={open} /> : <StartHere {...props} />}
       <div className="dc-pair">
         <Areas {...props} />
         <div className="qof-stack"><Progress {...props} /><Visits {...props} /></div>

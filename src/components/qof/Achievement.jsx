@@ -2,8 +2,10 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Download, Search } from 'lucide-react';
 import { AREAS } from '../../utils/qof/rules';
 import { BASIS } from '../../utils/qof/model';
+import { FOCUS_GROUPS } from '../../utils/qof/focus';
 import { achievementTable } from '../../utils/qof/exports';
 import officialWording from '../../utils/qof/officialWording.json';
+import { FocusTag } from './Focus';
 import { BasisTag, Choice, NumberField, Panel, ResultTrack, StateDot, TrackKey } from './parts';
 import { count, day, money, percent, plural, points } from './format';
 
@@ -17,6 +19,7 @@ const SHOW = [
 ];
 const TESTS = {
   all: () => true,
+  focus: (row, focus) => Boolean(focus?.byCode.has(row.code)),
   quick: (row) => row.quickWin,
   open: (row) => row.gapValue > 0.5,
   clinical: (row) => !row.publicHealth,
@@ -24,6 +27,7 @@ const TESTS = {
   changed: (row) => Boolean(row.change),
 };
 const SORTS = {
+  focus: ['Focus order', null],
   area: ['QOF area', null],
   gap: ['Most still available', (a, b) => b.gapValue - a.gapValue],
   patient: ['Best value per patient', (a, b) => b.perPatient - a.perPatient],
@@ -113,35 +117,42 @@ function Details({ row, record, update }) {
   );
 }
 
-export default function Achievement({ model, record, update, focus, exportCsv }) {
-  const [area, setArea] = useState(focus?.area || 'all');
-  const [show, setShow] = useState(focus?.show || 'all');
-  const [sort, setSort] = useState(focus?.show === 'quick' ? 'patient' : 'area');
+export default function Achievement({ model, record, update, focus: priorities, target, exportCsv }) {
+  const [area, setArea] = useState(target?.area || 'all');
+  const [show, setShow] = useState(target?.show || 'all');
+  const [sort, setSort] = useState({ quick: 'patient', focus: 'focus' }[target?.show] || 'area');
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState(focus?.code || null);
+  const [expanded, setExpanded] = useState(target?.code || null);
 
   useEffect(() => {
-    if (!focus?.code) return;
-    const target = document.getElementById(`qof-${focus.code}`);
-    target?.scrollIntoView?.({ block: 'center' });
-    target?.querySelector('button')?.focus({ preventScroll: true });
-  }, [focus]);
+    if (target?.show) document.querySelector('.qof-achievement')?.scrollIntoView?.({ block: 'start' });
+    if (!target?.code) return;
+    const row = document.getElementById(`qof-${target.code}`);
+    row?.scrollIntoView?.({ block: 'center' });
+    row?.querySelector('button')?.focus({ preventScroll: true });
+  }, [target]);
 
   const rows = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const matches = model.indicators.filter((row) => TESTS[show](row) && (area === 'all' || row.area === area)
+    const matches = model.indicators.filter((row) => TESTS[show](row, priorities) && (area === 'all' || row.area === area)
       && words.every((word) => `${row.code} ${row.from.join(' ')} ${row.title} ${AREAS[row.area].name}`.toLowerCase().includes(word)));
+    if (sort === 'focus' && priorities) {
+      const place = new Map([...priorities.byCode.keys()].map((code, position) => [code, position]));
+      return [...matches].sort((a, b) => (place.get(a.code) ?? 999) - (place.get(b.code) ?? 999));
+    }
     const order = SORTS[sort][1];
     return order ? [...matches].sort(order) : matches;
-  }, [model, area, show, sort, query]);
+  }, [model, priorities, area, show, sort, query]);
+  const groupOf = (row) => priorities?.byCode.get(row?.code)?.focus;
   const total = rows.reduce((sum, row) => ({ points: sum.points + row.earned, of: sum.of + row.points, gap: sum.gap + row.gapValue }), { points: 0, of: 0, gap: 0 });
 
   return (
     <Panel title="Achievement" note={`${plural(rows.length, 'indicator')}: ${points(total.points)} of ${points(total.of)} points, ${money(total.gap)} still available.`}
       className="qof-achievement"
-      action={<button type="button" className="dc-link" onClick={() => exportCsv(achievementTable(model), 'achievement')}><Download size={14} aria-hidden="true" /> CSV</button>}>
+      action={<button type="button" className="dc-link" onClick={() => exportCsv(achievementTable(model, priorities), 'achievement')}><Download size={14} aria-hidden="true" /> CSV</button>}>
       <div className="qof-filters">
-        <Choice label="Show" value={show} options={SHOW} onChange={setShow} />
+        <Choice label="Show" value={show} options={priorities ? [['focus', 'Focus first'], ...SHOW.filter(([key]) => key !== 'quick')] : SHOW}
+          onChange={(value) => { setShow(value); if (value === 'focus') setSort('focus'); else if (sort === 'focus') setSort('area'); }} />
         <label><span className="sr-only">Area</span>
           <select value={area} onChange={(event) => setArea(event.target.value)}>
             <option value="all">All areas</option>
@@ -150,7 +161,7 @@ export default function Achievement({ model, record, update, focus, exportCsv })
         </label>
         <label><span className="sr-only">Sort by</span>
           <select value={sort} onChange={(event) => setSort(event.target.value)}>
-            {Object.entries(SORTS).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+            {Object.entries(SORTS).filter(([key]) => key !== 'focus' || priorities).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
         <label className="qof-filter-search"><span className="sr-only">Search indicators</span><Search size={15} aria-hidden="true" />
@@ -170,6 +181,9 @@ export default function Achievement({ model, record, update, focus, exportCsv })
           <tbody>
             {rows.map((row, position) => (
               <Fragment key={row.code}>
+                {sort === 'focus' && show === 'focus' && groupOf(row) !== groupOf(rows[position - 1]) && (
+                  <tr className="qof-group"><th scope="rowgroup" colSpan={5}><FocusTag group={groupOf(row)} heading /> <small>{FOCUS_GROUPS[groupOf(row)].note}</small></th></tr>
+                )}
                 {sort === 'area' && row.area !== rows[position - 1]?.area && (
                   <tr className="qof-group"><th scope="rowgroup" colSpan={5}>{AREAS[row.area].name}</th></tr>
                 )}
@@ -178,7 +192,7 @@ export default function Achievement({ model, record, update, focus, exportCsv })
                     <button type="button" className="qof-row-toggle" aria-expanded={expanded === row.code} aria-controls={`qof-${row.code}-details`}
                       onClick={() => setExpanded(expanded === row.code ? null : row.code)}>
                       <ChevronDown size={16} aria-hidden="true" />
-                      <span><b>{row.title}</b><small>{row.code} <StateDot state={row.state} /> <BasisTag basis={row.basis} /></small></span>
+                      <span><b>{row.title}</b><small>{row.code} <StateDot state={row.state} /> {sort !== 'focus' && priorities?.byCode.has(row.code) && <FocusTag group={priorities.byCode.get(row.code).focus} />} <BasisTag basis={row.basis} /></small></span>
                     </button>
                   </th>
                   <td data-label="Result" className="qof-cell-track"><span>{percent(row.percentage)}</span><ResultTrack row={row} /></td>

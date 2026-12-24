@@ -266,7 +266,7 @@ function buildIndicator(indicator, context) {
     perPatient: toFull ? gapValue / toFull : 0,
     state,
     quickWin: state !== 'full' && toFull !== null && toFull > 0 && toFull <= QUICK_WIN_PATIENTS
-      && gapValue > 0 && !(indicator.improvement && basis !== 'yours'),
+      && gapValue > 0 && !indicator.improvement,
     // Children who have passed the age limit cannot be recalled.
     outOfReach: Boolean(indicator.improvement) && state === 'none' && toStart > QUICK_WIN_PATIENTS,
   };

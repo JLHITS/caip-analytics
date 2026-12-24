@@ -32,6 +32,7 @@ Addresses can be shared: `/qof-compass/A81001/prevalence`. Parsing is in
 | `src/utils/qof/model.js` | One practice’s registers, indicators, totals, gaps and prevalence |
 | `src/utils/qof/income.js` | Aspiration, balancing payment and point values |
 | `src/utils/qof/pace.js`, `team.js`, `pcn.js` | Progress through the year, staffing and network views |
+| `src/utils/qof/focus.js` | “Focus on these first”, once a report has been added |
 | `src/utils/qof/upload.js` | Reads CSV and Excel reports in the browser |
 | `src/utils/qof/storage.js` | Saves a practice’s own figures in this browser |
 | `src/data/qofRepository.js` | Loads and checks the published data |
@@ -78,6 +79,28 @@ Directions and the 2026/27 QOF guidance.
 - **Aspiration.** The 80% method: last year’s points at last year’s price and
   prevalence, uprated to this year’s price and points, times 80%, in 12 payments.
   A practice can enter its real monthly payment instead.
+
+## Focus on these first
+
+Once a report with at least five results is loaded, the upload window and the
+Overview show what to work on. Each reported indicator goes in one list at most:
+
+| List | Test |
+| --- | --- |
+| Quick wins | 20 patients or fewer from full points, best paid per patient first |
+| Falling behind | At least 3 percentage points and 3 patients below last year at the same stage, with points at risk |
+| Biggest gaps | The most money that wouldn’t arrive if the rest of the year went like last year |
+
+Anything likely to reach full points anyway is counted as “on course” instead.
+Three rules stop the list misleading people:
+
+- Children past the age limit can’t be caught up, so childhood vaccinations are
+  never called quick wins.
+- Six-month prescribing indicators are left to repeat prescriptions if the
+  practice is keeping pace.
+- Tests and referrals tied to the date of diagnosis can be listed, but never lead.
+
+The same order is used in the one-page summary and the Achievement export.
 
 ## Finding missing patients
 
