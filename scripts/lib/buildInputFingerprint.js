@@ -27,6 +27,7 @@ export const BUILD_INPUT_DIRECTORIES = Object.freeze([
   'src/assets/oc',
   'src/assets/workforce',
   'src/assets/population',
+  'src/assets/qof',
 ]);
 
 export const BUILD_INPUT_FILES = Object.freeze([
@@ -37,8 +38,10 @@ export const BUILD_INPUT_FILES = Object.freeze([
   'scripts/lib/buildInputFingerprint.js',
   'scripts/lib/populationFiles.js',
   'scripts/lib/preprocessOptions.js',
+  'scripts/lib/qofArtifacts.js',
   'scripts/lib/supplementalArtifacts.js',
   'src/data/appointmentTrendSchema.js',
+  'src/data/qofDataSchema.js',
   'src/data/supplementalDataSchema.js',
   'src/utils/gpadUrgencyTables.js',
   'src/utils/odsCodes.js',

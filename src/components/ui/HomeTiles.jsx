@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, CircleHelp, Pause, Play, ShieldCheck, Wrench, X } from 'lucide-react';
-import { inspector, practiceTools } from './practiceTools';
+import { inspector, practiceTools, qofCompass } from './practiceTools';
 import { isPracticeAccessRoute } from '../../utils/practiceAccessRouting';
+import { isQofRoute } from '../../utils/qof/route';
 import GuideLink from '../national/GuideLink';
 import DataWave from '../home/DataWave';
 
 const national = { dataSource: 'national', mainTab: 'demand-capacity' };
+
+/** The tool a shared link was heading for before the notice was accepted. */
+const linkedTool = () => {
+  const path = window.location.pathname;
+  if (isPracticeAccessRoute(path)) return inspector;
+  return isQofRoute(path) ? qofCompass : null;
+};
 
 function HomeDialog({ title, onClose, children }) {
   const ref = useRef(null);
@@ -79,17 +87,15 @@ export default function HomeTiles({
   latestExtract, paused, onToggleMotion,
 }) {
   const [showGuide, setShowGuide] = useState(false);
-  const [pending, setPending] = useState(() =>
-    !disclaimerAccepted && isPracticeAccessRoute(window.location.pathname) ? inspector : null
-  );
+  const [pending, setPending] = useState(() => (disclaimerAccepted ? null : linkedTool()));
 
-  // While the home page is mounted an unacknowledged inspector deep link
-  // can also be reached with the browser's Back and Forward buttons.
+  // While the home page is mounted an unacknowledged tool link can also be
+  // reached with the browser's Back and Forward buttons.
   useEffect(() => {
     if (disclaimerAccepted) return;
     const sync = () => {
       setShowGuide(false);
-      setPending(isPracticeAccessRoute(window.location.pathname) ? inspector : null);
+      setPending(linkedTool());
     };
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
@@ -102,7 +108,7 @@ export default function HomeTiles({
   };
 
   const cancel = () => {
-    if (isPracticeAccessRoute(window.location.pathname)) window.history.replaceState(null, '', '/');
+    if (linkedTool()) window.history.replaceState(null, '', '/');
     setPending(null);
   };
 

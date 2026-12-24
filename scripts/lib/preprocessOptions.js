@@ -3,6 +3,7 @@ export const PREPROCESS_DATASETS = Object.freeze([
   'telephony',
   'online-consultations',
   'workforce',
+  'qof',
 ]);
 
 const DATASET_ALIASES = Object.freeze({
@@ -12,6 +13,7 @@ const DATASET_ALIASES = Object.freeze({
   oc: 'online-consultations',
   'online-consultations': 'online-consultations',
   workforce: 'workforce',
+  qof: 'qof',
 });
 
 const parseAllowedRemoval = (value) => {

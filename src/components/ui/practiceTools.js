@@ -1,8 +1,14 @@
-import { ChartColumnIncreasing, ClipboardList, Globe, Route, UserRoundCheck } from 'lucide-react';
+import { ChartColumnIncreasing, ClipboardList, Compass, Globe, Route, UserRoundCheck } from 'lucide-react';
 
 export const inspector = { dataSource: 'practice-access', mainTab: 'inspector' };
+export const qofCompass = { dataSource: 'qof', mainTab: 'qof' };
 
 export const practiceTools = [
+  {
+    title: 'QOF Compass',
+    description: 'See what QOF is worth, who to see next and who may be missing from your registers.',
+    icon: Compass, tone: 'pink', destination: qofCompass,
+  },
   {
     title: 'Practice Website Inspector',
     description: 'Check your site against NHS England’s 50 usability standards.',

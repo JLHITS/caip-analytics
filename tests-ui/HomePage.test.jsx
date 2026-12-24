@@ -38,11 +38,11 @@ const renderTools = (disclaimerAccepted = true) => {
 const button = name => screen.getByRole('button', { name });
 
 describe('Home tool selection', () => {
-  it('puts the national dashboard first and separates the inspector from the four local uploads', async () => {
+  it('puts the national dashboard first and lists the six other tools', async () => {
     const user = userEvent.setup();
     const { onSelectTool } = renderTools();
     const directory = screen.getByRole('region', { name: 'More practice tools' });
-    expect(within(directory).getAllByRole('button')).toHaveLength(5);
+    expect(within(directory).getAllByRole('button')).toHaveLength(6);
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByText('October 2026')).toBeTruthy();
     const guide = screen.getByRole('link', { name: /National Demand and Capacity video guide/ });
@@ -50,6 +50,7 @@ describe('Home tool selection', () => {
     expect(button('Open dashboard').contains(guide)).toBe(false);
     for (const [name, dataSource, mainTab] of [
       [/Open dashboard/, 'national', 'demand-capacity'],
+      [/QOF Compass/, 'qof', 'qof'],
       [/Practice Website Inspector/, 'practice-access', 'inspector'],
       [/Triage Analysis/, 'local', 'triage'],
       [/Follow-up Rates/, 'local', 'followup'],
@@ -59,7 +60,7 @@ describe('Home tool selection', () => {
       await user.click(button(name));
       expect(onSelectTool).toHaveBeenLastCalledWith({ dataSource, mainTab });
     }
-    expect(onSelectTool).toHaveBeenCalledTimes(6);
+    expect(onSelectTool).toHaveBeenCalledTimes(7);
   });
 
   it('asks for acknowledgement at launch and only opens the selected tool after acceptance', async () => {
@@ -76,8 +77,12 @@ describe('Home tool selection', () => {
     expect(onSelectTool).toHaveBeenCalledExactlyOnceWith({ dataSource: 'practice-access', mainTab: 'inspector' });
   });
 
-  it.each(['/practice-website-inspector', '/access-inspector', '/practice-access'])(
-    'keeps %s behind the notice and clears cancelled navigation', async (path) => {
+  const inspector = { dataSource: 'practice-access', mainTab: 'inspector' };
+  const qof = { dataSource: 'qof', mainTab: 'qof' };
+  it.each([
+    ['/practice-website-inspector', inspector], ['/access-inspector', inspector], ['/practice-access', inspector],
+    ['/qof', qof], ['/qof-compass/A81001/prevalence', qof],
+  ])('keeps %s behind the notice and clears cancelled navigation', async (path, tool) => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', path);
     const { onSelectTool, onAcceptDisclaimer } = renderTools(false);
@@ -91,7 +96,7 @@ describe('Home tool selection', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     await user.click(button('I understand'));
-    expect(onSelectTool).toHaveBeenCalledExactlyOnceWith({ dataSource: 'practice-access', mainTab: 'inspector' });
+    expect(onSelectTool).toHaveBeenCalledExactlyOnceWith(tool);
   });
 
   it('applies the same notice to dashboard launches from the guide and local tools', async () => {

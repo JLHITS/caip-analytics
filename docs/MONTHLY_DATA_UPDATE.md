@@ -29,6 +29,10 @@ specific parser note below says otherwise.
 | Workforce definitions | `src/assets/workforce/` | Overall definitions XLSX |
 | Practice population | `src/assets/population/` | `PracPop<month><YY>.csv` practice-level population CSV |
 
+QOF results are published once a year and have their own steps in
+[QOF_COMPASS.md](QOF_COMPASS.md#yearly-update). QOF Compass takes list sizes from
+the newest population file here, so `npm run preprocess` keeps it current.
+
 Telephony preprocessing requires a population file for every telephony month. A
 missing match fails the build instead of publishing rates with an unknown list
 size. The workforce definitions XLSX is also mandatory.

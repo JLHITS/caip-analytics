@@ -4,6 +4,7 @@ import process from 'node:process';
 import { readFileSync } from 'node:fs';
 import { verifyAppointmentTrendArtifacts } from './lib/appointmentTrendArtifacts.js';
 import { verifySupplementalDatasetArtifacts } from './lib/supplementalArtifacts.js';
+import { verifyQofArtifacts } from './lib/qofArtifacts.js';
 import {
   PREPROCESS_DATASETS,
   parsePreprocessOptions,
@@ -69,6 +70,22 @@ for (const dataset of supplementalDatasets) {
     + `snapshots ${(snapshot.bytes / 1024 / 1024).toFixed(2)} MiB raw, `
     + `${(snapshot.gzipBytes / 1024 / 1024).toFixed(2)} MiB gzip${trendSummary}.`,
   );
+}
+
+if (options.includes('qof')) {
+  const result = verifyQofArtifacts(outputDirectory);
+  if (result.errors.length > 0) {
+    failed = true;
+    console.error(`qof v2 verification failed (${result.errors.length} error(s)):`);
+    result.errors.slice(0, 20).forEach((error) => console.error(`  - ${error}`));
+  } else {
+    console.log(
+      `qof v2 verified: ${result.index.years.length} years, `
+      + `${result.totals.practices.toLocaleString()} practices in ${result.totals.files} files, `
+      + `${(result.totals.bytes / 1024 / 1024).toFixed(2)} MiB raw, `
+      + `${(result.totals.gzipBytes / 1024 / 1024).toFixed(2)} MiB gzip.`,
+    );
+  }
 }
 
 const verifiesEveryDataset = (

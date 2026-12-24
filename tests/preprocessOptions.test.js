@@ -10,6 +10,8 @@ test('preprocessing defaults to every dataset', () => {
   const options = parsePreprocessOptions([]);
   assert.deepEqual(options.datasets, PREPROCESS_DATASETS);
   assert.equal(options.includes('appointments'), true);
+  assert.equal(options.includes('qof'), true);
+  assert.equal(PREPROCESS_DATASETS.at(-1), 'qof', 'QOF takes practice names from an earlier dataset');
   assert.equal(options.verify, false);
   assert.deepEqual(options.allowedRemovedMonths.appointments, []);
 });

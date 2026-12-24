@@ -84,6 +84,7 @@ const DataProcessingModal = ({ isOpen, onClose }) => {
               Your data's journey: Compliant, Private, and processed 100% locally on your device.
             </p>
             <p className="text-xs text-blue-600 mt-1">No data is ever stored by us.</p>
+            <p className="text-xs text-slate-600 mt-1">QOF Compass keeps the totals you add in this browser, so they’re there next time. Remove them under “Your figures”.</p>
           </div>
         </div>
 

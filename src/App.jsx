@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import LZString from 'lz-string';
@@ -76,6 +76,7 @@ import {
   PRACTICE_WEBSITE_INSPECTOR_PATH,
   normalizeRoutePath,
 } from './utils/practiceAccessRouting';
+import { QOF_PATH, isQofRoute } from './utils/qof/route';
 import * as XLSX from 'xlsx';
 
 // Constants imports
@@ -142,6 +143,8 @@ const LOCAL_TOOL_BY_TAB = Object.freeze({
   gsf: LOCAL_TOOL_IDS.GSF,
 });
 
+const QofCompass = lazy(() => import('./components/qof/QofCompass'));
+
 // Register ChartJS components and custom backgroundBands plugin
 // backgroundBands plugin draws colored performance zones behind GP metrics charts
 ChartJS.register(
@@ -202,7 +205,7 @@ export default function App() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState(null);
   // Navigation state - two levels: dataSource then subTab.
-  const [dataSource, setDataSource] = useState(null); // null = intro; local, national or practice-access
+  const [dataSource, setDataSource] = useState(null); // null = intro; local, national, practice-access or qof
   const [mainTab, setMainTab] = useState('demand'); // Local: 'demand', 'triage', 'followup' | National: 'telephony', 'online-consultations'
   const [initialPracticeAccessUrl, setInitialPracticeAccessUrl] = useState('');
   const lastLocalToolOpenRef = useRef({ tool: '', at: 0 });
@@ -213,9 +216,11 @@ export default function App() {
   useEffect(() => {
     const tool = dataSource === 'practice-access'
       ? LOCAL_TOOL_IDS.PRACTICE_ACCESS
-      : dataSource === 'local'
-        ? LOCAL_TOOL_BY_TAB[mainTab]
-        : null;
+      : dataSource === 'qof'
+        ? LOCAL_TOOL_IDS.QOF
+        : dataSource === 'local'
+          ? LOCAL_TOOL_BY_TAB[mainTab]
+          : null;
     if (!tool) return;
     const now = Date.now();
     if (lastLocalToolOpenRef.current.tool === tool && now - lastLocalToolOpenRef.current.at < 1000) return;
@@ -255,6 +260,8 @@ export default function App() {
       if (!isPracticeAccessRoute(window.location.pathname)) {
         window.history.pushState(null, '', PRACTICE_WEBSITE_INSPECTOR_PATH);
       }
+    } else if (ds === 'qof' && !isQofRoute(window.location.pathname)) {
+      window.history.pushState(null, '', QOF_PATH);
     }
     window.scrollTo(0, 0);
     setDataSource(ds);
@@ -554,10 +561,11 @@ export default function App() {
   // Keep page metadata aligned with the active tool without relying on a
   // routing dependency. Restore the general description on exit.
   useEffect(() => {
-    const isPracticeAccess = dataSource === 'practice-access';
-    document.title = isPracticeAccess
-      ? 'Practice Website Inspector | CAIP Analytics'
-      : 'CAIP Analytics';
+    const [title, summary] = {
+      'practice-access': ['Practice Website Inspector | CAIP Analytics', 'Check a GP practice website against NHS England’s website benchmarking standards, record your own review and track changes over time.'],
+      qof: ['QOF Compass | CAIP Analytics', 'See what QOF is worth to your GP practice this year, which patients to see next, and who may be missing from your registers.'],
+    }[dataSource] || ['CAIP Analytics', 'Free data analytics to help improve capacity and access in primary care.'];
+    document.title = title;
 
     let description = document.querySelector('meta[name="description"]');
     if (!description) {
@@ -565,9 +573,7 @@ export default function App() {
       description.name = 'description';
       document.head.appendChild(description);
     }
-    description.content = isPracticeAccess
-      ? 'Check a GP practice website against NHS England’s website benchmarking standards, record your own review and track changes over time.'
-      : 'Free data analytics to help improve capacity and access in primary care.';
+    description.content = summary;
   }, [dataSource]);
 
   // Auto-select tab based on URL path
@@ -587,6 +593,10 @@ export default function App() {
     if (isPracticeAccessRoute(path)) {
       setMainTab('inspector');
       setDataSource(canEnterPracticeAccessRoute(path, disclaimerAccepted) ? 'practice-access' : null);
+      return;
+    } else if (isQofRoute(path)) {
+      setMainTab('qof');
+      setDataSource(disclaimerAccepted ? 'qof' : null);
       return;
     } else if (lowerPath === '/triage' || lowerPath === '/slots') {
       setDataSource('local');
@@ -620,22 +630,25 @@ export default function App() {
     }
   }, [disclaimerAccepted]);
 
-  // The legacy app only reads most paths on first load. The inspector adds a
-  // real shareable route, so keep browser Back/Forward correct for this route
-  // and home without changing the behaviour of established tool links.
+  // The legacy app only reads most paths on first load. The inspector and QOF
+  // Compass add real shareable routes, so keep browser Back/Forward correct for
+  // those and home without changing the behaviour of established tool links.
   useEffect(() => {
-    const handlePracticeAccessHistory = () => {
+    const handleToolHistory = () => {
       const path = normalizeRoutePath(window.location.pathname);
       if (isPracticeAccessRoute(path)) {
         setMainTab('inspector');
         setDataSource(canEnterPracticeAccessRoute(path, disclaimerAccepted) ? 'practice-access' : null);
-      } else if (path === '/' && dataSource === 'practice-access') {
+      } else if (isQofRoute(path)) {
+        setMainTab('qof');
+        setDataSource(disclaimerAccepted ? 'qof' : null);
+      } else if (path === '/' && ['practice-access', 'qof'].includes(dataSource)) {
         setDataSource(null);
       }
     };
 
-    window.addEventListener('popstate', handlePracticeAccessHistory);
-    return () => window.removeEventListener('popstate', handlePracticeAccessHistory);
+    window.addEventListener('popstate', handleToolHistory);
+    return () => window.removeEventListener('popstate', handleToolHistory);
   }, [dataSource, disclaimerAccepted]);
 
   // Handle subscription query params (?verify=, ?unsubscribe=, ?practice=X&autoAnalyze=true,
@@ -3315,6 +3328,13 @@ export default function App() {
             initialUrl={initialPracticeAccessUrl}
             onInitialUrlConsumed={() => setInitialPracticeAccessUrl('')}
           />
+        )}
+
+        {/* QOF COMPASS */}
+        {dataSource === 'qof' && (
+          <Suspense fallback={<p className="py-16 text-center text-slate-600" role="status">Loading QOF Compass</p>}>
+            <QofCompass bookmarks={sharedBookmarks} onBookmarksChange={updateSharedBookmarks} />
+          </Suspense>
         )}
 
         {/* TRIAGE SLOT ANALYSIS CONTENT */}

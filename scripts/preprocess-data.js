@@ -55,6 +55,7 @@ import {
 } from './lib/preprocessOptions.js';
 import { writeBuildInputFingerprint } from './lib/buildInputFingerprint.js';
 import { populationMonthFromFilename } from './lib/populationFiles.js';
+import { publishQofArtifacts, verifyQofArtifacts } from './lib/qofArtifacts.js';
 import { isValidPracticeOdsCode } from '../src/utils/odsCodes.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1200,11 +1201,43 @@ if (preprocessOptions.includes('workforce')) {
   processedCounts.workforce ??= workforceBuild?.entries.length || 0;
 }
 
+// ============================================
+// QOF RESULTS
+// ============================================
+
+// Runs last: practice names and PCNs come from the online-consultations
+// snapshot published above, so the tool never needs its own practice list.
+if (preprocessOptions.includes('qof')) {
+  console.log('Processing QOF results...');
+  try {
+    const { index } = publishQofArtifacts({
+      outputDirectory: OUTPUT_DIR,
+      assetsDirectory: ASSETS_DIR,
+      generatedAt,
+    });
+    processedCounts.qof = index.years.length;
+    console.log(
+      `  Saved QOF v2 index (${index.years.map((year) => year.label).join(' and ')}, `
+      + `${index.directory.records} open practices, ${Object.keys(index.shards).length} sub-ICB files)\n`,
+    );
+    if (preprocessOptions.verify) {
+      const verification = verifyQofArtifacts(OUTPUT_DIR);
+      if (verification.errors.length > 0) {
+        throw new Error(`Published v2 verification failed: ${verification.errors.slice(0, 5).join('; ')}`);
+      }
+      console.log('  Verified published QOF v2 artifacts\n');
+    }
+  } catch (err) {
+    recordFailure('qof', 'v2 artifact publication', err);
+  }
+}
+
 // Summary
 console.log('='.repeat(50));
 console.log('Preprocessing complete!');
 for (const dataset of preprocessOptions.datasets) {
-  console.log(`  ${dataset}: ${processedCounts[dataset] || 0} months`);
+  const period = dataset === 'qof' ? 'years' : 'months';
+  console.log(`  ${dataset}: ${processedCounts[dataset] || 0} ${period}`);
 }
 console.log('='.repeat(50));
 

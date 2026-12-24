@@ -37,6 +37,8 @@ browser reads versioned JSON artifacts under `public/data/v2/`:
 - Telephony and online consultations: one full selected snapshot plus compact
   historical slices.
 - Workforce: a trimmed full snapshot for the requested or latest month.
+- QOF: a practice directory plus regional files of the two latest years’ results.
+  Published yearly. See [QOF Compass](docs/QOF_COMPASS.md).
 
 Stable dataset indexes are revalidated by clients. Content-hashed snapshot and
 trend files are immutable, so a monthly release only downloads new artifacts for

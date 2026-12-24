@@ -53,6 +53,7 @@ const LOCAL_TOOLS = [
   { key: 'gsf', label: 'GSF Report' },
   { key: 'local_demand_capacity', label: 'Local Demand & Capacity' },
   { key: 'practice_access', label: 'Practice Website Inspector' },
+  { key: 'qof_compass', label: 'QOF Compass' },
 ];
 const num = (value) => Number(value || 0).toLocaleString('en-GB');
 const fmtDate = (value) => formatAnalyticsDay(analyticsDay(value));
