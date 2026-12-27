@@ -65,8 +65,10 @@ After the Firebase flow is confirmed in production, remove the retired
 
 ## Security model
 
-- Firebase manages the browser session using session persistence; raw ID tokens
-  are not copied into application storage.
+- Administrators stay signed in on their browser until they choose **Sign out**.
+  Firebase manages that session (local persistence). Sign out on a shared computer.
+- The `admin` claim is checked again each time `/admin` opens. An account without
+  it is signed out; a dropped connection shows an error and keeps the sign-in.
 - Vercel endpoints verify tokens with revocation checks and require
   `admin === true`.
 - Unpublished news, analytics histories, testimonials, practice usage, and game

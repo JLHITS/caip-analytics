@@ -854,6 +854,7 @@ const AdminPage = () => {
                 {loginLoading ? <RefreshCw size={15} className="animate-spin" /> : <Shield size={15} />}
                 {loginLoading ? 'Signing in…' : 'Continue with Google'}
               </button>
+              <p className="text-xs text-slate-500 text-center">You’ll stay signed in on this browser until you sign out.</p>
             </div>
           </div>
         ) : (

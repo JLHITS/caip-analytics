@@ -1,6 +1,6 @@
 import {
   GoogleAuthProvider,
-  browserSessionPersistence,
+  browserLocalPersistence,
   getIdTokenResult,
   onAuthStateChanged,
   setPersistence,
@@ -36,12 +36,12 @@ async function assertAdmin(user, forceRefresh = false) {
 }
 
 /**
- * Keep admin sessions scoped to the current browser tab/window. Firebase owns
- * token refresh and storage; raw tokens are never copied into application
- * storage.
+ * Keep the administrator signed in on this browser until they sign out.
+ * Firebase owns token refresh and storage, and the admin claim is checked again
+ * each time the page opens and on every admin API request.
  */
 export async function signInAsAdmin() {
-  await setPersistence(auth, browserSessionPersistence);
+  await setPersistence(auth, browserLocalPersistence);
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
 
@@ -74,8 +74,15 @@ export function watchAdminSession(callback) {
       const admin = await assertAdmin(user, true);
       callback({ user: admin, error: null });
     } catch (error) {
-      await signOut(auth).catch(() => {});
-      callback({ user: null, error });
+      // Only an account that isn't an administrator is signed out. A dropped
+      // connection must not cost someone their saved sign-in.
+      if (error?.code === 'admin-auth/forbidden') await signOut(auth).catch(() => {});
+      callback({
+        user: null,
+        error: error?.code === 'auth/network-request-failed'
+          ? new AdminAuthError('We couldn’t check your sign-in. Check your connection, then refresh this page.', error.code)
+          : error,
+      });
     }
   });
 }
