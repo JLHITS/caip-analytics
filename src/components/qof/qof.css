@@ -359,6 +359,18 @@
 .qof-safe svg, .qof-done svg { flex-shrink: 0; margin-top: 3px; color: #0b8276; }
 .qof-done { padding: 11px 14px; border-radius: 11px; background: #def6ef; }
 .qof-dialog .qof-explain { margin: 0; }
+.qof-dialog p.qof-notice { color: #6d4505; }
+.qof-steps { display: grid; gap: 9px; min-width: 0; }
+.qof-steps + .qof-steps { margin-top: 8px; padding-top: 14px; border-top: 1px solid #dfe6ef; }
+.qof-steps ol { display: grid; gap: 4px; padding-left: 20px; list-style: decimal; }
+.qof-steps li::marker { color: #0b8276; font-weight: 650; }
+.qof-steps h3 { color: #0d1b34; }
+.qof-steps b { color: #0d1b34; font-weight: 620; overflow-wrap: anywhere; }
+/* On a phone the picture keeps its size and shows its left side, where the button is. */
+.qof-shot { overflow: hidden; border: 1px solid #c6d2e2; border-radius: 12px; }
+.qof-shot > div { position: relative; min-width: 520px; overflow: hidden; }
+.qof-shot img { display: block; width: 100%; height: auto; }
+.qof-shot span { position: absolute; left: .3%; top: 29.8%; width: 19.4%; height: 13%; border: 3px solid #0fb39f; border-radius: 7px; box-shadow: 0 0 0 3px #ffffffd9, 0 0 0 1000px #0b203d5c; }
 .qof-dialog-section { display: grid; gap: 9px; padding-top: 16px; border-top: 1px solid #dfe6ef; }
 .qof-dialog-section p { font-size: 13.5px; }
 .qof-preview { display: grid; gap: 12px; }

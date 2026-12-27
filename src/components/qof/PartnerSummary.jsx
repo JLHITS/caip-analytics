@@ -37,7 +37,7 @@ export default function PartnerSummary({ model, prevalence, record, position, fo
   const pace = comparePace(model, today);
   const actions = focus?.first ? topFocus(focus, 6) : nextSteps(model, 6).rows;
   const missing = prevalence.rows.filter((row) => row.pays && !row.subsetOf && row.missing > 0).sort((a, b) => b.value - a.value).slice(0, 5);
-  const basis = model.basisCounts.yours > 0 ? `${count(model.basisCounts.yours)} of ${count(model.indicators.length)} results come from the practice’s own figures${record.upload ? ` (${day(record.upload.at)})` : ''}. The rest are published ${model.index.years.at(-1).label} results.`
+  const basis = model.basisCounts.yours > 0 ? `${model.basisCounts.yours === model.indicators.length ? 'All' : `${count(model.basisCounts.yours)} of ${count(model.indicators.length)}`} results come from the practice’s own figures${record.upload ? ` (${day(record.upload.at)})` : ''}.${model.basisCounts.yours === model.indicators.length ? '' : ` The rest are published ${model.index.years.at(-1).label} results.`}${record.upload?.sheet === 'yearEnd' ? ' They show the position on 31 March if nothing more is recorded.' : ''}`
     : model.hasPublished ? `Based on published ${model.index.years.at(-1).label} results, scored with ${QOF_YEAR.label} rules.` : 'Based on England averages, as no results are published for this practice.';
 
   return createPortal((

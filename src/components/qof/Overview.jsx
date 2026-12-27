@@ -11,7 +11,7 @@ function Headline({ model }) {
   const { totals } = model;
   const share = (totals.value / totals.maximumValue) * 100;
   const own = model.basisCounts.yours > 0;
-  const lead = own ? 'Worth to your practice at today’s figures'
+  const lead = own ? 'Worth to your practice on your figures so far'
     : model.hasPublished ? 'Worth to your practice if you repeat last year’s results' : 'Worth to a practice like yours at the England average';
   return (
     <section className="dc-panel dc-position qof-headline" aria-labelledby="qof-headline">
@@ -160,22 +160,28 @@ function Progress({ model, record, today, open, onAdd }) {
     );
   }
   const [title, text] = VERDICTS[pace.verdict];
-  const previous = record.snapshots.at(-2);
+  const { headline, sheet, today: scoredToday } = record.upload || {};
+  // SystmOne's two sheets score the same day differently, so only like is compared with like.
+  const asIfToday = (item) => item?.sheet === 'today';
   const latest = record.snapshots.at(-1);
+  const snapshots = record.snapshots.filter((item) => asIfToday(item) === asIfToday(latest));
+  const previous = snapshots.at(-2);
   const moves = previous && latest ? Object.keys(latest.results || {})
     .filter((code) => Number.isFinite(previous.results?.[code]))
     .map((code) => ({ code, from: previous.results[code], to: latest.results[code], change: latest.results[code] - previous.results[code] }))
     .filter((item) => Math.abs(item.change) >= 0.5)
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 4) : [];
-  const { headline } = record.upload || {};
-  const off = headline && record.upload.indicators ? record.snapshots.at(-1)?.points - headline.points : 0;
+  const off = headline && record.upload.indicators ? latest?.points - headline.points : 0;
   return (
-    <Panel title="Are you on track?" note={`Compared with last year’s finish at the same stage. ${plural(pace.rows.length, 'indicator')} in your report.`}>
+    <Panel title="Are you on track?" note={`${sheet === 'today' ? 'Compared with last year’s finish, because this sheet scores you as if the year ended today.' : 'Compared with last year’s finish at the same stage.'} ${plural(pace.rows.length, 'indicator')} in your report.`}>
       <p className="qof-verdict" data-verdict={pace.verdict}>
         <TrendingUp size={18} aria-hidden="true" /> <strong>{title}</strong>
         <span>{pace.verdict === 'on' ? text : `${points(Math.abs(pace.difference))} ${text}`}</span>
       </p>
-      {record.snapshots.length > 1 && <Snapshots snapshots={record.snapshots} />}
+      {sheet === 'yearEnd' && headline && scoredToday && (
+        <p className="qof-moves">SystmOne scores you at {points(scoredToday.points)} points today. That becomes {points(headline.points)} on 31 March if nothing more is recorded.</p>
+      )}
+      {snapshots.length > 1 && <Snapshots snapshots={snapshots} />}
       {moves.length > 0 && (
         <p className="qof-moves">Since your last report: {moves.map((item) => (
           <span key={item.code}><button type="button" className="dc-link" onClick={() => open('achievement', { code: item.code })}>{item.code}</button> {percent(item.from)} to {percent(item.to)}</span>
@@ -197,7 +203,7 @@ function Progress({ model, record, today, open, onAdd }) {
         </table>
       )}
       {headline && Math.abs(off) >= 1 && (
-        <p className="dc-caption">Your clinical system’s report says {points(headline.points)} points. We make it {points(record.snapshots.at(-1).points)}. Its total can include points this tool scores differently, such as the vaccination improvement route, or indicators missing from the file.</p>
+        <p className="dc-caption">Your clinical system’s report says {points(headline.points)} points. We make it {points(latest.points)}. Its total can include points this tool scores differently, such as the vaccination improvement route, or indicators missing from the file.</p>
       )}
     </Panel>
   );

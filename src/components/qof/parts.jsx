@@ -31,9 +31,9 @@ export const BasisTag = ({ basis }) => (
   basis === 'published' ? null : <span className="qof-tag" data-basis={basis} title={BASIS[basis].label}>{BASIS[basis].short}</span>
 );
 
-export function Explain({ title, children }) {
+export function Explain({ title, children, open }) {
   return (
-    <details className="qof-explain">
+    <details className="qof-explain" open={open}>
       <summary><ChevronDown size={15} aria-hidden="true" /> {title}</summary>
       <div>{children}</div>
     </details>

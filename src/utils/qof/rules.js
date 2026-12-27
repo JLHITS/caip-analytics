@@ -182,7 +182,7 @@ export const INDICATORS = Object.freeze([
   define('OB005', 'OB', 'Weight-loss medicine discussion', 13, 50, 80, 'OB', {
     from: [], estimate: 60, needsEligible: true,
     change: 'New. Covers people who meet the NHS England eligibility criteria for weight-loss medicines.',
-    tip: 'Run your clinical system’s OB005 search for the number of eligible patients.',
+    tip: 'Run your clinical system’s OB005 search to find who is eligible. The discussion, the medicine offer and the referral for support all need recording.',
   }),
   define('OB004', 'OB', 'Referred to weight management', 5, 10, 30, 'OB', {
     from: [], estimate: 20, approximate: true,

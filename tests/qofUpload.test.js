@@ -2,13 +2,15 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 
-import { MAXIMUM_FILE_BYTES, QofFileError, importQofFile, interpretQofRows } from '../src/utils/qof/upload.js';
+import { MAXIMUM_FILE_BYTES, QofFileError, importQofFiles, interpretQofRows } from '../src/utils/qof/upload.js';
+import { rtfRows } from '../src/utils/qof/rtf.js';
 import {
   addSnapshot, applyUpload, clearRecord, emptyRecord, loadRecord, reviveRecord, saveRecord,
 } from '../src/utils/qof/storage.js';
 import { toCsv, fileName } from '../src/utils/qof/exports.js';
 
 const csv = (text, name = 'report.csv') => new File([text], name);
+const importQofFile = (file, listSize) => importQofFiles([file], listSize);
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`);
 
 const SYSTMONE = [
@@ -106,6 +108,66 @@ test('Excel files and Windows text are read', async () => {
   assert.equal((await importQofFile(windows, 9000)).indicators.DM020.percentage, 75);
 });
 
+// Made-up figures in the layout of SystmOne's own sheets, with the clutter Word adds when it saves them.
+const rtfRow = (cells) => `\\trowd\\irow1${cells.map((_, index) => `\\clvertalt\\cellx${(index + 1) * 900}`).join('')}\r\n\\pard\\plain \\ltrpar\\intbl ${cells.map((cell) => `{\\rtlch\\fcs1 \\af1 \\insrsid123 ${cell}}{\\insrsid9 \\cell }`).join('')}\\pard\\plain \\ltrpar\\intbl {\\insrsid9 \\trowd\\irow1\\row }`;
+const sheet = (title, rows, name) => new File([[
+  '{\\rtf1\\ansi\\ansicpg1252\\uc1{\\fonttbl{\\f0\\froman{\\*\\panose 0202}Times New Roman;}}{\\stylesheet{\\s0 Normal;}}',
+  '{\\info{\\author Someone Private}{\\title DM020 99 / 99}}{\\*\\themedata 504b0304}{\\header Example Surgery\\par}',
+  ...[[title], ['', 'Count', 'Minimum Percentage', 'Target Percentage', 'Actual Percentage', 'Points'], ['Clinical indicators'], ...rows].map(rtfRow),
+  '\\pard\\plain\\par}',
+].join('\r\n')], name);
+const todaySheet = (asthma = '180 / 200') => sheet('QOF Contract Summary How am I Driving?', [
+  ['Asthma'], ['AST015 - Review, plan & number', asthma, '45 %', '70 %', '90.0 %', '20 / 20'], ['ASTREG - Asthma register', '1,250', '', '', '13.7 %', '0 / 0'],
+  ['Asthma Total', '', '', '', '', '20 / 20'], ['Total Points', '', '', '', '', '480.2 / 582'],
+], 'GMSContractResults.rtf');
+const yearEndSheet = () => sheet('QOF Contract Summary for End Of Financial Year', [
+  ['Asthma'], ['AST0}{\\b 15 - Review, plan & number', '1,010 / 2,020', '45 %', '70 %', '50.0 %', '4 / 20'], ['ASTREG - Asthma register', '1,250', '', '', '13.7 %', '0 / 0'],
+  ['BP - BP Register', '9,001', '', '', '98.9 %', '0 / 0'], ['Asthma Total', '', '', '', '', '4 / 20'], ['Total Points', '', '', '', '', '410.7 / 582'],
+], 'GMSContractResultsEofy.rtf');
+
+test('rich text becomes rows, without fonts, headers or document details', () => {
+  assert.deepEqual(rtfRows('{\\rtf1{\\info{\\author Name}}\\pard Title\\tab \\\'a35\\par \\trowd\\pard\\intbl A\\u8211?B\\cell one\\par two\\cell\\row\\pard {\\*\\unknown gone}\\{end\\}\\par}'), [
+    ['Title', '£5'], ['A–B', 'one two'], ['{end}'],
+  ]);
+});
+
+test('SystmOne’s summary sheets are read, and headings and totals aren’t reported as problems', async () => {
+  const result = await importQofFile(yearEndSheet(), 9100);
+  assert.equal(result.sheet, 'yearEnd');
+  assert.deepEqual(result.indicators.AST015, { numerator: 1010, denominator: 2020, percentage: 50, from: ['AST015'] });
+  assert.deepEqual(result.registers, { AST: { count: 1250 } });
+  assert.deepEqual(result.headline, { points: 410.7, maximumPoints: 582 });
+  assert.equal(result.today, null);
+  assert.deepEqual(result.ignored.map((item) => item.label), ['BP - BP Register']);
+  assert.equal((await importQofFile(todaySheet(), 9100)).sheet, 'today');
+});
+
+test('with both sheets, 31 March is what counts, whichever is chosen first', async () => {
+  for (const files of [[todaySheet(), yearEndSheet()], [yearEndSheet(), todaySheet()]]) {
+    const result = await importQofFiles(files, 9100);
+    assert.equal(result.sheet, 'yearEnd');
+    assert.equal(result.indicators.AST015.percentage, 50);
+    assert.equal(result.headline.points, 410.7);
+    assert.equal(result.today.points, 480.2);
+  }
+  await assert.rejects(importQofFiles([todaySheet(), todaySheet('100 / 200')], 9100), { code: 'conflict' });
+});
+
+test('files that cover different things are joined, but never guessed between', async () => {
+  const achievement = csv('Indicator,Numerator,Denominator\nDM020,30,60');
+  const prevalence = csv('Disease,Count\nAsthma,400', 'prevalence.csv');
+  const result = await importQofFiles([achievement, prevalence], 9000);
+  assert.equal(result.indicators.DM020.percentage, 50);
+  assert.deepEqual(result.registers, { AST: { count: 400 } });
+  assert.equal(result.used.length, 2);
+  await assert.rejects(importQofFiles([achievement, csv('Indicator,Numerator,Denominator\nDM020,31,60')], 9000), (error) => error.code === 'conflict' && /DM020/.test(error.message));
+});
+
+test('a Word document gets told how to save itself', async () => {
+  await assert.rejects(importQofFile(csv('PK', 'GMSContractResults.docx'), 9000), (error) => error.code === 'wrong-type' && /Rich Text Format/.test(error.message));
+  await assert.rejects(importQofFile(csv('not rich text', 'GMSContractResults.rtf'), 9000), (error) => error.code === 'wrong-type' && /Rich Text Format/.test(error.message));
+});
+
 let store;
 beforeEach(() => {
   store = new Map();
@@ -140,6 +202,20 @@ test('a second upload updates what it mentions and keeps what it does not', () =
   assert.deepEqual(Object.keys(second.indicators), ['DM020', 'AF006']);
   assert.equal(second.registers.DM.count, 5);
   assert.equal(second.upload.at, '2026-11-01T09:00:00.000Z');
+});
+
+test('SystmOne’s sheets can be added one at a time, in either order', async () => {
+  const [today, yearEnd] = [await importQofFile(todaySheet(), 9100), await importQofFile(yearEndSheet(), 9100)];
+  for (const [first, second] of [[today, yearEnd], [yearEnd, today]]) {
+    const record = applyUpload(applyUpload(emptyRecord(), first, '2026-12-01T09:00:00.000Z'), second, '2026-12-01T09:05:00.000Z');
+    assert.equal(record.indicators.AST015.percentage, 50);
+    assert.equal(record.upload.sheet, 'yearEnd');
+    assert.equal(record.upload.today.points, 480.2);
+  }
+  // A sheet from another day is a new position, not the other half of a pair.
+  const later = applyUpload(applyUpload(emptyRecord(), yearEnd, '2026-12-01T09:00:00.000Z'), today, '2027-01-04T09:00:00.000Z');
+  assert.equal(later.upload.sheet, 'today');
+  assert.equal(later.indicators.AST015.percentage, 90);
 });
 
 test('a new QOF year starts without last year’s figures but keeps the team', () => {

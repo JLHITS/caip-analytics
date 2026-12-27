@@ -1,17 +1,58 @@
 import { useRef, useState } from 'react';
 import { CheckCircle2, FileUp, Loader2, ShieldCheck } from 'lucide-react';
-import { QofFileError, importQofFile } from '../../utils/qof/upload';
+import summarySheetsButton from '../../assets/systmone-print-summary-sheets.webp';
+import { QofFileError, importQofFiles } from '../../utils/qof/upload';
+import { keepsYearEnd } from '../../utils/qof/storage';
 import { FocusPreview } from './Focus';
 import { Dialog, Explain, NumberField } from './parts';
 import { count, day, percent, plural, points } from './format';
 
-function Preview({ result, fileName, listSize, onUse, onCancel }) {
+/** SystmOne's two sheets give different totals, so say which one is used and why. */
+function SheetNote({ result, kept }) {
+  const { sheet, headline, today } = result;
+  if (kept) return <p>You’ve already added today’s 31 March sheet, so its results stay in use. This adds the total for today.</p>;
+  if (sheet === 'yearEnd') {
+    return (
+      <p>If nothing more is recorded, SystmOne puts you on <strong>{headline ? `${points(headline.points)} of ${points(headline.maximumPoints)} points` : 'these results'}</strong> on 31 March. {today
+        ? `Today it’s ${points(today.points)}, but some of those checks will be out of date by then. `
+        : ''}QOF is scored on 31 March, so that’s what we’ll plan from.</p>
+    );
+  }
+  if (sheet === 'today') {
+    return (
+      <p className="qof-notice">This sheet scores you as if the year ended today{headline && `: ${points(headline.points)} of ${points(headline.maximumPoints)} points`}. Some of those checks will be out of date by 31 March, so your gaps will look smaller than they are. For the right list, add <b>GMSContractResultsEofy</b> as well.</p>
+    );
+  }
+  return headline && <p>The report’s own total is {points(headline.points)} of {points(headline.maximumPoints)} points.</p>;
+}
+
+function SystmOneSteps() {
+  return (
+    <section className="qof-steps">
+      <h3>SystmOne</h3>
+      <ol>
+        <li>Open <b>Reporting</b>, then <b>QOF Indicators</b>.</li>
+        <li>Press <b>Print QOF Summary Sheets</b>, at the top left.</li>
+        <li>You’ll get two files. Save them both, then add them here together.</li>
+      </ol>
+      <div className="qof-shot">
+        <div>
+          <img src={summarySheetsButton} width="640" height="246" alt="SystmOne’s QOF screen, with the Print QOF Summary Sheets button highlighted at the top left, under the toolbar." />
+          <span aria-hidden="true" />
+        </div>
+      </div>
+      <p><b>GMSContractResults</b> is where you stand today. <b>GMSContractResultsEofy</b> is where you’d be on 31 March if nothing more was recorded. If you only add one, add Eofy.</p>
+    </section>
+  );
+}
+
+function Preview({ result, names, kept, listSize, onUse, onCancel }) {
   const registers = result.used.filter((item) => item.kind === 'register');
   const indicators = result.used.filter((item) => item.kind === 'indicator');
   return (
     <div className="qof-preview">
-      <p><strong>{fileName}</strong> has {[indicators.length && plural(indicators.length, 'result'), registers.length && plural(registers.length, 'register')].filter(Boolean).join(' and ')} we can use.</p>
-      {result.headline && <p>The report’s own total is {points(result.headline.points)} of {points(result.headline.maximumPoints)} points.</p>}
+      <p><strong>{names.length === 1 ? names[0] : `Your ${names.length} files`}</strong> {names.length === 1 ? 'has' : 'have'} {[indicators.length && plural(indicators.length, 'result'), registers.length && plural(registers.length, 'register')].filter(Boolean).join(' and ')} we can use.</p>
+      <SheetNote result={result} kept={kept} />
       {result.rounded && <p>Some registers were worked out from a rounded percentage of your {count(listSize)} patients, so they may be a few patients out.</p>}
       <details open={result.used.length <= 6}>
         <summary>See what will be loaded</summary>
@@ -46,17 +87,19 @@ export default function YourFigures({ model, record, focus, update, onUpload, on
   const registers = Object.keys(record.registers).length;
   const hasOwn = results > 0 || registers > 0;
 
-  const read = async (file) => {
-    if (!file) return;
+  const read = async (list) => {
+    const files = [...list];
+    if (files.length === 0) return;
     setBusy(true);
     setError('');
     setDone('');
     setJustLoaded(false);
     setPreview(null);
     try {
-      setPreview({ result: await importQofFile(file, model.listSize), fileName: file.name });
+      const result = await importQofFiles(files, model.listSize);
+      setPreview({ result, names: files.map((file) => file.name), kept: keepsYearEnd(record, result, new Date().toISOString()) });
     } catch (failure) {
-      setError(failure instanceof QofFileError ? failure.message : 'This file couldn’t be opened. Save it again as CSV or Excel and retry.');
+      setError(failure instanceof QofFileError ? failure.message : 'This file couldn’t be opened. Save it again as RTF, CSV or Excel and retry.');
     }
     setBusy(false);
     if (input.current) input.current.value = '';
@@ -78,19 +121,22 @@ export default function YourFigures({ model, record, focus, update, onUpload, on
           <label className="qof-drop" data-dragging={dragging || undefined}
             onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
             onDragLeave={() => setDragging(false)}
-            onDrop={(event) => { event.preventDefault(); setDragging(false); read(event.dataTransfer.files[0]); }}>
-            <input ref={input} type="file" accept=".csv,.txt,.tsv,.xlsx,.xls,.xlsm" className="sr-only" disabled={busy} onChange={(event) => read(event.target.files[0])} />
+            onDrop={(event) => { event.preventDefault(); setDragging(false); read(event.dataTransfer.files); }}>
+            <input ref={input} type="file" multiple accept=".rtf,.doc,.csv,.txt,.tsv,.xlsx,.xls,.xlsm" className="sr-only" disabled={busy} onChange={(event) => read(event.target.files)} />
             {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileUp aria-hidden="true" />}
-            <span><strong>{busy ? 'Reading your file' : 'Choose a file'}</strong> or drop it here. CSV or Excel.</span>
+            <span><strong>{busy ? 'Reading your files' : 'Choose your files'}</strong> or drop them here. RTF, CSV or Excel.</span>
           </label>
           {error && <p className="qof-notice" role="alert">{error}</p>}
           {done && <p className="qof-done" role="status"><CheckCircle2 size={17} aria-hidden="true" /> {done}</p>}
           {justLoaded && focus?.first && <FocusPreview focus={focus} onOpen={onFocus} />}
-          <p className="qof-safe"><ShieldCheck size={16} aria-hidden="true" /> The file is read in your browser and isn’t uploaded. Use reports with totals only. Patient lists are refused.</p>
-          <Explain title="Which report do I need?">
-            <p><strong>SystmOne:</strong> open the QOF screen, right-click the list of indicators and save the table as CSV. The Prevalence screen works in the same way.</p>
-            <p><strong>EMIS and others:</strong> export the QOF achievement report to CSV or Excel. It needs a column with indicator codes, such as DM020, and either patient numbers or a percentage.</p>
-            <p>Reports that still use last year’s codes are matched to this year’s where there’s a true replacement.</p>
+          <p className="qof-safe"><ShieldCheck size={16} aria-hidden="true" /> Files are read in your browser and aren’t uploaded. Use reports with totals only. Patient lists are refused.</p>
+          <Explain title="Which report do I need?" open={!hasOwn}>
+            <SystmOneSteps />
+            <section className="qof-steps">
+              <h3>EMIS and others</h3>
+              <p>Export the QOF achievement report to CSV or Excel. It needs a column with indicator codes, such as DM020, and either patient numbers or a percentage.</p>
+              <p>Reports that still use last year’s codes are matched to this year’s where there’s a true replacement.</p>
+            </section>
           </Explain>
           <div className="qof-dialog-section">
             <NumberField label={`List size (${model.index.listMonth.label}: ${count(model.practice.listSize)})`} value={record.listSize} placeholder={count(model.practice.listSize)} min={1} max={200000} width="120px"

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { FOCUS_GROUPS, buildFocus, topFocus } from '../src/utils/qof/focus.js';
 import { buildModel } from '../src/utils/qof/model.js';
-import { shareBuilt, yearPosition } from '../src/utils/qof/pace.js';
+import { comparePace, shareBuilt, yearPosition } from '../src/utils/qof/pace.js';
 import { achievementTable } from '../src/utils/qof/exports.js';
 import { emptyRecord } from '../src/utils/qof/storage.js';
 import { directory, loadPractice } from './helpers/qofData.js';
@@ -23,6 +23,17 @@ function report(odsCode, push = () => 1, date = CHRISTMAS) {
   });
   return buildModel({ ...source, saved: { ...emptyRecord(), indicators } });
 }
+
+test('a sheet that scores today as year end is compared with a whole year, not part of one', () => {
+  const model = report('A81001');
+  const asToday = { ...model, saved: { ...model.saved, upload: { sheet: 'today' } } };
+  const expected = (one, code) => comparePace(one, CHRISTMAS).rows.find((row) => row.code === code).expectedPercentage;
+  const finish = model.byCode.get('AST015').lastPercentage;
+  assert.ok(expected(model, 'AST015') < finish);
+  assert.equal(expected(asToday, 'AST015'), finish);
+  const behind = (one) => buildFocus(one, CHRISTMAS).lists.find((list) => list.key === 'behind').rows.length;
+  assert.ok(behind(asToday) > behind(model));
+});
 
 test('nothing is highlighted until a practice adds its own report', () => {
   const source = loadPractice('A81001');

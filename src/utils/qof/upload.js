@@ -5,6 +5,7 @@
  */
 import Papa from 'papaparse';
 import { INDICATOR_BY_CODE, PREVIOUS_PAYS, REGISTERS, SUCCESSOR_BY_CODE } from './rules.js';
+import { isRtf, rtfRows } from './rtf.js';
 
 const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
 const lower = (value) => clean(value).toLowerCase();
@@ -91,10 +92,24 @@ export function assertNoPatients(rows) {
   }
 }
 
+/**
+ * SystmOne prints two sheets that look the same but mean different things:
+ *   today    "How am I driving?" scores the practice as if the year ended today
+ *   yearEnd  where it would stand on 31 March if nothing more was recorded
+ * QOF is scored on 31 March, so the second is the one to plan from.
+ */
+const SHEETS = Object.freeze({ today: /how am i driving/i, yearEnd: /contract summary for end of/i });
+const sheetIn = (rows) => {
+  const top = rows.slice(0, 10).flat().map(clean).join(' ');
+  return Object.keys(SHEETS).find((key) => SHEETS[key].test(top)) || null;
+};
+
 /** Finds the heading row: exports often start with a title and a run date. */
 function splitHeadings(rows) {
   const isHeading = (row) => {
     const cells = row.map(lower).filter(Boolean);
+    // SystmOne's summary sheets leave the first heading blank.
+    if (cells.filter((cell) => /^(count|points|(minimum|target|actual) percentage)$/.test(cell)).length >= 3) return true;
     return cells.length >= 2 && cells.some((cell) => /^(item|indicator|indicator code|code|area|domain|disease|register|name|description)\b/.test(cell))
       && cells.some((cell) => /count|patients|points|percent|%|prevalence|achiev|numerator|denominator|register|rate|size/.test(cell));
   };
@@ -150,9 +165,9 @@ const registerCode = (row) => {
   return cell.split(/\s*[-–:]\s*|\s+/)[0].toUpperCase().replace(/_/g, '');
 };
 
-/** The total the clinical system prints itself, e.g. "nGMS Reports … 287.6 / 582". */
+/** The total the clinical system prints itself, e.g. "nGMS Reports … 287.6 / 582" or "Total Points … 410.7 / 582". */
 function headlineIn(row, headings) {
-  if (!row.some((cell) => lower(cell) === 'ngms reports')) return null;
+  if (!row.some((cell) => ['ngms reports', 'total points'].includes(lower(cell)))) return null;
   const column = headings.findIndex((heading) => /^points$/.test(heading));
   return (column >= 0 ? toFraction(row[column]) : null) || row.map(toFraction).find(Boolean) || null;
 }
@@ -164,7 +179,7 @@ function headlineIn(row, headings) {
 export function interpretQofRows(rows, listSize) {
   assertNoPatients(rows);
   const { headings, body } = splitHeadings(rows.filter((row) => row.some((cell) => clean(cell))));
-  const notCounts = /points|target|threshold|lower|upper|range|national|england|average|maximum|missing|value|£/;
+  const notCounts = /points|target|minimum|threshold|lower|upper|range|national|england|average|maximum|missing|value|£/;
   const columns = {
     numerator: columnsWhere(headings, /numerator|^achieved( patients| count)?$|patients achieved/, notCounts),
     denominator: columnsWhere(headings, /denominator|^eligible|^total( patients)?$/, notCounts),
@@ -184,12 +199,14 @@ export function interpretQofRows(rows, listSize) {
 
   body.forEach((row) => {
     const label = row.map(clean).find(Boolean);
-    if (!label) return;
+    // A row with one merged cell is a section heading, not a result.
+    if (!label || row.length === 1) return;
     const total = headlineIn(row, headings);
     if (total) {
       headline = { points: total.numerator, maximumPoints: total.denominator };
       return;
     }
+    if (/ total$/i.test(label)) return;
 
     const prefix = registerCode(row);
     const register = REGISTER_CODES[prefix];
@@ -257,7 +274,7 @@ export function interpretQofRows(rows, listSize) {
     if (row.filter((cell) => clean(cell)).length > 1) ignored.push({ label, reason: 'Not recognised' });
   });
 
-  return { registers, ...mergeIndicators(found, used, ignored), headline, used, ignored, rounded };
+  return { registers, ...mergeIndicators(found, used, ignored), headline, sheet: sheetIn(rows), used, ignored, rounded };
 }
 
 /** This year's code wins. Older codes are pooled into the indicator that replaced them. */
@@ -311,7 +328,7 @@ const readText = (file) => file.arrayBuffer().then((buffer) => {
 
 export const MAXIMUM_FILE_BYTES = 5 * 1024 * 1024;
 
-/** @returns rows from a CSV or Excel file */
+/** @returns rows from an RTF, CSV or Excel file */
 export async function readQofFile(file) {
   if (file.size > MAXIMUM_FILE_BYTES) throw new QofFileError('too-large', 'This file is over 5 MB. A QOF report is much smaller, so check you picked the right one.');
   if (/\.(xlsx|xls|xlsm)$/i.test(file.name)) {
@@ -321,15 +338,59 @@ export async function readQofFile(file) {
     // A workbook can open on a cover sheet, so take the sheet with the most rows.
     return sheets.reduce((longest, rows) => (rows.length > longest.length ? rows : longest), []);
   }
-  if (!/\.(csv|txt|tsv)$/i.test(file.name)) throw new QofFileError('wrong-type', 'Use a CSV or Excel file.');
+  if (!/\.(rtf|doc|csv|txt|tsv)$/i.test(file.name)) {
+    throw new QofFileError('wrong-type', /\.docx$/i.test(file.name)
+      ? 'This was saved as a Word document. In Word, choose Save As, pick Rich Text Format (.rtf) and add that file instead.'
+      : 'Use an RTF, CSV or Excel file.');
+  }
   const text = (await readText(file)).replace(/^\uFEFF/, '');
+  if (isRtf(text)) return rtfRows(text);
+  if (/\.(rtf|doc)$/i.test(file.name)) {
+    throw new QofFileError('wrong-type', 'This isn’t a Rich Text file. In Word, choose Save As, pick Rich Text Format (.rtf) and add that file instead.');
+  }
   return Papa.parse(text, { skipEmptyLines: true }).data;
 }
 
-export async function importQofFile(file, listSize) {
+async function importOne(file, listSize) {
   const result = interpretQofRows(await readQofFile(file), listSize);
   if (Object.keys(result.registers).length === 0 && Object.keys(result.indicators).length === 0) {
-    throw new QofFileError('not-recognised', 'No QOF indicators or registers were found. The file needs indicator codes such as DM020, or register names such as Diabetes, with counts or percentages.');
+    throw new QofFileError('not-recognised', `No QOF indicators or registers were found in ${file.name}. The file needs indicator codes such as DM020, or register names such as Diabetes, with counts or percentages.`);
   }
   return result;
+}
+
+/** Joins files that cover different things, such as achievement and prevalence. Never picks between two answers. */
+function joinReports(reports) {
+  const joined = { ...reports[0], registers: {}, indicators: {}, used: [], ignored: reports.flatMap((report) => report.ignored) };
+  reports.forEach((report) => {
+    const clash = Object.entries(report.indicators).find(([code, item]) => joined.indicators[code] && joined.indicators[code].percentage !== item.percentage)
+      || Object.entries(report.registers).find(([key, item]) => joined.registers[key] && joined.registers[key].count !== item.count);
+    if (clash) {
+      throw new QofFileError('conflict', `These files give different figures for ${REGISTERS[clash[0]]?.name || clash[0]}. Add the newest one on its own.`);
+    }
+    Object.assign(joined.indicators, report.indicators);
+    Object.assign(joined.registers, report.registers);
+    const listed = new Set(joined.used.map((item) => item.kind + item.name));
+    joined.used.push(...report.used.filter((item) => !listed.has(item.kind + item.name)));
+  });
+  return {
+    ...joined,
+    headline: reports.map((report) => report.headline).find(Boolean) || null,
+    rounded: reports.some((report) => report.rounded),
+  };
+}
+
+/**
+ * Reads one or more files chosen together. With both SystmOne sheets, results
+ * come from the 31 March one and `today` keeps the other's total for comparison.
+ */
+export async function importQofFiles(files, listSize) {
+  const reports = await Promise.all([...files].map((file) => importOne(file, listSize)));
+  const todays = reports.filter((report) => report.sheet === 'today');
+  const yearEnds = reports.filter((report) => report.sheet === 'yearEnd');
+  if (todays.length > 1 || yearEnds.length > 1) {
+    throw new QofFileError('conflict', 'Two of these files are the same kind of SystmOne sheet. Add one GMSContractResults and one GMSContractResultsEofy, printed on the same day.');
+  }
+  const result = joinReports(yearEnds.length > 0 ? reports.filter((report) => report.sheet !== 'today') : reports);
+  return { ...result, sheet: yearEnds[0]?.sheet || todays[0]?.sheet || null, today: todays[0]?.headline || null };
 }

@@ -33,7 +33,8 @@ Addresses can be shared: `/qof-compass/A81001/prevalence`. Parsing is in
 | `src/utils/qof/income.js` | Aspiration, balancing payment and point values |
 | `src/utils/qof/pace.js`, `team.js`, `pcn.js` | Progress through the year, staffing and network views |
 | `src/utils/qof/focus.js` | “Focus on these first”, once a report has been added |
-| `src/utils/qof/upload.js` | Reads CSV and Excel reports in the browser |
+| `src/utils/qof/upload.js` | Reads SystmOne’s summary sheets, and CSV and Excel reports, in the browser |
+| `src/utils/qof/rtf.js` | Gets the tables out of a Rich Text Format file |
 | `src/utils/qof/storage.js` | Saves a practice’s own figures in this browser |
 | `src/data/qofRepository.js` | Loads and checks the published data |
 | `src/components/qof/` | The screens |
@@ -104,6 +105,27 @@ Three rules stop the list misleading people:
 
 The same order is used in the one-page summary and the Achievement export.
 
+## SystmOne’s summary sheets
+
+**Print QOF Summary Sheets**, on SystmOne’s QOF Indicators screen, makes two RTF
+files. They look the same but answer different questions, and only the title inside
+tells them apart:
+
+| File | Title | What it shows |
+| --- | --- | --- |
+| `GMSContractResults` | How am I Driving? | The score if the year ended today |
+| `GMSContractResultsEofy` | End Of Financial Year | The score on 31 March if nothing more is recorded |
+
+QOF is scored on 31 March, so the second is the one the tool plans from. When both
+are added, in either order or one at a time on the same day, the first only supplies
+today’s total. If the first is added on its own, the tool says that gaps will look
+smaller than they are, and compares it with last year’s finish instead of with the
+same stage. Progress charts never mix the two.
+
+In December 2026 both sheets from a real practice were checked: all 43 thresholds
+and every indicator’s points matched this tool. Real sheets are never committed;
+the tests make their own.
+
 ## Finding missing patients
 
 The default comparison is the 100 practices most like this one, by share of
@@ -170,4 +192,5 @@ results are dropped and the team plan is kept.
 
 The video guide shows the 2026/27 rules with a made-up practice, Example Surgery.
 Replace the film when the screens, thresholds or dates it shows change. Keep the
-captions, chapter times and transcript in step with it.
+captions, chapter times and transcript in step with it. Chapter 4 still shows
+SystmOne’s older CSV route, which works, rather than the summary sheets.

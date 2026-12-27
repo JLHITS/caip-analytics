@@ -7,12 +7,12 @@ import GuideLink from '../guides/GuideLink';
 import ToolHeading from '../ui/ToolHeading';
 import { loadQofPractice } from '../../data/qofRepository';
 import { BASIS, buildModel, buildPrevalence } from '../../utils/qof/model';
-import { QOF_YEAR, ROLES } from '../../utils/qof/rules';
+import { QOF_YEAR, REGISTER_KEYS, ROLES } from '../../utils/qof/rules';
 import { buildFocus } from '../../utils/qof/focus';
 import { yearPosition } from '../../utils/qof/pace';
 import { planTeam } from '../../utils/qof/team';
 import {
-  addSnapshot, applyUpload, clearRecord, emptyRecord, lastPractice, loadRecord, rememberPractice, saveRecord,
+  addSnapshot, applyUpload, clearRecord, emptyRecord, keepsYearEnd, lastPractice, loadRecord, rememberPractice, saveRecord,
 } from '../../utils/qof/storage';
 import {
   achievementTable, downloadCsv, downloadWorkbook, fileName, pointValueTable, prevalenceTable, teamTable,
@@ -62,7 +62,7 @@ function Start({ bookmarks, onSelect }) {
         <li><ClipboardCheck aria-hidden="true" /><strong>Starts with your results</strong>
           Every practice’s published QOF results are already here, scored against the {QOF_YEAR.label} rules.</li>
         <li><FileSpreadsheet aria-hidden="true" /><strong>Add this year’s report</strong>
-          Load a QOF export from your clinical system to see where you stand today.</li>
+          Load a QOF report from SystmOne, EMIS or another system to see where you stand.</li>
         <li><UsersRound aria-hidden="true" /><strong>Stays with you</strong>
           Files are read in your browser and never uploaded. Use totals only, never patient lists.</li>
       </ul>
@@ -94,8 +94,13 @@ function Basis({ model, record, onEdit }) {
   const registers = Object.keys(record.registers).length;
   let text = `These are your published ${model.index.years.at(-1).label} results, scored with this year’s rules.`;
   if (own > 0 || registers > 0) {
+    const from = uploaded ? `from your report of ${day(uploaded.at)}` : 'entered by you';
     const parts = [own > 0 && `${count(own)} of ${count(model.indicators.length)} results`, registers > 0 && `${count(registers)} ${registers === 1 ? 'register' : 'registers'}`].filter(Boolean);
-    text = `${parts.join(' and ')} ${uploaded ? `from your report of ${day(uploaded.at)}` : 'entered by you'}. The rest are ${model.hasPublished ? 'your published results' : BASIS.england.label.toLowerCase()}.`;
+    text = own === model.indicators.length && registers === REGISTER_KEYS.length
+      ? `All ${count(own)} results and ${count(registers)} registers are ${from}.`
+      : `${parts.join(' and ')} ${from}. The rest are ${model.hasPublished ? 'your published results' : BASIS.england.label.toLowerCase()}.`;
+    if (own > 0 && uploaded?.sheet === 'yearEnd') text += ' They show where you’d be on 31 March if nothing more was recorded.';
+    if (own > 0 && uploaded?.sheet === 'today') text += ' They show today’s position, so some gaps will be bigger by 31 March.';
   } else if (!model.hasPublished) {
     text = 'This practice has no published results yet, so these are England averages. Add your own figures to make them yours.';
   }
@@ -199,12 +204,13 @@ export default function QofCompass({ bookmarks = [], onBookmarksChange, today: f
     const at = new Date().toISOString();
     update((previous) => {
       const next = applyUpload(previous, result, at);
-      if (Object.keys(result.indicators).length === 0) return next;
+      if (Object.keys(result.indicators).length === 0 || keepsYearEnd(previous, result, at)) return next;
       const rows = buildModel({ ...source, saved: next }).indicators.filter((row) => row.basis === 'yours');
       return {
         ...next,
         snapshots: addSnapshot(previous.snapshots, {
           at,
+          sheet: result.sheet,
           points: rows.reduce((sum, row) => sum + row.earned, 0),
           of: rows.reduce((sum, row) => sum + row.points, 0),
           results: Object.fromEntries(rows.map((row) => [row.code, Math.round(row.percentage * 10) / 10])),

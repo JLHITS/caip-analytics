@@ -109,8 +109,14 @@ export function addSnapshot(snapshots, snapshot) {
     .slice(-MAXIMUM_SNAPSHOTS);
 }
 
+/** SystmOne's two sheets may be added one at a time. The 31 March one stays in use whichever comes last. */
+export const keepsYearEnd = (record, result, at) => result.sheet === 'today'
+  && record.upload?.sheet === 'yearEnd' && record.upload.at?.slice(0, 10) === at.slice(0, 10);
+
 /** Folds an uploaded file into the record. Figures the file does not mention are kept. */
 export function applyUpload(record, result, at) {
+  if (keepsYearEnd(record, result, at)) return { ...record, upload: { ...record.upload, today: result.today } };
+  const sameDay = record.upload?.at?.slice(0, 10) === at.slice(0, 10);
   const stamp = (items) => Object.fromEntries(
     Object.entries(items).map(([key, item]) => [key, { ...item, source: 'upload', at }]),
   );
@@ -119,7 +125,10 @@ export function applyUpload(record, result, at) {
     registers: { ...record.registers, ...stamp(result.registers) },
     indicators: { ...record.indicators, ...stamp(result.indicators) },
     upload: Object.keys(result.indicators).length > 0
-      ? { at, headline: result.headline, indicators: Object.keys(result.indicators) }
+      ? {
+        at, headline: result.headline, indicators: Object.keys(result.indicators),
+        sheet: result.sheet || null, today: result.today || (sameDay && record.upload.today) || null,
+      }
       : record.upload,
   };
 }

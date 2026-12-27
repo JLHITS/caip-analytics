@@ -37,16 +37,23 @@ export function shareBuilt(indicator, fraction) {
 }
 
 /**
+ * SystmOne's "How am I driving?" sheet scores the practice as if the year ended
+ * today, so it is compared with last year's finish, not with part of it.
+ */
+export const fractionShown = (model, fraction) => (model.saved?.upload?.sheet === 'today' ? 1 : fraction);
+
+/**
  * Compares the practice's uploaded figures with last year's finish at the same
  * stage. Vaccinations are left out: they follow birth cohorts, not the calendar.
  */
 export function comparePace(model, date) {
   const position = yearPosition(date);
+  const fraction = fractionShown(model, position.fraction);
   const rows = model.indicators
     .filter((row) => row.basis === 'yours' && !row.cohort)
     .map((row) => {
       const finish = row.lastPercentage ?? row.england;
-      const share = shareBuilt(row, position.fraction);
+      const share = shareBuilt(row, fraction);
       const expectedPercentage = finish * share;
       const expected = pointsFor(row.points, expectedPercentage, row.lower, row.upper);
       return {

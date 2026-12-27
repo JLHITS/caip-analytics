@@ -7,7 +7,7 @@
  *   big     the most money that carrying on as usual won't bring in
  * Anything likely to reach full points by itself is left off and counted.
  */
-import { yearPosition, shareBuilt } from './pace.js';
+import { fractionShown, shareBuilt, yearPosition } from './pace.js';
 import { clamp, pointsFor } from './money.js';
 
 /** Fewer results than this is a correction or two, not a report. */
@@ -53,7 +53,7 @@ function outlook(row, fraction) {
 export function buildFocus(model, date) {
   const own = model.indicators.filter((row) => row.basis === 'yours');
   if (own.length < FOCUS_MINIMUM) return null;
-  const { fraction } = yearPosition(date);
+  const fraction = fractionShown(model, yearPosition(date).fraction);
   const worthwhile = model.totals.maximumValue * WORTHWHILE;
   const groups = { quick: [], behind: [], big: [] };
   let onCourse = 0;

@@ -42,7 +42,7 @@ const report = (text, name = 'report.csv') => Object.assign(new File([text], nam
 const saved = () => JSON.parse(window.localStorage.getItem('caip-qof-compass:A81001'));
 const load = async (user, file) => {
   await user.click(screen.getAllByRole('button', { name: 'Add your figures' })[0]);
-  fireEvent.change(document.querySelector('.qof-dialog input[type=file]'), { target: { files: [file] } });
+  fireEvent.change(document.querySelector('.qof-dialog input[type=file]'), { target: { files: [file].flat() } });
 };
 
 describe('QOF Compass addresses', () => {
@@ -141,6 +141,38 @@ describe('QOF Compass', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(saved()).toBeNull();
     expect(document.querySelector('.qof-hero').textContent).toBe(before);
+  });
+
+  it('shows which SystmOne button to press, and plans from the 31 March sheet when given both', async () => {
+    const user = await open();
+    const sheet = (title, name, result, total) => report(`{\\rtf1\\ansi ${[
+      [title], ['', 'Count', 'Minimum Percentage', 'Target Percentage', 'Actual Percentage', 'Points'],
+      ['AST015 - Review', result, '45 %', '70 %', '', '20 / 20'], ['Total Points', '', '', '', '', `${total} / 582`],
+    ].map((row) => `\\trowd\\intbl ${row.map((cell) => `${cell}\\cell `).join('')}\\row`).join('\n')}}`, name);
+    const today = sheet('QOF Contract Summary How am I Driving?', 'GMSContractResults.rtf', '90 / 100', '480.2');
+    const yearEnd = sheet('QOF Contract Summary for End Of Financial Year', 'GMSContractResultsEofy.rtf', '60 / 100', '410.7');
+
+    await load(user, today);
+    const dialog = screen.getByRole('dialog', { name: 'Your figures' });
+    expect((await within(dialog).findByText(/as if the year ended today/)).textContent).toMatch(/add GMSContractResultsEofy as well/);
+    await user.click(within(dialog).getByRole('button', { name: 'Choose another file' }));
+    expect(within(dialog).getByRole('img', { name: /Print QOF Summary Sheets button highlighted/ })).toBeTruthy();
+    expect(dialog.querySelector('.qof-explain').open).toBe(true);
+
+    fireEvent.change(dialog.querySelector('input[type=file]'), { target: { files: [today, yearEnd] } });
+    expect((await within(dialog).findByText(/If nothing more is recorded/)).textContent).toMatch(/410\.7 of 582 points on 31 March\. Today it’s 480\.2/);
+    await user.click(within(dialog).getByRole('button', { name: 'Use these figures' }));
+    expect(saved().indicators.AST015.percentage).toBe(60);
+    expect(saved().upload).toMatchObject({ sheet: 'yearEnd', today: { points: 480.2 } });
+    expect(screen.getByText(/They show where you’d be on 31 March/)).toBeTruthy();
+    expect(screen.getByText(/SystmOne scores you at 480\.2 points today/)).toBeTruthy();
+
+    // Adding today's sheet afterwards must not undo that.
+    fireEvent.change(dialog.querySelector('input[type=file]'), { target: { files: [today] } });
+    expect(await within(dialog).findByText(/its results stay in use/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Use these figures' }));
+    expect(saved().indicators.AST015.percentage).toBe(60);
+    expect(saved().snapshots).toHaveLength(1);
   });
 
   it('refuses a patient list and saves nothing', async () => {
