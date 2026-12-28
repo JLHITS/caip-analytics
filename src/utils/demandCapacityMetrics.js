@@ -273,6 +273,11 @@ export function calculatePracticeMetrics(apptData, telephonyData, ocData, popula
     dnaPct,
     dnaRate: calculateDNARate(dna, totalAppts),
     missedCallPct,
+    // The rate across whichever practices reported, for views that state a
+    // PCN's coverage. Rankings, percentiles and AI use missedCallPct instead.
+    reportedMissedCallPct: hasTelephonyRecord && telephonyData.missedPct !== undefined
+      ? telephonyData.missedPct * 100
+      : null,
 
     // Mode Percentages
     faceToFacePct: totalAppts > 0 ? (faceToFace / totalAppts) * 100 : null,

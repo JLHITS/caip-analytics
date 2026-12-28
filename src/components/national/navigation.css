@@ -70,6 +70,8 @@
 .dc-identity h2 { font-size: clamp(22px, 2.1vw, 30px); letter-spacing: -.035em; font-weight: 720; line-height: 1.2; overflow-wrap: anywhere; }
 .dc-identity > div { margin-top: 7px; gap: 5px 12px; font-size: 12px; line-height: 1.45; color: #c1d2eb; flex-wrap: wrap; }
 .dc-identity span { gap: 5px; min-width: 0; }
+.dc-identity span button { text-decoration: underline; text-decoration-color: #ffffff59; text-underline-offset: 3px; text-align: left; }
+.dc-identity span button:hover { color: var(--aqua); text-decoration-color: currentColor; }
 .dc-identity span:first-child { font-weight: 650; color: #e1efff; }
 .dc-identity span + span { border-left: 1px solid #cbd5e1; padding-left: 12px; }
 .dc-calendar { grid-area: calendar; flex-wrap: wrap; justify-content: flex-end; max-width: 345px; }

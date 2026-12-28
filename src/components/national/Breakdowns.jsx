@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { ROLE_LABELS } from '../../utils/workforceSchema';
 import { summariseTimeOfDay } from '../../utils/telephonyTimeOfDay';
-import { colours, number, percentage } from './dashboardMetrics';
+import { colours, coverageLabel, number, percentage } from './dashboardMetrics';
 
 function Bars({ rows, total, digits = 0 }) {
   return (
@@ -59,7 +59,7 @@ export function WorkforceSummary({ point, onOpen }) {
       </div>
       {point.totalWte > 0 ? (
         <>
-          <div className="dc-staff-total"><strong>{number(point.totalWte, 2)}</strong> whole-time equivalents</div>
+          <div className="dc-staff-total"><strong>{number(point.totalWte, 2)}</strong> whole-time equivalents{point.staff?.partial && <small>{coverageLabel(point.staff)}</small>}</div>
           <div className="dc-staff-bar" aria-hidden="true">
             {groups.map(([label, value], i) => value > 0 && <div key={label} style={{ flex: value, background: colours[i] }} />)}
           </div>
@@ -104,7 +104,10 @@ export function RoleBreakdown({ record, month }) {
 export function CallPeriods({ point }) {
   const source = point.telephony?.timeOfDayData;
   const periods = summariseTimeOfDay(source);
-  if (!point.hasTelephonyData || !periods || (point.isPcnAggregate && source.practicesWithData < point.memberCount)) return null;
+  if (!point.hasCalls || !periods) return null;
+  const coverage = point.isPcnAggregate && coverageLabel({
+    practices: source.practicesWithData, of: point.memberCount, partial: source.practicesWithData < point.memberCount,
+  });
   return (
     <section className="dc-panel" aria-label="Call demand by time of day">
       <div className="dc-panel-head"><h3>Call demand by time of day</h3><p>{point.month}</p></div>
@@ -113,7 +116,7 @@ export function CallPeriods({ point }) {
         ['10am–6.30pm', periods.restOfCore.inbound],
         ['Outside core hours', periods.outsideCore.inbound],
       ]} />
-      <p className="dc-caption">Share of inbound calls across the whole day</p>
+      <p className="dc-caption">Share of inbound calls across the whole day{coverage && ` · ${coverage}`}</p>
     </section>
   );
 }

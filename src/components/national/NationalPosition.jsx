@@ -44,6 +44,7 @@ function Histogram({ row, value, entity }) {
         <span>{entity} <b>{format(value)}</b></span><span>Median <b>{format(midpoint)}</b></span>
       </div>
       <p>{number(bins[readout])} of {number(sorted.length)} {entity === 'PCN' ? 'PCNs' : 'practices'} in the {range} band</p>
+      {row.coverage && <p>Your figure covers {row.coverage}.{row.completePeers && ' Peers are PCNs where every practice reported.'}</p>}
     </>
   );
 }

@@ -28,12 +28,13 @@ export default function NationalBenchmarks({ section, point, rows, averages, onO
             </tr>
           </thead>
           <tbody>
-            {visible.map(({ key, label, digits, unit, position, midpoint }) => (
+            {visible.map(({ key, label, digits, unit, position, midpoint, coverage }) => (
               <tr key={key}>
                 <th scope="row">
                   <button type="button" onClick={() => onOpenMetric(key)} title={`View ${METRIC_SOURCES[key].label}`}>
                     {label} <ArrowUpRight size={13} aria-hidden="true" />
                   </button>
+                  {coverage && <small>{coverage}</small>}
                 </th>
                 <td><strong>{number(point[key], digits, unit)}</strong></td>
                 {hasPcn && <td data-label="PCN mean">{number(averages[key], digits, unit)}</td>}
@@ -58,6 +59,7 @@ export default function NationalBenchmarks({ section, point, rows, averages, onO
       )}
       <p className="dc-caption">
         Percentiles show the share of peers below this value. Higher is not always better. A dash means no comparable figure.
+        {visible.some(row => row.coverage && row.completePeers) && ' Call and online figures with gaps are compared with PCNs where every practice reported.'}
         {(overview || section === 'appointments') && ' Daily percentages use the registered list size. Demand contacts include inbound calls and medical online requests.'}
       </p>
     </section>

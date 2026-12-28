@@ -127,7 +127,7 @@ function LinePlot({ months, series, digits, label }) {
   );
 }
 
-export default function ActivityChart({ title, lines, history, loading }) {
+export default function ActivityChart({ title, lines, history, loading, coverage }) {
   const [mode, setMode] = useState(CHART_MODES[0]);
   const [table, setTable] = useState(false);
   const [hidden, setHidden] = useState([]);
@@ -189,6 +189,7 @@ export default function ActivityChart({ title, lines, history, loading }) {
             : table ? 'Select a series to hide its column.'
               : 'Select a series to hide it. Use the arrow keys on the chart to read each month.'}</p>
       )}
+      {!loading && hasValues && coverage && <p className="dc-caption dc-coverage">{coverage}</p>}
     </section>
   );
 }

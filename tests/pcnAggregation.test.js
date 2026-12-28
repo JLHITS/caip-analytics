@@ -163,6 +163,26 @@ test('telephony aggregation pools time-of-day figures, weighting rates by answer
   assert.equal(aggregateTelephonyRecord([members[2]]).timeOfDayData, null);
 });
 
+test('telephony aggregation keeps who reported, their patients and the published call outcomes', () => {
+  const a = { odsCode: 'A', inboundCalls: 100, answered: 70, missed: 10, endedDuringIVR: 15, callbackRequested: 5, listSize: 1000 };
+  const b = { odsCode: 'B', inboundCalls: 200, answered: 150, missed: 20, endedDuringIVR: 25, callbackRequested: 5, listSize: 3000 };
+  const agg = aggregateTelephonyRecord([a, null, b]);
+  assert.deepEqual(agg.memberOdsCodes, ['A', 'B']);
+  assert.equal(agg.listSize, 4000);
+  assert.equal(agg.endedDuringIVR, 40);
+  assert.equal(agg.callbackRequested, 10);
+
+  // Compact history has neither outcome, and one unknown list makes the total unknown.
+  const history = aggregateTelephonyRecord([a, { odsCode: 'C', inboundCalls: 50, answered: 40, missed: 5 }]);
+  assert.equal(history.listSize, null);
+  assert.equal('endedDuringIVR' in history, false);
+});
+
+test('OC aggregation lists each supplier once', () => {
+  const record = (odsCode, suppliers) => ({ odsCode, submissions: 10, listSize: 1000, suppliers });
+  assert.deepEqual(aggregateOCRecord([record('A', ['TPP']), record('B', ['TPP', 'ACCURX LIMITED']), record('C')]).suppliers, ['TPP', 'ACCURX LIMITED']);
+});
+
 test('OC aggregation sums submissions and recomputes per-1000 + clinical split', () => {
   const members = [
     { odsCode: 'A1', pcnCode: 'U00001', pcnName: 'P', submissions: 500, clinicalSubmissions: 300, adminSubmissions: 150, listSize: 5000 },

@@ -231,12 +231,22 @@ export function aggregateTelephonyRecord(members, meta = {}) {
   const present = (members || []).filter(Boolean);
   if (present.length === 0) return null;
   const c = sumKeys(present, ['inboundCalls', 'answered', 'missed']);
+  // Only the full monthly files carry these two outcomes.
+  const outcomes = ['endedDuringIVR', 'callbackRequested']
+    .filter((key) => present.every((m) => Number.isFinite(m[key])));
   return {
     odsCode: makePcnOdsCode(meta.pcnCode || present[0].pcnCode || ''),
     gpName: meta.pcnName || present[0].pcnName || '',
     pcnName: meta.pcnName || present[0].pcnName || '',
     isPcnAggregate: true,
     practicesWithData: present.length,
+    memberOdsCodes: present.map((m) => m.odsCode),
+    // Patients of the practices that reported. Rates for a PCN with gaps need
+    // this, not the whole PCN's list. Null if any reporting list is unknown.
+    listSize: present.every((m) => m.listSize > 0)
+      ? present.reduce((sum, m) => sum + m.listSize, 0)
+      : null,
+    ...sumKeys(present, outcomes),
     inboundCalls: c.inboundCalls,
     answered: c.answered,
     missed: c.missed,
@@ -267,6 +277,8 @@ export function aggregateOCRecord(members, meta = {}) {
     pcnName: meta.pcnName || present[0].pcnName || '',
     isPcnAggregate: true,
     practicesWithData: present.length,
+    memberOdsCodes: present.map((m) => m.odsCode),
+    suppliers: [...new Set(present.flatMap((m) => m.suppliers || []))],
     submissions,
     totalSubmissions: submissions,
     clinicalSubmissions: c.clinicalSubmissions,

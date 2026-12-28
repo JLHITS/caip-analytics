@@ -22,6 +22,7 @@ import Toast from './ui/Toast';
 import NationalLoader from './ui/NationalLoader';
 import NhsDataNotes from './ui/NhsDataNotes';
 import './national/navigation.css';
+import { coverageLabel, coverageOf } from './national/dashboardMetrics';
 import GuideLink from './guides/GuideLink';
 import AnalysisAtAGlance from './analysis/AnalysisAtAGlance';
 import PreviousAnalysisDialog from './analysis/PreviousAnalysisDialog';
@@ -61,6 +62,7 @@ import {
   buildPcnWorkforceRecord,
   calculateCaipPcnWorkforceMetrics,
   calculateCaipPracticeMetrics,
+  calculateCaipWorkforceMetrics,
   calculateNationalUrgency,
   collectPcnNationalArrays,
   collectPracticeNationalArrays,
@@ -82,6 +84,7 @@ import {
   MONTHS_NEWEST_FIRST,
 } from '../assets/appt/index.js';
 import { resolveTimeRangeMonths, snapshotMonthFor } from '../utils/nationalTimeRange';
+import { rememberView, startsInNewView } from '../utils/nationalView';
 import {
   PCN_ODS_PREFIX,
   buildPcnDirectory,
@@ -448,11 +451,13 @@ const NationalDemandCapacity = ({
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
 
   // Sub-tab navigation
-  // The redesigned dashboard is opt-in for this visit. Never persist it in a link
-  // or in the practice preferences shared with other tools.
-  const [newView, setNewView] = useState(false);
+  // The new view opens by default. Only choosing a view with the switch is remembered,
+  // on this device, and never in a link or in the preferences shared with other tools.
+  const [prefersNewView, setPrefersNewView] = useState(startsInNewView);
+  // Until something is selected, both views share the same starting page.
+  const newView = prefersNewView && Boolean(selectedPractice);
   const viewSwitchRef = useRef(null);
-  const [selectedTab, setSelectedTab] = useState('appointments');
+  const [selectedTab, setSelectedTab] = useState('overview');
   const [showFullData, setShowFullData] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
 
@@ -495,7 +500,8 @@ const NationalDemandCapacity = ({
   const analysisInfoRef = useRef(null);
   const [savedAnalysis, setSavedAnalysis] = useState(null);
   const [hasExistingAnalysis, setHasExistingAnalysis] = useState(false);
-  const section = selectedTab === 'analysis' && !hasExistingAnalysis
+  // The old view has no overview of its own. It starts on Appointments.
+  const section = selectedTab === 'overview' || (selectedTab === 'analysis' && !hasExistingAnalysis)
     ? (newView ? 'overview' : 'appointments') : selectedTab;
   const dashboardSection = newView && (section === 'overview' || (!showFullData && NHS_DATA_DATASETS.includes(section)));
   const activeSubTab = dashboardSection ? null : section;
@@ -1058,6 +1064,7 @@ const NationalDemandCapacity = ({
           appointmentRecord.listSize || null,
           month,
         )),
+        telephony: telephonyGap ? null : telephony,
         oc: ocGap ? null : oc,
         gaps: supplementalGaps,
       };
@@ -1294,6 +1301,7 @@ const NationalDemandCapacity = ({
 
       return {
         practice,
+        memberCount: data?.memberCount,
         metrics,
         telephony,
         oc,
@@ -1343,7 +1351,7 @@ const NationalDemandCapacity = ({
         case 'gpApptsPerCall':
           return row.metrics?.gpApptsPerCall;
         case 'missedCallPct':
-          return row.metrics?.missedCallPct;
+          return row.metrics?.reportedMissedCallPct;
         case 'ocRatePer1000':
           return row.oc?.ratePer1000;
         case 'clinicalOcPer1000':
@@ -1614,8 +1622,10 @@ const NationalDemandCapacity = ({
         gpName: appt?.gpName || ods,
         listSize,
         ...metrics,
+        hasStaffBreakdown: Boolean(appt?.staffBreakdown),
         telephony: tel,
         oc,
+        workforce: calculateCaipWorkforceMetrics(wf, selectedMonth),
         gpWte,
         patientsPerGpWte: gpWte > 0 && listSize > 0 ? listSize / gpWte : null,
       };
@@ -2275,6 +2285,9 @@ const NationalDemandCapacity = ({
           dataPoints.push({
             month, ...metricPoint.metrics,
             hasStaffBreakdown: Boolean(point.record.staffBreakdown),
+            memberCount: point.record.memberOdsCodes?.length,
+            telephony: metricPoint.telephony,
+            oc: metricPoint.oc,
             ocClinicalSubmissions: metricPoint.oc?.clinicalSubmissions,
             ocAdminSubmissions: metricPoint.oc?.adminSubmissions,
           });
@@ -2323,30 +2336,32 @@ const NationalDemandCapacity = ({
     });
   }, [historicalData, selectedPractice, timeRangeMonths]);
 
+  // Trends and forecasts of a PCN's missed calls say when practices are missing.
+  const telephonyCoverage = coverageOf(historicalData.at(-1)?.telephony, historicalData.at(-1)?.memberCount);
+  const telephonyCoverageNote = telephonyCoverage?.partial ? ` (${coverageLabel(telephonyCoverage)})` : '';
+
   const gpBandSeries = historicalData.length > 0
     ? historicalTimelineData
     : (practiceMetrics ? [{ month: selectedMonth, ...practiceMetrics }] : []);
 
   const switchView = (next) => {
     if (next === newView) return;
-    setNewView(next);
+    setPrefersNewView(next);
+    rememberView(next);
+    trackEvent('national_view_chosen', { view: next ? 'new' : 'old' });
     // The two header layouts remount. Retain keyboard focus on the chosen view.
     requestAnimationFrame(() => viewSwitchRef.current?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true }));
     setShowNotes(false);
     setShowFullData(false);
     if (next) setSelectedTab('overview');
-    else if (section === 'overview') {
-      setSelectedTab('appointments');
-      setAppointmentSubTab('overview');
-    }
+    else if (section === 'overview') setAppointmentSubTab('overview');
   };
 
   const clearSelection = () => {
     setSelectedPractice(null);
     setSearchQuery('');
-    setSelectedTab('appointments');
+    setSelectedTab('overview');
     setAppointmentSubTab('overview');
-    setNewView(false);
     setShowFullData(false);
     setShowNotes(false);
   };
@@ -2733,7 +2748,11 @@ const NationalDemandCapacity = ({
                 <div>
                   <span>{isPcnSelected ? selectedPractice.pcnCode : selectedPractice.odsCode}</span>
                   {practiceMetrics?.listSize > 0 && <span><Users size={14} />{practiceMetrics.listSize.toLocaleString('en-GB')} patients</span>}
-                  <span>{isPcnSelected ? `${selectedEntityForMonth.memberCount} practices` : selectedEntityForMonth.pcnName}</span>
+                  <span>{isPcnSelected ? `${selectedEntityForMonth.memberCount} practices` : /^U\d/.test(selectedEntityForMonth.pcnCode) ? (
+                    <button type="button" title="See the whole PCN" onClick={() => handleSelectPcn(selectedEntityForMonth)}>
+                      {selectedEntityForMonth.pcnName}
+                    </button>
+                  ) : selectedEntityForMonth.pcnName}</span>
                   <span>{selectedEntityForMonth.subICBName}</span>
                 </div>
               </div>
@@ -2890,8 +2909,9 @@ const NationalDemandCapacity = ({
             <div>
               <p className="font-semibold text-amber-800">No matching workforce month</p>
               <p className="text-sm text-amber-700 mt-1">
-                Workforce is available for {workforceDataMetadata.effectiveMonth}, not {selectedMonth}.
-                {newView ? 'Open Workforce and select Full data and tools to see the available month.' : 'The Workforce tab labels that fallback. Overview, Compare and AI metrics omit it.'}
+                Workforce is available for {workforceDataMetadata.effectiveMonth}, not {selectedMonth}.{' '}
+                {isPcnSelected ? 'PCN workforce figures are left out until you choose a month that has them.'
+                  : newView ? 'Open Workforce and select Full data and tools to see the available month.' : 'The Workforce tab labels that fallback. Overview, Compare and AI metrics omit it.'}
               </p>
             </div>
           </div>
@@ -3154,6 +3174,11 @@ const NationalDemandCapacity = ({
               england={nationalUrgency}
               workforce={analysisWorkforceMetrics}
               workforceFallback={workforceDataMetadata?.fallback}
+              members={pcnMemberRows}
+              onOpenPractice={odsCode => {
+                const practice = appointmentData[selectedMonth]?.practices?.find(item => item.odsCode === odsCode);
+                if (practice) handleSelectPractice(practice);
+              }}
               workforceRecord={isPcnSelected ? pcnWorkforceRecord : workforceByOds.get(selectedPractice.odsCode)}
               onSection={tab => {
                 openSection(tab);
@@ -5228,14 +5253,14 @@ const NationalDemandCapacity = ({
         }
 
         // Add telephony if available
-        if (historicalData.some(d => d.hasTelephonyData)) {
+        if (historicalData.some(d => d.reportedMissedCallPct != null)) {
           trendMetrics.push({
-            label: 'Missed Call %',
-            current: latest.missedCallPct,
-            previous: previous.missedCallPct,
-            change: latest.missedCallPct != null && previous.missedCallPct != null ? calcAbsChange(latest.missedCallPct, previous.missedCallPct) : null,
-            overall: latest.missedCallPct != null && earliest.missedCallPct != null ? calcAbsChange(latest.missedCallPct, earliest.missedCallPct) : null,
-            series: historicalTimelineData.map(d => d.missedCallPct ?? null),
+            label: `Missed Call %${telephonyCoverageNote}`,
+            current: latest.reportedMissedCallPct,
+            previous: previous.reportedMissedCallPct,
+            change: latest.reportedMissedCallPct != null && previous.reportedMissedCallPct != null ? calcAbsChange(latest.reportedMissedCallPct, previous.reportedMissedCallPct) : null,
+            overall: latest.reportedMissedCallPct != null && earliest.reportedMissedCallPct != null ? calcAbsChange(latest.reportedMissedCallPct, earliest.reportedMissedCallPct) : null,
+            series: historicalTimelineData.map(d => d.reportedMissedCallPct ?? null),
             format: v => v != null ? v.toFixed(1) + '%' : 'N/A',
             color: '#d97706',
             higherIsBetter: false,
@@ -5517,16 +5542,16 @@ const NationalDemandCapacity = ({
               </Card>
 
               {/* Missed Call % trend (if telephony available) */}
-              {historicalData.some(d => d.hasTelephonyData) && (
+              {historicalData.some(d => d.reportedMissedCallPct != null) && (
                 <Card>
-                  <h3 className="text-sm font-bold text-slate-700 mb-3">Telephony Missed Call % Trend</h3>
+                  <h3 className="text-sm font-bold text-slate-700 mb-3">Telephony Missed Call % Trend{telephonyCoverageNote}</h3>
                   <div style={{ height: '200px' }}>
                     <Line
                       data={{
                         labels: trendLabels,
                         datasets: [{
                           label: 'Missed Call %',
-                          data: historicalTimelineData.map(d => d.missedCallPct ?? null),
+                          data: historicalTimelineData.map(d => d.reportedMissedCallPct ?? null),
                           borderColor: '#d97706',
                           backgroundColor: '#d9770620',
                           fill: true,
@@ -5644,8 +5669,8 @@ const NationalDemandCapacity = ({
         const notNull = (v) => v != null && !Number.isNaN(v);
         const gpApptDayForecast = forecastValues(historicalData.map(d => d.gpApptPerDayPct).filter(notNull));
         const gpApptOcDayForecast = forecastValues(historicalData.map(resolveGpAppointmentOrOcValue).filter(notNull));
-        const missedCallForecast = historicalData.some(d => d.hasTelephonyData)
-          ? forecastValues(historicalData.filter(d => d.missedCallPct != null).map(d => d.missedCallPct))
+        const missedCallForecast = historicalData.some(d => d.reportedMissedCallPct != null)
+          ? forecastValues(historicalData.map(d => d.reportedMissedCallPct).filter(notNull))
           : null;
         const ocRateForecast = historicalData.some(d => d.hasOCData)
           ? forecastValues(
@@ -5781,7 +5806,7 @@ const NationalDemandCapacity = ({
                     {missedCallForecast.forecasts[0]?.value.toFixed(1)}%
                   </p>
                   <p className="text-xs text-slate-500 mt-1">
-                    Next month forecast | R²: {(missedCallForecast.r2 * 100).toFixed(0)}%
+                    Next month forecast | R²: {(missedCallForecast.r2 * 100).toFixed(0)}%{telephonyCoverageNote}
                   </p>
                   <p className="text-xs text-slate-400 capitalize">Trend: {missedCallForecast.trend}</p>
                 </Card>
@@ -6477,9 +6502,10 @@ const NationalDemandCapacity = ({
                               : 'N/A'}
                           </td>
                           <td className="px-3 py-2 text-right">
-                            {metrics?.hasTelephonyData
-                              ? formatMetricValue(metrics?.missedCallPct, 'percent1')
-                              : 'N/A'}
+                            {formatMetricValue(metrics?.reportedMissedCallPct, 'percent1')}
+                            {metrics?.hasAnyTelephonyData && !metrics.hasTelephonyData && (
+                              <span className="block text-[10px] font-normal text-amber-700">{coverageLabel(coverageOf(row.telephony, row.memberCount))}</span>
+                            )}
                           </td>
                           <td className="px-3 py-2 text-right">
                             {oc && oc.ratePer1000 !== undefined ? oc.ratePer1000.toFixed(1) : 'N/A'}
