@@ -2,179 +2,124 @@ import { requireAdmin } from './_lib/requireAdmin.js';
 import {
   listVerifiedSubscribers,
   logDispatch,
-  updateDispatch,
   markLastNotified,
+  normaliseEmail,
+  updateDispatch,
 } from './_lib/subscriptionStore.js';
-import { sendBatch, sendEmail, getAppUrl } from './_lib/sendEmail.js';
-import { customUpdateEmail, newsDigestEmail } from './_lib/emailTemplates.js';
+import { getAppUrl, sendBatch, sendEmail } from './_lib/sendEmail.js';
+import { broadcastEmail, emailProblems, newsIdsIn, readEmail } from './_lib/broadcastEmail.js';
+import { createEmailLibrary } from './_lib/emailLibraryStore.js';
 import { listNewsByIdsAdmin } from './_lib/newsStoreAdmin.js';
 
 const FAILURE_LOG_CAP = 50;
-const VALID_TYPES = new Set(['custom-update', 'news-digest']);
-const MAX_NEWS_ITEMS = 20;
 
 /**
  * POST /api/send-broadcast
  *
- * One route for both admin-authored broadcasts, since audience selection,
- * staggered delivery and dispatch logging are identical for each:
+ * Sends an email written in the admin editor. `email` is what the editor
+ * holds: { label, heading, subject, previewText, doc }.
  *
- *   type: 'custom-update'  → free-text email badged "CAIP.app Update"
- *     { heading, bodyText, subject?, ctaLabel?, ctaUrl? }
- *   type: 'news-digest'    → selected news items only
- *     { newsIds: [...], heading?, intro?, subject? }
- *
- * Modes (mutually exclusive, checked in this order):
- *   dryRun: true      → report the audience size without sending
- *   testEmail: '...'  → send one copy to that address only, nothing logged
- *   preview: true     → return the rendered HTML, send nothing
- *   (default)         → send to every verified subscriber
+ * Modes, checked in this order:
+ *   { dryRun: true }          how many subscribers would get it
+ *   { testEmail, email }      one copy to that address, nothing logged
+ *   { id, email }             every verified subscriber; `id` is the saved
+ *                             email, which can only be sent once
  */
-export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const triggeredBy = admin.email || admin.uid;
-
-  const {
-    type,
-    dryRun = false,
-    preview = false,
-    testEmail = '',
-    heading = '',
-    bodyText = '',
-    intro = '',
-    subject = '',
-    ctaLabel = '',
-    ctaUrl = '',
-    newsIds = [],
-  } = req.body || {};
-
-  if (!VALID_TYPES.has(type)) {
-    return res.status(400).json({ error: `type must be one of: ${[...VALID_TYPES].join(', ')}` });
-  }
-
-  // Validate the payload before touching Firestore or the email provider.
-  if (type === 'custom-update') {
-    if (!String(heading).trim()) return res.status(400).json({ error: 'A heading is required.' });
-    if (!String(bodyText).trim()) return res.status(400).json({ error: 'Email body text is required.' });
-    if (String(bodyText).length > 20000) return res.status(400).json({ error: 'Email body is too long.' });
-  }
-  if (type === 'news-digest') {
-    if (!Array.isArray(newsIds) || newsIds.length === 0) {
-      return res.status(400).json({ error: 'Select at least one news item to include.' });
+export function createSendBroadcastHandler({
+  authenticate = requireAdmin,
+  library = createEmailLibrary(),
+  subscribers = listVerifiedSubscribers,
+  news = listNewsByIdsAdmin,
+  log = logDispatch,
+  updateLog = updateDispatch,
+  markNotified = markLastNotified,
+  send = sendEmail,
+  sendAll = sendBatch,
+  logger = console,
+} = {}) {
+  return async function handler(req, res) {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json({ error: 'Method not allowed' });
     }
-    if (newsIds.length > MAX_NEWS_ITEMS) {
-      return res.status(400).json({ error: `Select no more than ${MAX_NEWS_ITEMS} news items.` });
-    }
-  }
+    const admin = await authenticate(req, res);
+    if (!admin) return undefined;
+    const by = admin.email || admin.uid;
+    const { dryRun = false, testEmail = '', id } = req.body || {};
+    let claimed = false;
+    let delivered = false;
 
-  try {
-    const appUrl = getAppUrl();
+    try {
+      if (dryRun) return res.status(200).json({ dryRun: true, targeted: (await subscribers()).length });
 
-    // News items are resolved server-side from Firestore rather than trusted
-    // from the client, so the email can only ever contain real published copy.
-    let newsItems = [];
-    if (type === 'news-digest') {
-      newsItems = await listNewsByIdsAdmin(newsIds);
-      if (newsItems.length === 0) {
-        return res.status(400).json({ error: 'None of the selected news items could be found.' });
+      const appUrl = getAppUrl();
+      const email = readEmail(req.body?.email);
+      // News is read from the database, not the request, so an email can only
+      // carry the published wording.
+      const newsIds = newsIdsIn(email.doc);
+      const newsItems = new Map((newsIds.length ? await news(newsIds) : []).map((item) => [item.id, item]));
+      const stop = emailProblems(email, { news: newsItems }).find((problem) => problem.level === 'error');
+      if (stop) return res.status(400).json({ error: stop.text });
+
+      if (testEmail) {
+        const address = normaliseEmail(testEmail);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) || address.length > 254) return res.status(400).json({ error: 'Enter a valid test email address.' });
+        const message = broadcastEmail({ email, news: newsItems, appUrl, to: address, unsubscribeToken: 'test-unsubscribe-token' });
+        await send({ to: address, ...message });
+        return res.status(200).json({ test: true, email: address, subject: message.subject });
       }
-    }
 
-    const buildTemplate = ({ email, unsubscribeToken }) => (
-      type === 'custom-update'
-        ? customUpdateEmail({ appUrl, heading, bodyText, subject, ctaLabel, ctaUrl, unsubscribeToken, email })
-        : newsDigestEmail({ appUrl, newsItems, heading, intro, subject, unsubscribeToken, email })
-    );
+      const recipients = await subscribers();
+      const targeted = recipients.length;
+      if (!targeted) return res.status(400).json({ error: 'There are no verified subscribers to send this to.' });
 
-    if (preview) {
-      const tpl = buildTemplate({ email: 'preview@example.com', unsubscribeToken: 'preview-token' });
-      return res.status(200).json({
-        preview: true,
-        subject: tpl.subject,
-        html: tpl.html,
-        newsItemsIncluded: newsItems.length,
+      await library.claimForSending({ id, email, by });
+      claimed = true;
+      const type = email.label === 'news' ? 'news-digest' : 'custom-update';
+      const dispatchId = await log({
+        triggeredBy: by,
+        type,
+        emailId: id,
+        subject: email.subject || null,
+        heading: email.heading,
+        subscribersTargeted: targeted,
+        emailsSent: 0,
+        emailsFailed: 0,
+        failures: [],
+        newsItemsIncluded: newsItems.size,
+        newsIds,
       });
+
+      // Staggered send with retries: see sendBatch for the pacing.
+      const result = await sendAll(recipients, (subscriber) => {
+        // One-click unsubscribe, matching the monthly update: a POST opts the
+        // user out, a scanner's GET only opens the confirm screen.
+        const oneClickUrl = `${appUrl}/api/unsubscribe?token=${encodeURIComponent(subscriber.unsubscribeToken)}`;
+        return {
+          to: subscriber.email,
+          ...broadcastEmail({ email, news: newsItems, appUrl, to: subscriber.email, unsubscribeToken: subscriber.unsubscribeToken }),
+          headers: { 'List-Unsubscribe': `<${oneClickUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+        };
+      });
+      delivered = result.sent > 0;
+
+      if (delivered) await library.markSent(id, { sent: result.sent, targeted });
+      else await library.releaseToDraft(id);
+
+      const failed = new Set(result.failures.map((failure) => failure.email));
+      await markNotified(recipients.filter((r) => !failed.has(r.email)).map((r) => r.id), type === 'news-digest' ? 'news' : 'custom');
+      await updateLog(dispatchId, { emailsSent: result.sent, emailsFailed: result.failed, failures: result.failures.slice(0, FAILURE_LOG_CAP) });
+
+      return res.status(200).json({ dispatchId, targeted, sent: result.sent, failed: result.failed, failures: result.failures });
+    } catch (error) {
+      if (error.expose) return res.status(error.status).json({ error: error.message });
+      logger.error('send-broadcast error', error);
+      // sendAll records failures rather than throwing, so an error before it
+      // returned means nothing went out.
+      if (claimed && !delivered) await library.releaseToDraft(id).catch(() => {});
+      return res.status(500).json({ error: error.message || 'Failed to send broadcast.' });
     }
-
-    if (testEmail) {
-      const address = String(testEmail).trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) || address.length > 254) {
-        return res.status(400).json({ error: 'Enter a valid test email address.' });
-      }
-      const tpl = buildTemplate({ email: address, unsubscribeToken: 'test-unsubscribe-token' });
-      await sendEmail({ to: address, subject: tpl.subject, html: tpl.html, text: tpl.text });
-      return res.status(200).json({ test: true, email: address, subject: tpl.subject });
-    }
-
-    const recipients = await listVerifiedSubscribers();
-    const targeted = recipients.length;
-
-    if (dryRun) {
-      return res.status(200).json({ dryRun: true, targeted, newsItemsIncluded: newsItems.length });
-    }
-
-    const dispatchId = await logDispatch({
-      triggeredBy,
-      type,
-      subject: String(subject || '').trim() || null,
-      heading: String(heading || '').trim() || null,
-      subscribersTargeted: targeted,
-      emailsSent: 0,
-      emailsFailed: 0,
-      failures: [],
-      newsItemsIncluded: newsItems.length,
-      newsIds: newsItems.map(n => n.id),
-    });
-
-    if (targeted === 0) {
-      await updateDispatch(dispatchId, {});
-      return res.status(200).json({ dispatchId, targeted: 0, sent: 0, failed: 0 });
-    }
-
-    const buildMessage = (sub) => {
-      const tpl = buildTemplate({ email: sub.email, unsubscribeToken: sub.unsubscribeToken });
-      // One-click unsubscribe, matching the monthly update: a POST opts the user
-      // out, a scanner's GET only redirects to the in-app confirm screen.
-      const oneClickUrl = `${appUrl}/api/unsubscribe?token=${encodeURIComponent(sub.unsubscribeToken)}`;
-      return {
-        to: sub.email,
-        subject: tpl.subject,
-        html: tpl.html,
-        text: tpl.text,
-        headers: {
-          'List-Unsubscribe': `<${oneClickUrl}>`,
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        },
-      };
-    };
-
-    // Staggered send with retries — see sendBatch for the pacing rationale.
-    const result = await sendBatch(recipients, buildMessage);
-
-    const sentRecipients = recipients.filter(r => !result.failures.find(f => f.email === r.email));
-    await markLastNotified(sentRecipients.map(r => r.id), type === 'news-digest' ? 'news' : 'custom');
-
-    await updateDispatch(dispatchId, {
-      emailsSent: result.sent,
-      emailsFailed: result.failed,
-      failures: result.failures.slice(0, FAILURE_LOG_CAP),
-    });
-
-    return res.status(200).json({
-      dispatchId,
-      targeted,
-      sent: result.sent,
-      failed: result.failed,
-      newsItemsIncluded: newsItems.length,
-      failures: result.failures,
-    });
-  } catch (err) {
-    console.error('send-broadcast error', err);
-    return res.status(500).json({ error: err.message || 'Failed to send broadcast.' });
-  }
+  };
 }
+
+export default createSendBroadcastHandler();

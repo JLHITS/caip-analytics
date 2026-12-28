@@ -427,6 +427,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Pictures and saved emails for the admin email editor. The server's Admin
+    // SDK reads and writes them (api/email-library.js); api/email-image.js
+    // serves the pictures.
+    match /emailImages/{doc} {
+      allow read, write: if false;
+    }
+
+    match /savedEmails/{doc} {
+      allow read, write: if false;
+    }
+
     // Monthly scheduled CAIP Analyses. Subscriber addresses, confirmation
     // codes, run progress and send counters are handled only by the server's
     // Admin SDK (api/caip-schedule.js, api/caip-admin.js and the scheduler

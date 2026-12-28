@@ -21,6 +21,12 @@
   ],
   "headers": [
     {
+      "source": "/email/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, s-maxage=86400" }
+      ]
+    },
+    {
       "source": "/data/v2/manifest.json",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate, s-maxage=300" }
