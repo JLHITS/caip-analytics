@@ -1,0 +1,229 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowUp, ArrowUpRight, CheckCircle2, CircleHelp, Download, FileArchive, FileSearch,
+  ListFilter, LoaderCircle, RefreshCcw, ShieldCheck, Sparkles, Users,
+} from 'lucide-react';
+import { adminFetch } from '../../firebase/adminAuth';
+import { inputWarning } from '../../utils/reportRequest';
+
+const examples = [
+  [Users, 'QOF register', 'Build the QOF diabetes register for GMS patients at the run date.'],
+  [ListFilter, 'Combined criteria', 'Find current smokers aged 65 or over on the QOF COPD register.'],
+  [FileSearch, 'Case finder', 'Create a case finder for clinical review. Include patients aged 18 or over with a latest HbA1c of at least 48 mmol/mol in the last 12 months. Exclude the QOF diabetes register.'],
+];
+
+function download(report, type) {
+  const bytes = Uint8Array.from(atob(report[type]), c => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: type === 'zip' ? 'application/zip' : 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.download = report.filename + '.' + type;
+  a.href = url;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function ReportResult({ report }) {
+  const { manifest, rpt } = report;
+  const offline = manifest.report_file?.mode === 'offline';
+  return (
+    <section className="rm-card rm-result" aria-label="Report review">
+      <div className="rm-kicker"><CheckCircle2 size={17} /> {!rpt ? 'Manual setup required' : offline ? 'Offline draft · Expect import refusal' : 'Configured file · Definitions checked'}</div>
+      <h2>{manifest.final_reports[0]}</h2>
+      <p>{report.summary}</p>
+      <p>{report.purpose}</p>
+      <div className="rm-counts">
+        <span>{manifest.reports} {manifest.reports === 1 ? 'report' : 'reports'}</span>
+        <span>{manifest.joins} {manifest.joins === 1 ? 'join' : 'joins'}</span>
+        <span>{manifest.criteria} criteria</span>
+      </div>
+      <details>
+        <summary>Review criteria and assumptions</summary>
+        <pre>{report.criteria}</pre>
+      </details>
+      <div className="rm-downloads">
+        {rpt && <button className="rm-action" onClick={() => download(report, 'rpt')}><Download size={17} /> Download {offline ? 'offline ' : ''}.rpt</button>}
+        <button className={rpt ? 'rm-secondary' : 'rm-action'} onClick={() => download(report, 'zip')}>
+          <FileArchive size={17} /> Download {rpt ? 'full' : 'manual'} pack
+        </button>
+      </div>
+      <p className="rm-note">The ZIP includes the plan, criteria, build steps, checks{rpt ? ' and report file' : ''}.</p>
+      <div className="rm-check">
+        <strong>{rpt ? 'Import unverified · Report not run' : 'Hub or PCN · No .rpt generated'}</strong>
+        <p>{rpt
+          ? offline ? 'No environment is configured. Expect SystmOne to refuse this file. Use the manual steps in the ZIP.'
+            : 'Use only in the authorised environment. The file contains its configured address. Test in an empty category via Reporting → Clinical Reporting → Import. If refused, use the steps in the ZIP.'
+          : 'Choose the same organisation group on every definition, including exclusions, using the manual steps.'}</p>
+        <p>Compare Report Information with the criteria and check a fresh export against plan.json. Check known matches, exclusions and boundary cases locally before any clinical action.</p>
+      </div>
+    </section>
+  );
+}
+
+function QuickStart({ choose }) {
+  return (
+    <aside className="rm-card rm-start">
+      <h2>Start with an example</h2>
+      <p>Choose a draft to edit before sending.</p>
+      {examples.map(example => {
+        const [Icon, title, prompt] = example;
+        return (
+          <button key={title} className="rm-example" onClick={() => choose(prompt)}>
+            <Icon size={18} /><span><strong>{title}</strong>{prompt}</span><ArrowUpRight size={16} />
+          </button>
+        );
+      })}
+    </aside>
+  );
+}
+
+export default function ReportChat({ onExpired }) {
+  const [unit, setUnit] = useState('practice');
+  const [history, setHistory] = useState([]);
+  const [draft, setDraft] = useState('');
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState('');
+  const [cost, setCost] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const active = useRef(null);
+  const messages = useRef(null);
+  const input = useRef(null);
+  const last = history.at(-1);
+  const full = history.length >= 8;
+
+  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    messages.current.scrollTop = messages.current.scrollHeight;
+  }, [history, busy, error]);
+
+  function reset() {
+    active.current?.abort();
+    active.current = null;
+    setHistory([]);
+    setReport(null);
+    setCost(null);
+    setError('');
+    setBusy(false);
+    setDraft('');
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || full || active.current) return;
+    const warning = inputWarning(text);
+    if (warning) { setError(warning); return; }
+    const turn = { text, answerTo: last?.ask || null };
+    const turns = [...history.map(entry => entry.turn), turn];
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    setError('');
+    setReport(null);
+    try {
+      const response = await adminFetch('/api/systmone-report', {
+        method: 'POST', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ turns, unit }),
+      });
+      if (controller.signal.aborted) return;
+      if ([401, 403].includes(response.status)) { onExpired(); return; }
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      if (data.usage) setCost(total => (total || 0) + data.usage.gbp);
+      if (!response.ok) { setError(data.error || 'That search could not be completed. Try again.'); return; }
+      if (!data.ask && !data.report) throw new Error();
+      setHistory([...history, { turn, ask: data.ask, reply: data.question || data.report.summary }]);
+      setReport(data.report || null);
+      setDraft('');
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err.code?.startsWith('admin-auth/')) onExpired();
+      else setError('The report service could not be reached. Your draft is still here. Please try again.');
+    } finally {
+      if (active.current === controller) {
+        active.current = null;
+        setBusy(false);
+        requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+      }
+    }
+  }
+
+  return (
+    <div className="rm-layout">
+      <div className="rm-card rm-chat">
+        <div className="rm-top">
+          <h2><Sparkles size={19} /> Report chat</h2>
+          <button type="button" className="rm-reset" onClick={reset} disabled={!draft && !history.length && !busy && !error}>
+            <RefreshCcw size={14} /> New report
+          </button>
+        </div>
+        <div className="rm-context">
+          <label htmlFor="report-unit">Run at</label>
+          <select id="report-unit" value={unit} disabled={busy}
+            onChange={e => {
+              if (history.length && last?.ask !== 'scope') reset();
+              setUnit(e.target.value);
+            }}>
+            <option value="practice">GP practice</option>
+            <option value="hub">Hub or PCN</option>
+          </select>
+          <span>{unit === 'practice' ? 'Active GMS patients' : 'Manual steps only'}</span>
+        </div>
+        <div className="rm-messages" ref={messages} role="log" aria-label="Report conversation" aria-live="polite">
+          <div className="rm-bot">
+            <strong>Who should the report find?</strong>
+            <p>Include the register or recorded condition, age range, dates and any exclusions. I’ll ask if I need more detail.</p>
+          </div>
+          {history.map(({ turn, reply, ask }, i) => (
+            <div key={i}>
+              <p className="rm-user">{turn.text}</p>
+              <div className="rm-bot">
+                {ask ? <CircleHelp size={17} /> : <CheckCircle2 size={17} />}
+                <strong>{ask ? 'One detail to check' : 'Review your draft'}</strong>
+                <p>{reply}</p>
+              </div>
+            </div>
+          ))}
+          {busy && <>
+            <p className="rm-user">{draft}</p>
+            <div role="status" className="rm-busy"><LoaderCircle size={17} className="animate-spin" /> Checking your report criteria…</div>
+          </>}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <form onSubmit={submit}>
+          <label className="sr-only" htmlFor="report-text">Report request or clarification</label>
+          <textarea ref={input} id="report-text" rows={3} maxLength={1500} autoComplete="off" spellCheck={false}
+            disabled={busy || full} value={draft} aria-describedby="report-privacy"
+            onChange={event => { setDraft(event.target.value); setError(''); }}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form.requestSubmit();
+              }
+            }}
+            placeholder={full ? 'Start a new report to continue.' : last?.ask ? 'Reply with the missing detail…' : history.length ? 'Describe a change to this report…' : 'Describe your SystmOne report…'} />
+          <div className="rm-send">
+            <span>{draft.length.toLocaleString('en-GB')} / 1,500</span>
+            <button className="rm-action" disabled={busy || full || !draft.trim()}>
+              {last?.ask ? 'Send reply' : history.length ? 'Update report' : 'Send request'} <ArrowUp size={16} />
+            </button>
+          </div>
+        </form>
+        <div id="report-privacy">
+          <ShieldCheck size={20} />
+          <p><strong>Keep patient details out of chat.</strong> Only describe groups. Your criteria go to OpenAI for report planning. CAIP does not connect to SystmOne or retrieve records.</p>
+        </div>
+        {cost !== null && <p className="rm-cost">Estimated AI cost for this chat · £{cost.toFixed(4)} ({(100 * cost).toFixed(2)}p)</p>}
+      </div>
+      <div className="rm-side">
+        {report ? <ReportResult report={report} /> : !history.length && !busy
+          ? <QuickStart choose={prompt => { setDraft(prompt); setError(''); input.current.focus(); }} />
+          : <aside className="rm-card rm-await"><FileSearch size={25} /><h2>Your report</h2>
+            <p>{unit === 'hub' ? 'Manual build steps will appear here once the criteria are clear.' : 'Once the criteria are clear, the builder creates the file and checks it against the plan.'}</p></aside>}
+        <p className="rm-note rm-version">SystmOne Report Builder v1.4 · QOF v51 (2026/27) · Run-date drafts for local clinical review. Use official reports for payment figures.</p>
+      </div>
+    </div>
+  );
+}

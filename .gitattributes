@@ -1,3 +1,8 @@
 # Keep public data JSON as regular Git blobs so deployments do not depend on Git LFS.
 *.pdf binary
 *.ico binary
+
+# Preserve exact release bytes and catalogue digests on Windows.
+api/_lib/reportMaker/builder/** text eol=lf
+# An empty final TSV field must retain its tab separator.
+api/_lib/reportMaker/builder/references/clusters.tsv whitespace=-blank-at-eol

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, CircleHelp, Pause, Play, ShieldCheck, Wrench, X } from 'lucide-react';
-import { inspector, practiceTools, qofCompass } from './practiceTools';
+import { inspector, practiceTools, qofCompass, reportMaker } from './practiceTools';
 import { isPracticeAccessRoute } from '../../utils/practiceAccessRouting';
 import { isQofRoute } from '../../utils/qof/route';
 import GuideLink from '../guides/GuideLink';
@@ -84,7 +84,7 @@ function Hero({ maintenance, latestExtract, onLaunch, onExplain, paused, onToggl
 
 export default function HomeTiles({
   onSelectTool, disclaimerAccepted, onAcceptDisclaimer, nationalMaintenance = false,
-  latestExtract, paused, onToggleMotion,
+  latestExtract, paused, onToggleMotion, reportAdmin = false,
 }) {
   const [showGuide, setShowGuide] = useState(false);
   const [pending, setPending] = useState(() => (disclaimerAccepted ? null : linkedTool()));
@@ -137,6 +137,20 @@ export default function HomeTiles({
             );
           })}
         </div>
+        {reportAdmin && (
+          <div className="pt-8">
+            <div className="home-section-title">
+              <h2>Other tools</h2>
+              <p><ShieldCheck size={17} /> Administrators only</p>
+            </div>
+            <a className="home-tool" data-tone={reportMaker.tone} href={reportMaker.href}>
+              <span className="home-icon"><reportMaker.icon /></span>
+              <ArrowUpRight className="home-tool-arrow" size={20} />
+              <span className="home-tool-name">{reportMaker.title}</span>
+              <span className="home-tool-summary">{reportMaker.description}</span>
+            </a>
+          </div>
+        )}
       </section>
 
       {showGuide && (

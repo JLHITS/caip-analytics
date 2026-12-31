@@ -15,12 +15,14 @@ const guidePages = {
 }
 const guide = Object.values(guides).find(item => item.path === path)
 if (guide) document.title = guide.documentTitle
+const ReportMakerPage = lazy(() => import('./components/report-maker/ReportMakerPage.jsx'))
 const AdminPage = lazy(() => import('./components/admin/AdminPage.jsx'))
 const SponsorshipPage = lazy(() => import('./components/SponsorshipPage.jsx'))
 const App = lazy(() => import('./App.jsx'))
 
 function resolvePage() {
   if (guide) return guidePages[path]
+  if (path === '/systmone-report-maker') return ReportMakerPage
   if (isAdminPage) return AdminPage
   if (isSponsorshipPage) return SponsorshipPage
   return App

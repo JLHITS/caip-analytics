@@ -1,7 +1,14 @@
-import { ChartColumnIncreasing, ClipboardList, Compass, Globe, Route, UserRoundCheck } from 'lucide-react';
+import { ChartColumnIncreasing, ClipboardList, Compass, FileSearch, Globe, Route, UserRoundCheck } from 'lucide-react';
 
 export const inspector = { dataSource: 'practice-access', mainTab: 'inspector' };
 export const qofCompass = { dataSource: 'qof', mainTab: 'qof' };
+
+// Kept out of the public directory until the administrator pilot ends.
+export const reportMaker = {
+  title: 'SystmOne Report Maker',
+  description: 'Use AI to turn patient group criteria into a SystmOne clinical report (.rpt) for local review.',
+  icon: FileSearch, tone: 'teal', href: '/systmone-report-maker',
+};
 
 export const practiceTools = [
   {

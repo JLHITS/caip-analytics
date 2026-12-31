@@ -11,6 +11,7 @@ import CaipMonthlyRuns, { AiModelPanel } from './CaipMonthlyRuns';
 import CachedAnalysisMonths from './CachedAnalysisMonths';
 const SystmOneTemplateCreator = lazy(() => import('./SystmOneTemplateCreator.jsx'));
 const BroadcastStudio = lazy(() => import('./broadcast/BroadcastStudio.jsx'));
+import { reportMaker } from '../ui/practiceTools';
 import Brand from '../home/Brand';
 import {
   listAllAnalyses,
@@ -1227,6 +1228,17 @@ const AdminPage = () => {
                     </div>
                     <button onClick={() => { setTemplateCreatorLoaded(true); setShowTemplateCreator(true); }} className="flex items-center gap-2 rounded-lg bg-[#005eb8] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-800"><Sparkles size={15} /> Open template creator</button>
                   </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-teal-200 bg-gradient-to-br from-teal-50 to-white p-5">
+                  <div className="flex items-start gap-3">
+                    <div className="rounded-xl bg-white p-3 text-teal-700 shadow-sm"><reportMaker.icon size={24} /></div>
+                    <div>
+                      <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-teal-700">Administrator pilot</div>
+                      <h3 className="text-sm font-bold text-slate-900">{reportMaker.title}</h3>
+                      <p className="mt-1 max-w-xl text-xs leading-5 text-slate-600">{reportMaker.description}</p>
+                    </div>
+                  </div>
+                  <a className="rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800" href={reportMaker.href}>Open report maker</a>
                 </div>
                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
                   <p className="text-sm font-semibold text-slate-900">Email testing</p>

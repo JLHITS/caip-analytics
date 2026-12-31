@@ -1,0 +1,105 @@
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import ReportMakerPage from '../src/components/report-maker/ReportMakerPage';
+import ReportChat from '../src/components/report-maker/ReportChat';
+import HomeTiles from '../src/components/ui/HomeTiles';
+import { adminFetch, signInAsAdmin, watchAdminSession } from '../src/firebase/adminAuth';
+
+vi.mock('../src/firebase/adminAuth', () => ({
+  adminFetch: vi.fn(), signInAsAdmin: vi.fn(), signOutAdmin: vi.fn(), watchAdminSession: vi.fn(),
+}));
+
+const report = {
+  manifest: { final_reports: ['DM REG01 - Diabetes'], reports: 1, joins: 0, criteria: 4, report_file: { mode: 'configured' } },
+  summary: 'Diabetes at the run date', purpose: 'Review', criteria: 'GMS only', rpt: 'AQID', zip: 'UEs=',
+};
+const button = name => screen.getByRole('button', { name });
+const text = () => screen.getByRole('textbox');
+beforeEach(() => { adminFetch.mockReset(); });
+
+describe('Report Maker access', () => {
+  it('has no public directory entry and supplies the tool link only in the administrator view', () => {
+    const { rerender } = render(<HomeTiles disclaimerAccepted />);
+    expect(screen.queryByText('SystmOne Report Maker')).toBeNull();
+    rerender(<HomeTiles disclaimerAccepted reportAdmin />);
+    expect(screen.getByRole('link', { name: /SystmOne Report Maker/ }).getAttribute('href')).toBe('/systmone-report-maker');
+  });
+
+  it('keeps the chat off screen until the Google admin check completes and drops it on sign-out', async () => {
+    let update;
+    watchAdminSession.mockImplementation(callback => { update = callback; return () => {}; });
+    const user = userEvent.setup();
+    render(<ReportMakerPage />);
+    expect(watchAdminSession).toHaveBeenCalledWith(expect.any(Function), { googleOnly: true });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    act(() => update({ user: null }));
+    await user.click(button('Continue with Google'));
+    expect(signInAsAdmin).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    act(() => update({ user: { uid: 'test' } }));
+    await screen.findByRole('textbox');
+    act(() => update({ user: null }));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(adminFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('Report chat', () => {
+  it('keeps examples editable, sends bounded user turns with clarification keys and resets downloads', async () => {
+    const user = userEvent.setup();
+    adminFetch.mockResolvedValueOnce(Response.json({ ask: 'period', question: 'Which period?', usage: { gbp: 0.01 } }))
+      .mockResolvedValueOnce(Response.json({ report, usage: { gbp: 0.012 } }));
+    render(<ReportChat />);
+    await user.click(button(/QOF register/));
+    const first = text().value;
+    expect(first).toMatch(/QOF diabetes register/);
+    expect(adminFetch).not.toHaveBeenCalled();
+    await user.click(button('Send request'));
+    await screen.findByText('Which period?');
+    await user.type(text(), 'This financial year{Enter}');
+    await screen.findByText('DM REG01 - Diabetes');
+    const [url, options] = adminFetch.mock.calls[1];
+    expect(url).toBe('/api/systmone-report');
+    expect(JSON.parse(options.body)).toEqual({ unit: 'practice', turns: [
+      { text: first, answerTo: null }, { text: 'This financial year', answerTo: 'period' },
+    ] });
+    expect(button('Download .rpt')).toBeTruthy();
+    expect(button('Download full pack')).toBeTruthy();
+    expect(screen.getByText(/2\.20p/)).toBeTruthy();
+    await user.click(button('New report'));
+    expect(screen.queryByText('Download .rpt')).toBeNull();
+    expect(screen.queryByText(first, { selector: '.rm-user' })).toBeNull();
+  });
+
+  it('blocks typical identifiers locally, handles expiry and offers only manual files for a hub', async () => {
+    const user = userEvent.setup();
+    const expired = vi.fn();
+    render(<ReportChat onExpired={expired} />);
+    await user.type(text(), 'NHS number 9999999999{Enter}');
+    expect(screen.getByRole('alert').textContent).toMatch(/anonymous/);
+    expect(adminFetch).not.toHaveBeenCalled();
+    await user.clear(text());
+    await user.selectOptions(screen.getByRole('combobox'), 'hub');
+    adminFetch.mockResolvedValueOnce(Response.json({ report: { ...report, rpt: null, manifest: { ...report.manifest, report_file: null } } }))
+      .mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    await user.type(text(), 'Diabetes register{Enter}');
+    await screen.findByText('Download manual pack');
+    expect(screen.queryByText('Download .rpt')).toBeNull();
+    await user.type(text(), 'Include age 25 and over{Enter}');
+    expect(expired).toHaveBeenCalledOnce();
+  });
+
+  it('cancels an in-flight request on reset and discards late replies', async () => {
+    let finish;
+    const user = userEvent.setup();
+    adminFetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(<ReportChat />);
+    await user.type(text(), 'COPD register{Enter}');
+    await user.click(button('New report'));
+    expect(adminFetch.mock.calls[0][1].signal.aborted).toBe(true);
+    await act(async () => finish(Response.json({ report })));
+    expect(screen.queryByText('Download .rpt')).toBeNull();
+    expect(text().value).toBe('');
+  });
+});

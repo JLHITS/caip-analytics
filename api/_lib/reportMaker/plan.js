@@ -1,0 +1,188 @@
+import { clusters, registers, source } from './planner.js';
+
+const rules = 'https://digital.nhs.uk/data-and-information/data-collections-and-data-sets/data-collections/primary-care-business-rules/business-rules/quality-and-outcomes-framework-qof-business-rules-v51-2026';
+const resolutions = {
+  AFIB: 'AFIBRES', AST: 'ASTRES', CKD: 'CKDRES', COPDDIAG: 'COPDRES', DEP: 'DEPRES',
+  DM: 'DMRES', DMTYPE2: 'DMRES', EPIL: 'EPILRES', HF: 'HFRES', HYP: 'HYPRES',
+};
+const units = {
+  IFCCHBAM: 'mmol/mol', IFCCHBAMD: 'mmol/mol', bmi: 'kg/m²', weight: 'kg', height: 'm',
+  CHOL2: 'mmol/L', LDLCCHOL: 'mmol/L', EGFR: 'mL/min/1.73m²', CLINBPSYS: 'mmHg', CLINBPDIA: 'mmHg',
+};
+const short = text => text.length <= 140 ? text : text.slice(0, 136).trimEnd() + '…';
+const numbered = i => String(i).padStart(2, '0');
+
+export class Clarify extends Error {}
+function check(condition, question) {
+  if (!condition) throw new Clarify(question);
+}
+
+function period(window, input) {
+  if (window === 'ever') return [null, ''];
+  if (typeof window === 'string') return [{ ask: 'date', 'financial year': window.split(' ')[0] }, ', ' + window];
+  if (window.start) {
+    const { start, end } = window;
+    for (const date of [start, end]) {
+      if (date === 'today') continue;
+      check(input.includes(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date), 'period');
+    }
+    check(end === 'today' || start <= end, 'period');
+    return [{ ask: 'date', between: [start, end] }, `, ${start} to ${end}`];
+  }
+  const [kind, n] = Object.entries(window)[0];
+  return [{ ask: 'date', between: [{ [kind + ' ago']: n }, 'today'] }, `, last ${n} ${n === 1 ? kind.slice(0, -1) : kind}`];
+}
+
+function clinical(term, input) {
+  const { which, code, noLater, reading, test, pressure, systolic, diastolic } = term;
+  const [date, suffix] = period(term.window, input);
+  const where = [];
+  let label;
+  if (code) {
+    where.push({ ask: 'cluster', name: code, which });
+    label = which + ' ' + code + ' code';
+    if (noLater) {
+      check(which === 'latest' && resolutions[code] === noLater, 'cluster');
+      where.push({ ask: 'no later cluster', name: noLater });
+      label += ' with no later ' + noLater;
+    }
+  } else {
+    const numbers = input.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+    const explicit = value => check(numbers.includes(value), 'result');
+    if (pressure) {
+      explicit(systolic);
+      explicit(diastolic);
+      where.push({ ask: 'blood pressure', which, is: pressure, value: [systolic, diastolic] });
+      label = `${which} BP ${pressure} ${systolic}/${diastolic} mmHg`;
+    } else {
+      const item = clusters.has(reading) ? { ask: 'reading', cluster: reading } : { ask: 'measurement', of: reading };
+      item.which = which;
+      item.is = test === 'any value' ? 'any' : test.between ? 'between' : test.operator;
+      label = which + ' ' + reading + ' result';
+      if (item.is !== 'any') {
+        if (test.between) check(test.between[0] <= test.between[1], 'result');
+        item.value = test.between ?? test.value;
+        const values = [item.value].flat();
+        values.forEach(explicit);
+        if (reading.startsWith('IFCCHBAM')) check(/\bmmol\s*\/\s*mol\b/i.test(input), 'result');
+        label += ` ${item.is} ${values.join(' and ')} ${units[reading] || '(check units)'}`;
+      }
+      where.push(item);
+    }
+  }
+  if (date) where.push(date);
+  return { label: label + suffix, where };
+}
+
+function demographics({ minAge, maxAge, sex }) {
+  const where = [], labels = [];
+  if (minAge !== null && maxAge !== null) {
+    check(minAge <= maxAge, 'age');
+    where.push({ ask: 'age', between: [minAge, maxAge] });
+    labels.push(`aged ${minAge} to ${maxAge} inclusive`);
+  } else if (minAge !== null) {
+    where.push({ ask: 'age', from: minAge });
+    labels.push(`aged ${minAge} or over`);
+  } else if (maxAge !== null) {
+    check(maxAge < 130, 'age');
+    where.push({ ask: 'age', under: maxAge + 1 });
+    labels.push(`aged under ${maxAge + 1}`);
+  }
+  if (sex) {
+    where.push({ ask: 'sex', is: sex });
+    labels.push('sex recorded as ' + sex);
+  }
+  return { where, labels };
+}
+
+// Only identifiers from the versioned catalogue and checked scalars reach the skill.
+// Derive every filename, title, condition and join here, never from model prose.
+export function makePlan(decision, { unit, turns }) {
+  const input = turns.map(turn => turn.text).join('\n');
+  const { where, labels } = demographics(decision);
+  const { allOf, excludeAny, purpose } = decision;
+  const positive = allOf.flat();
+  const terms = [...positive, ...excludeAny];
+  const finding = purpose === 'case finding';
+  check(!finding || (positive.length && excludeAny.length), 'finding');
+  check(terms.length || where.length, 'population');
+  check(terms.length <= 14 && new Set(terms.map(t => JSON.stringify(t))).size === terms.length, 'logic');
+
+  const include = terms.map(t => t.register).filter(Boolean);
+  const primary = include.find(key => key !== 'CURRENT_SMOKER');
+  const area = primary?.split('_')[0] || (include.length ? 'SMOK' : (terms[0]?.reading || terms[0]?.code || (terms[0]?.pressure ? 'BP' : 'GMS')).toUpperCase());
+  const reports = [], titles = {}, definitions = new Map();
+  const counts = {};
+  const title = (role, text) => {
+    counts[role] = (counts[role] || 0) + 1;
+    return short(`${area} ${role}${numbered(counts[role])} - ${text}`);
+  };
+  const registerLabel = key => key === 'CURRENT_SMOKER' ? 'current smoker' :
+    registers[key].reports.find(r => r.key === 'main').title.replace(/^.*?_REG /, '').replace(/^COPD REG01 - QOF v51 - /, '');
+  for (const key of include) {
+    for (const part of registers[key].reports) {
+      const main = part.key === 'main';
+      const id = main ? key : key + '.' + part.key;
+      const name = main ? registerLabel(key) : part.title.replace(/^.*? part - |^COPD \w+\d+ - /, '');
+      const role = main && key !== 'CURRENT_SMOKER' ? 'REG' : / EX\d+ |Taken off/.test(part.title) ? 'EX' : 'BASE';
+      titles[id] = title(role, (role === 'REG' ? 'QOF v51 - ' : '') + name);
+    }
+  }
+  function add(role, label, conditions, join) {
+    const key = 'part' + (reports.length + 1);
+    const report = { key, title: title(role, label), patients: 'gms' };
+    if (conditions.length) report.where = conditions;
+    if (join) report.join = join;
+    reports.push(report);
+    return key;
+  }
+  function leaf(term, excluded) {
+    if (term.register) return { key: term.register, label: registerLabel(term.register) };
+    const { label, where } = clinical(term, input);
+    for (const key of [term.code, term.reading, term.noLater]) {
+      if (clusters.has(key)) definitions.set(key, clusters.get(key).description);
+    }
+    return { key: add(excluded ? 'EX' : 'TEST', label, where), label };
+  }
+  function group(items, operator, role) {
+    if (items.length === 1) return items[0];
+    const glue = operator === 'in any' ? ' OR ' : ' AND ';
+    const label = '(' + items.map(item => item.label).join(glue) + ')';
+    return { key: add(role, label, [], { [operator]: items.map(item => item.key) }), label };
+  }
+  const groups = allOf.map(items => group(items.map(t => leaf(t, false)), 'in any', 'BASE'));
+  const exclusions = excludeAny.map(t => leaf(t, true));
+  const includeLabels = [...groups.map(g => g.label), ...labels];
+  let description = includeLabels.join(' AND ') || 'all GMS patients';
+  const join = {};
+  if (exclusions.length) {
+    const excluded = group(exclusions, 'in any', 'EX');
+    description += ' EXCLUDING ' + excluded.label;
+    if (groups.length) join['in all'] = group(groups, 'in all', 'BASE').key;
+    join['not in'] = excluded.key;
+  } else if (groups.length) join['in all'] = groups.map(item => item.key);
+
+  // A lone register already has its own final definition.
+  const standalone = positive.length === 1 && positive[0].register && !where.length && !exclusions.length;
+  if (!standalone) {
+    add(finding ? 'CF' : 'LIST', (finding ? 'Clinical review - ' : '') + description, where, Object.keys(join).length ? join : undefined);
+  }
+  const plan = {
+    question: 'GMS patients matching ' + description + '.',
+    purpose: finding ? 'Local case finder for clinical review only. No diagnosis is established.' : 'Local review at the run date.',
+    unit, include, titles, reports,
+    folder: [`CAIP - ${area}${primary ? ' - QOF 2026-27' : ''}`, finding ? '02 Case finding' : '01 Clinical review'],
+    basis: 'Local draft. ' + (primary ? 'QOF v51 (2026/27) library, assessed at the run date. ' : '') + 'Unsuitable for payment claims.',
+    sources: ['SystmOne Report Builder v1.4 https://github.com/JLHITS/systmone-report-builder/tree/b9fb2f180b12a95ad1f0828f097462512f9bb3f9',
+      source, ...(primary ? [rules] : []), 'Cluster catalogue checked December 2026. Verify local membership and units.'],
+    assumptions: [
+      'Active GMS registrations only. Verify ages, time limits, missing results and exclusions locally.',
+      'Rolling windows include both end dates. Latest means the latest matching entry across the record before applying its date filter.',
+      ...[...definitions].map(([name, meaning]) => name + ' — ' + meaning),
+      ...(terms.some(t => t.pressure) ? ['BP over means either value exceeds the threshold. Under requires both below.'] : []),
+      ...(include.includes('CURRENT_SMOKER') ? ['Same-day conflicting codes can count. A later pack-year entry can remove a smoker.'] : []),
+      ...(include.includes('COPD_REG') ? ['An eligible administrative code can qualify without a diagnosis. Check same-day resolutions.'] : []),
+    ],
+  };
+  return { plan, filename: `CAIP-${area}-${finding ? 'Case-Finding' : standalone && primary ? 'Register' : 'Clinical-Review'}` };
+}

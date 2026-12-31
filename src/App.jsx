@@ -50,6 +50,7 @@ import AboutModal from './components/modals/AboutModal';
 import Toast from './components/ui/Toast';
 import ImportButton from './components/ui/ImportButton';
 import PracticeLookup from './components/ui/PracticeLookup';
+import { watchAdminSession } from './firebase/adminAuth';
 import HomePage from './components/home/HomePage';
 import Brand from './components/home/Brand';
 import { SiteHeader, SiteFooter } from './components/home/SiteChrome';
@@ -178,6 +179,10 @@ ChartJS.register(
 );
 
 export default function App() {
+  const [reportAdmin, setReportAdmin] = useState(false);
+  useEffect(() => watchAdminSession(({ user }) => setReportAdmin(Boolean(user)),
+    { passive: true, googleOnly: true }), []);
+
   // Application state management
   const [config, setConfig] = useState({
     surgeryName: '',
@@ -2436,6 +2441,7 @@ export default function App() {
     <div className={inTool ? 'caip-shell caip-tools' : 'caip-shell'}>
       {!inTool ? (
         <HomePage
+          reportAdmin={reportAdmin}
           {...headerActions}
           onOpenProcessing={footerActions.onOpenProcessing}
           onOpenTestimonial={footerActions.onOpenTestimonial}

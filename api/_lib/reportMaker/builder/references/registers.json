@@ -1,0 +1,196 @@
+{
+ "source": "NHS England QOF business rules, version 51 (2026/27). Contains information from NHS England, licenced under the current version of the Open Government Licence.",
+ "registers": {
+  "AFIB_REG": {
+   "says": "Atrial fibrillation, not resolved. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 AFIB_REG Atrial fibrillation register", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "AFIB", "which": "latest"}, {"ask": "no later cluster", "name": "AFIBRES"}]}
+   ]
+  },
+  "AST_REG": {
+   "says": "Asthma, not resolved, with asthma treatment in the last 12 months, aged 5 or over. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 AST_REG Asthma register", "patients": "gms", "where": [{"ask": "age", "from": 5}], "join": {"in all": ["diagnosis", "treated"]}},
+    {"key": "diagnosis", "title": "QOF v51 AST_REG part - Asthma not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "AST", "which": "latest"}, {"ask": "no later cluster", "name": "ASTRES"}]},
+    {"key": "treated", "title": "QOF v51 AST_REG part - Asthma treatment in the last 12 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "ASTTRT", "which": "any"}, {"ask": "date", "after": {"months ago": 12}}]}
+   ]
+  },
+  "CAN_REG": {
+   "says": "Cancer diagnosed since 1 April 2003. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 CAN_REG Cancer register", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "CAN", "which": "latest", "new episodes": true}, {"ask": "date", "after": "2003-03-31"}]}
+   ]
+  },
+  "CHD_REG": {
+   "says": "Coronary heart disease ever recorded. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 CHD_REG Coronary heart disease register", "patients": "gms", "where": [{"ask": "cluster", "name": "CHD", "which": "any"}]}
+   ]
+  },
+  "CKD_REG": {
+   "says": "Chronic kidney disease stage 3 to 5, not resolved and not since recorded as stage 1 or 2, aged 18 or over. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 CKD_REG Chronic kidney disease register", "patients": "gms", "where": [{"ask": "age", "from": 18}], "join": {"in all": ["unresolved", "not milder"]}},
+    {"key": "unresolved", "title": "QOF v51 CKD_REG part - CKD 3 to 5 not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "CKD", "which": "latest"}, {"ask": "no later cluster", "name": "CKDRES"}]},
+    {"key": "not milder", "title": "QOF v51 CKD_REG part - CKD 3 to 5 not followed by CKD 1 or 2", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "CKD", "which": "latest"}, {"ask": "no later cluster", "name": "CKD2"}]}
+   ]
+  },
+  "COPD_REG": {
+   "says": "COPD disorder or recent administrative code strictly after any resolution. Registered for GMS. Verify same-day entries locally.",
+   "reports": [
+    {"key": "main", "title": "COPD REG01 - QOF v51 - COPD register at run date", "patients": "gms", "join": {"in any": ["disorder valid", "admin valid"]}},
+    {"key": "disorder", "title": "COPD BASE01 - Latest disorder code", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "COPDDIAG", "which": "latest"}]},
+    {"key": "disorder resolved", "title": "COPD EX01 - Resolution on or after latest disorder code", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "COPDRES", "which": "any"}], "join": {"dated": {"on or after": "disorder"}}},
+    {"key": "disorder valid", "title": "COPD BASE02 - Disorder code after any resolution", "patients": "gms",
+     "join": {"in all": "disorder", "not in": "disorder resolved"}},
+    {"key": "admin", "title": "COPD BASE03 - Latest administrative code in the past 24 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "COPDPROC", "which": "latest"}, {"ask": "date", "after": {"months ago": 24}}]},
+    {"key": "admin resolved", "title": "COPD EX02 - Resolution on or after latest administrative code", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "COPDRES", "which": "any"}], "join": {"dated": {"on or after": "admin"}}},
+    {"key": "admin valid", "title": "COPD BASE04 - Recent administrative code after any resolution", "patients": "gms",
+     "join": {"in all": "admin", "not in": "admin resolved"}}
+   ]
+  },
+  "DEM_REG": {
+   "says": "Dementia ever recorded. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 DEM_REG Dementia register", "patients": "gms", "where": [{"ask": "cluster", "name": "DEM", "which": "any"}]}
+   ]
+  },
+  "DEP1_REG": {
+   "says": "Depression, latest episode since 1 April 2006 and not resolved, aged 18 or over. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 DEP1_REG Depression register", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "DEPR", "which": "latest", "new episodes": true}, {"ask": "no later cluster", "name": "DEPRES"}, {"ask": "date", "after": "2006-03-31"}, {"ask": "age", "from": 18}]}
+   ]
+  },
+  "DM_REG": {
+   "says": "Diabetes, not resolved, aged 17 or over. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 DM_REG Diabetes register", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "DM", "which": "latest"}, {"ask": "no later cluster", "name": "DMRES"}, {"ask": "age", "from": 17}]}
+   ]
+  },
+  "EPIL_REG": {
+   "says": "Epilepsy, not resolved, with epilepsy treatment in the last 6 months, aged 18 or over. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 EPIL_REG Epilepsy register", "patients": "gms", "where": [{"ask": "age", "from": 18}], "join": {"in all": ["diagnosis", "treated"]}},
+    {"key": "diagnosis", "title": "QOF v51 EPIL_REG part - Epilepsy not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "EPIL", "which": "latest"}, {"ask": "no later cluster", "name": "EPILRES"}]},
+    {"key": "treated", "title": "QOF v51 EPIL_REG part - Epilepsy treatment in the last 6 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "EPILDRUG", "which": "any"}, {"ask": "date", "after": {"months ago": 6}}]}
+   ]
+  },
+  "HF1_REG": {
+   "says": "Heart failure, not resolved. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 HF1_REG Heart failure register", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "HF", "which": "latest"}, {"ask": "no later cluster", "name": "HFRES"}]}
+   ]
+  },
+  "HF3_REG": {
+   "says": "Heart failure, not resolved, with reduced ejection fraction ever recorded. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 HF3_REG Heart failure with reduced ejection fraction register", "patients": "gms", "join": {"in all": ["heart failure", "reduced"]}},
+    {"key": "heart failure", "title": "QOF v51 HF3_REG part - Heart failure not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "HF", "which": "latest"}, {"ask": "no later cluster", "name": "HFRES"}]},
+    {"key": "reduced", "title": "QOF v51 HF3_REG part - Reduced ejection fraction recorded", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "REDEJCFRAC", "which": "any"}]}
+   ]
+  },
+  "HYP_REG": {
+   "says": "Hypertension, not resolved. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 HYP_REG Hypertension register", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "HYP", "which": "latest"}, {"ask": "no later cluster", "name": "HYPRES"}]}
+   ]
+  },
+  "LD5_REG": {
+   "says": "Learning disability, with no code taking the patient off the register on or after the latest diagnosis. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 LD5_REG Learning disability register", "patients": "gms", "join": {"in all": ["diagnosis"], "not in": ["taken off"]}},
+    {"key": "diagnosis", "title": "QOF v51 LD5_REG part - Latest learning disability code", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "LD", "which": "latest"}]},
+    {"key": "taken off", "title": "QOF v51 LD5_REG part - Taken off on or after the latest code", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "LDREM", "which": "any"}], "join": {"dated": {"on or after": "diagnosis"}}}
+   ]
+  },
+  "MH1_REG": {
+   "says": "Psychosis, schizophrenia or bipolar affective disorder ever recorded. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 MH1_REG Mental health register", "patients": "gms", "where": [{"ask": "cluster", "name": "MH", "which": "any"}]}
+   ]
+  },
+  "OSTEO1_REG": {
+   "says": "Aged 50 to 74 with a fragility fracture since 1 April 2012 and osteoporosis confirmed on a DXA scan. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 OSTEO1_REG Osteoporosis register, 50 to 74", "patients": "gms",
+     "where": [{"ask": "age", "between": [50, 74]}], "join": {"in all": ["fracture", "osteoporosis", "scan"]}},
+    {"key": "fracture", "title": "QOF v51 OSTEO1_REG part - Fragility fracture since 1 April 2012", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "FF", "which": "any"}, {"ask": "date", "after": "2012-03-31"}]},
+    {"key": "osteoporosis", "title": "QOF v51 OSTEO1_REG part - Osteoporosis recorded", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "OST", "which": "any"}]},
+    {"key": "scan", "title": "QOF v51 OSTEO1_REG part - DXA scan shows osteoporosis", "patients": "gms", "join": {"in any": ["scan code", "scan score"]}},
+    {"key": "scan code", "title": "QOF v51 OSTEO1_REG part - DXA result of osteoporotic", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "DXA", "which": "any"}]},
+    {"key": "scan score", "title": "QOF v51 OSTEO1_REG part - DXA T score of -2.5 or lower", "patients": "gms",
+     "where": [{"ask": "reading", "cluster": "DXAT", "which": "any", "is": "at most", "value": -2.5}]}
+   ]
+  },
+  "OSTEO2_REG": {
+   "says": "Aged 75 or over with a fragility fracture since 1 April 2014 and osteoporosis. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 OSTEO2_REG Osteoporosis register, 75 and over", "patients": "gms",
+     "where": [{"ask": "age", "from": 75}], "join": {"in all": ["fracture", "osteoporosis"]}},
+    {"key": "fracture", "title": "QOF v51 OSTEO2_REG part - Fragility fracture since 1 April 2014", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "FF", "which": "any"}, {"ask": "date", "after": "2014-03-31"}]},
+    {"key": "osteoporosis", "title": "QOF v51 OSTEO2_REG part - Osteoporosis recorded", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "OST", "which": "any"}]}
+   ]
+  },
+  "PAD_REG": {
+   "says": "Peripheral arterial disease ever recorded. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 PAD_REG Peripheral arterial disease register", "patients": "gms", "where": [{"ask": "cluster", "name": "PAD", "which": "any"}]}
+   ]
+  },
+  "PALCARE_REG": {
+   "says": "Palliative care recorded since 1 April 2008 and not since recorded as no longer needed. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 PALCARE_REG Palliative care register", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "PC1", "which": "latest"}, {"ask": "no later cluster", "name": "PALCARENI"}, {"ask": "date", "after": "2008-03-31"}]}
+   ]
+  },
+  "RA_REG": {
+   "says": "Rheumatoid arthritis ever recorded, aged 16 or over. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 RA_REG Rheumatoid arthritis register", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "RARTH", "which": "any"}, {"ask": "age", "from": 16}]}
+   ]
+  },
+  "STIA_REG": {
+   "says": "Stroke or TIA ever recorded. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 STIA_REG Stroke and TIA register", "patients": "gms", "join": {"in any": ["stroke", "tia"]}},
+    {"key": "stroke", "title": "QOF v51 STIA_REG part - Stroke recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "STRK", "which": "any"}]},
+    {"key": "tia", "title": "QOF v51 STIA_REG part - TIA recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "TIA", "which": "any"}]}
+   ]
+  },
+  "CURRENT_SMOKER": {
+   "says": "Not a register: the latest thing recorded about smoking says smoker. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 smoking - Latest smoking entry says smoker", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "LSMOK", "which": "latest"}], "join": {"dated": {"same day as": "latest"}}},
+    {"key": "latest", "title": "QOF v51 smoking part - Latest smoking entry of any kind", "patients": "gms", "where": [{"ask": "cluster", "name": "SMOK", "which": "latest"}]}
+   ]
+  }
+ }
+}

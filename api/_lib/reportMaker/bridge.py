@@ -1,0 +1,51 @@
+"""Run the pinned CLI in a per-request, in-memory working directory."""
+import base64
+import io
+import json
+import sys
+import tempfile
+import zipfile
+from contextlib import redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, "/builder/scripts")
+import s1build
+
+
+def encoded(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def generate(plan_json, address):
+    # Never evaluate a model response as Python. Only a fixed CAIP plan is passed here.
+    with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+        source = Path(tmp) / "request.json"
+        source.write_text(plan_json, encoding="utf-8")
+        bundle = Path(tmp) / "handover"
+        options = ["--source-address", address] if address else ["--offline"]
+        if s1build.main([*options, "--bundle", str(source), str(bundle)]):
+            raise ValueError("Could not build definitions")
+        manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        criteria = (bundle / "criteria.txt").read_text(encoding="utf-8-sig")
+        rpt = bundle / "report.rpt"
+        if "NOT READ" in criteria or rpt.exists() != (json.loads(plan_json)["unit"] == "practice"):
+            raise ValueError("Unexpected report scope or unread settings")
+        if rpt.exists() and s1build.main(["--check", str(bundle / "plan.json"), str(rpt)]):
+            raise ValueError("Read-back mismatch")
+        if rpt.exists():
+            expected = "configured" if address else "offline"
+            if manifest["report_file"]["mode"] != expected:
+                raise ValueError("Incorrect import mode")
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as output:
+            for file in sorted(bundle.iterdir()):
+                output.writestr(file.name, file.read_bytes())
+        return json.dumps({
+            "manifest": manifest,
+            "criteria": criteria,
+            "rpt": encoded(rpt.read_bytes()) if rpt.exists() else None,
+            "zip": encoded(archive.getvalue()),
+        })
+
+
+generate

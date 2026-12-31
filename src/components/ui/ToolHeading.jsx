@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { practiceTools } from './practiceTools';
 
 export default function ToolHeading({ tool, title, badge, actions, children, className = '' }) {
-  const { icon: Icon, title: name, tone } = practiceTools.find(item => item.destination.mainTab === tool);
+  const { icon: Icon, title: name, tone } = typeof tool === 'object' ? tool : practiceTools.find(item => item.destination.mainTab === tool);
 
   const heading = useRef(null);
   const hasActions = Boolean(actions);

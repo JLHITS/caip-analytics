@@ -19,13 +19,13 @@ export class AdminAuthError extends Error {
   }
 }
 
-async function assertAdmin(user, forceRefresh = false) {
+async function assertAdmin(user, forceRefresh = false, googleOnly = false) {
   if (!user) {
     throw new AdminAuthError('Sign in with an approved administrator account.', 'admin-auth/signed-out');
   }
 
   const tokenResult = await getIdTokenResult(user, forceRefresh);
-  if (tokenResult.claims?.[ADMIN_CLAIM] !== true) {
+  if (tokenResult.claims?.[ADMIN_CLAIM] !== true || (googleOnly && tokenResult.signInProvider !== 'google.com')) {
     throw new AdminAuthError(
       'This Google account is signed in but has not been approved as a CAIP administrator.',
       'admin-auth/forbidden',
@@ -63,20 +63,25 @@ export function signOutAdmin() {
  * The callback receives a small state object so the admin page can distinguish
  * loading, signed-out, forbidden, and operational-error states.
  */
-export function watchAdminSession(callback) {
-  return onAuthStateChanged(auth, async (user) => {
+export function watchAdminSession(callback, { googleOnly = false, passive = false } = {}) {
+  let revision = 0;
+  const stop = onAuthStateChanged(auth, async (user) => {
+    const current = ++revision;
     if (!user) {
       callback({ user: null, error: null });
       return;
     }
 
     try {
-      const admin = await assertAdmin(user, true);
+      const admin = await assertAdmin(user, !passive, googleOnly);
+      if (current !== revision) return;
       callback({ user: admin, error: null });
     } catch (error) {
       // Only an account that isn't an administrator is signed out. A dropped
       // connection must not cost someone their saved sign-in.
-      if (error?.code === 'admin-auth/forbidden') await signOut(auth).catch(() => {});
+      if (current !== revision) return;
+      if (!passive && error?.code === 'admin-auth/forbidden') await signOut(auth).catch(() => {});
+      if (current !== revision) return;
       callback({
         user: null,
         error: error?.code === 'auth/network-request-failed'
@@ -85,6 +90,7 @@ export function watchAdminSession(callback) {
       });
     }
   });
+  return () => { revision++; stop(); };
 }
 
 export async function getAdminIdToken() {

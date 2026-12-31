@@ -17,9 +17,9 @@ const user = { uid: 'admin-1' };
 const claims = (admin) => async () => ({ claims: { admin } });
 
 /** Opens the admin page as `returning`, the account Firebase found saved in the browser. */
-const openPage = (returning) => new Promise((resolve) => {
+const openPage = (returning, options) => new Promise((resolve) => {
   firebase.onAuthStateChanged.mockImplementation((_, listener) => { listener(returning); return () => {}; });
-  watchAdminSession(resolve);
+  watchAdminSession(resolve, options);
 });
 
 beforeEach(() => vi.clearAllMocks());
@@ -46,6 +46,17 @@ describe('admin sign-in', () => {
     expect(found).toBeNull();
     expect(error.code).toBe('admin-auth/forbidden');
     expect(firebase.signOut).toHaveBeenCalledOnce();
+  });
+
+  it('only shows the pilot for a Google administrator without signing out public visitors', async () => {
+    const options = { passive: true, googleOnly: true };
+    firebase.getIdTokenResult.mockResolvedValue({ claims: { admin: true }, signInProvider: 'password' });
+    expect((await openPage(user, options)).user).toBeNull();
+    firebase.getIdTokenResult.mockResolvedValue({ claims: { admin: false }, signInProvider: 'google.com' });
+    expect((await openPage(user, options)).user).toBeNull();
+    firebase.getIdTokenResult.mockResolvedValue({ claims: { admin: true }, signInProvider: 'google.com' });
+    expect((await openPage(user, options)).user).toBe(user);
+    expect(firebase.signOut).not.toHaveBeenCalled();
   });
 
   it('keeps the saved sign-in when the connection drops, without letting anyone in', async () => {

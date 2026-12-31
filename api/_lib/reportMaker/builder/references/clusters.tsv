@@ -1,0 +1,471 @@
+# Clusters named in the NHS England QOF business rules, version 51 (2026/27), and the ones SystmOne's own QOF reports use. Contains information from NHS England, licenced under the current version of the Open Government Licence.
+# "name" is how SystmOne shows it, checked against the list in SystmOne's report builder in December 2026. It is usually the national name without _COD. "refset" is the national SNOMED CT reference set. No national name means SystmOne combines or splits clusters its own way. SystmOne has about 2,000 more, for other schemes.
+# "SystmOne list" under "used in" marks everyday clusters from other schemes, described here in our own words. The first letters say which: Tests everyday test results, SF seasonal flu, C19 COVID-19, PN pneumococcal, SH shingles, NCD network contract, CVDP heart disease audit, NDA diabetes audit. Each scheme updates its own, so open the cluster in SystmOne and check its codes before you rely on one.
+# "reading" is yes when the cluster is also on the Numerics page, so a value can be asked for. The rest can only be asked for as codes.
+name	national name	description	refset	used in	reading
+4IN1VAC	4IN1VAC_COD	4-in-1 Diphtheria, tetanus, pertussis and polio vaccine administration codes	999026611000230104	Vaccination and Immunisation	
+4IN1VACDRUG	4IN1VACDRUG_COD	4-in-1 Diphtheria, tetanus, pertussis and polio vaccine drug codes	72391000001101	Vaccination and Immunisation	
+5IN1VAC	5IN1VAC_COD	5-in-1 Diphtheria, tetanus, pertussis, polio, and Haemophilus influenzae type b vaccine administration codes	999026571000230105	Vaccination and Immunisation	
+5IN1VACDRUG	5IN1VACDRUG_COD	5-in-1 Diphtheria, tetanus, pertussis, polio, and Haemophilus influenzae type b vaccine drug codes	72381000001103	Vaccination and Immunisation	
+6IN1VAC	6IN1VAC_COD	6-in-1 Diphtheria, tetanus, pertussis, polio, Haemophilus influenzae type b, and hepatitis B vaccine administration codes	999026531000230108	Vaccination and Immunisation	
+6IN1VACDRUG	6IN1VACDRUG_COD	6-in-1 Diphtheria, tetanus, pertussis, polio, Haemophilus influenzae type b, and hepatitis B vaccine drug codes	72371000001100	Vaccination and Immunisation	
+ABPMDEC	ABPMDEC_COD	Codes indicating patient has chosen not to undertake ambulatory blood pressure monitoring (ABPM)	999028531000230107	Cardiovascular Disease, Diabetes, Hypertension	
+ACE	ACE_COD	Angiotensin-converting enzyme (ACE) inhibitor prescription codes	12464201000001109	Diabetes, HF	
+ACEDEC	ACEDEC_COD	Codes indicating the patient has chosen not to receive angiotensin-converting enzyme (ACE) inhibitor	999009011000230109	Diabetes, HF	
+AFIB	AFIB_COD	Atrial fibrillation codes	999010611000230105	Atrial Fibrillation	
+AFIBINVITE	AFIBINVITE_COD	Invite for atrial fibrillation care review codes	999012011000230100	Atrial Fibrillation	
+AFIBPCADEC	AFIBPCADEC_COD	Codes indicating the patient has chosen not to receive atrial fibrillation quality indicator care	999007851000230105	Atrial Fibrillation	
+AFIBPCAPU	AFIBPCAPU_COD	Codes for atrial fibrillation quality indicator care unsuitable for patient	999007931000230107	Atrial Fibrillation	
+AFIBRES	AFIBRES_COD	Atrial fibrillation resolved codes	999007971000230109	Atrial Fibrillation	
+AII	AII_COD	Angiotensin II receptor blockers (ARB) prescription codes	12464301000001100	Diabetes, HF	
+AIIDEC	AIIDEC_COD	Codes indicating the patient has chosen not to receive angiotensin II receptor blockers (ARB)	999008011000230100	Diabetes, HF	
+ALC	ALC_COD	Alcohol consumption codes	999007011000230101	Mental health	yes
+ALCFAST		FAST alcohol screening score		SystmOne list: Support	yes
+ALCSCRNDEC	ALCSCRNDEC_COD	Alcohol screening and assessment declined codes	999000251000230105	Mental health	
+AMPL	AMPL_COD	Left foot amputation codes	999009531000230107	Diabetes	
+AMPR	AMPR_COD	Right foot amputation codes	999009611000230103	Diabetes	
+ANTIPHOSYND	ANTIPHOSYND_COD	Antiphospholipid syndrome codes	999030611000230104	Atrial Fibrillation	
+ANTIPSYDRUG	ANTIPSYDRUG_COD	Antipsychotic drug codes	999000951000001101	Mental health	
+APCR	APCR_COD	Codes for Albumin Creatinine and Protein Creatinine Ratio for chronic kidney disease (CKD)	999003731000230103	Diabetes	yes
+ARNIDRUG	ARNIDRUG_COD	Angiotensin receptor-neprilysin inhibitor drug codes	1167361000001108	HF	
+ARNIDRUGDEC	ARNIDRUGDEC_COD	Codes indicating the patient has chosen not to receive angiotensin receptor-neprilysin inhibitor	999036871000230105	HF	
+ASCVD	ASCVD_COD	Atherosclerotic associated cardiovascular disease codes	999037121000230104	Obesity	
+AST	AST_COD	Asthma diagnosis codes	999012891000230104	Asthma, Smoking	yes
+ASTEXACB	ASTEXACB_COD	Codes indicating the number of asthma exacerbations	999020051000230106	Asthma	yes
+ASTINVITE	ASTINVITE_COD	Invite for asthma care review codes	999012051000230101	Asthma	
+ASTMONDEC	ASTMONDEC_COD	Codes indicating the patient has chosen not to receive asthma monitoring	999009651000230104	Asthma	
+ASTPCADEC	ASTPCADEC_COD	Codes indicating the patient has chosen not to receive asthma quality indicator care	999009811000230104	Asthma	
+ASTPCAPU	ASTPCAPU_COD	Codes for asthma quality indicator care unsuitable for patient	999009851000230100	Asthma	
+ASTRES	ASTRES_COD	Asthma resolved codes	999010051000230100	Asthma, Smoking	
+ASTSPIR	ASTSPIR_COD	Spirometry codes for asthma	999010171000230105	Asthma	
+ASTTRT	ASTTRT_COD	Asthma-related drug treatment codes	12463601000001108	Asthma, Smoking	
+BARISURG	BARISURG_COD	Bariatric surgery codes	999037151000230106	Obesity	
+BEMPACID	BEMPACID_COD	Bempedoic acid drug codes	175571000001107	Cholesterol, Diabetes, Obesity	
+BEMPACIDADV	BEMPACIDADV_COD	Codes indicating adverse reaction to bempedoic acid	999028611000230103	Cholesterol, Diabetes	
+BEMPACIDALL	BEMPACIDALL_COD	Codes indicating allergy to bempedoic acid	999028651000230104	Cholesterol, Diabetes	
+BEMPACIDCON	BEMPACIDCON_COD	Bempedoic acid contraindicated codes	999028691000230109	Cholesterol, Diabetes	
+BEMPACIDDEC	BEMPACIDDEC_COD	Codes indicating the patient has chosen not to receive bempedoic acid	999028731000230101	Cholesterol, Diabetes	
+BEMPACIDNIND	BEMPACIDNIND_COD	Bempedoic acid not indicated codes	999028811000230104	Cholesterol, Diabetes	
+BLDTESTDEC	BLDTESTDEC_COD	Codes indicating the patient has chosen not to receive a blood test	999011611000230101	Diabetes	
+BMI	BMI_COD	Body mass index (BMI) codes	999010971000230107	Diabetes, Mental health	yes
+BMI30	BMI30_COD	Body mass index (BMI) codes >= 30 without an associated BMI value	999011051000230106	Mental health, Obesity	
+BMI35	BMI35_COD	Body mass index (BMI) codes >= 35 without an associated BMI value	999037211000230102	Obesity	
+BMIDEC	BMIDEC_COD	Codes indicating the patient has chosen not to have their body mass index (BMI) measured	999011091000230101	Mental health	
+BMIHEALTHY	BMIHEALTHY_COD	Body mass index (BMI) healthy codes	999016011000230101	Mental health	
+BMILAT		BMI recorded, leaving out the plain BMI value			
+BMILATOVERCAT		BMI of 25 or more, overweight or obese, by code or value			
+BMIOBESE	BMIOBESE_COD	Body mass index (BMI) obese codes	999016051000230102	Mental health	
+BMIOVER	BMIOVER_COD	Body mass index (BMI) overweight codes	999016091000230107	Mental health	
+BMIPU	BMIPU_COD	Codes for body mass index (BMI) measurement unsuitable for patient	999011131000230103	Mental health	
+BMIUNDER	BMIUNDER_COD	Body mass index (BMI) underweight codes	999016131000230105	Mental health	
+BMIVAL	BMIVAL_COD	Body mass index (BMI) codes with an associated BMI value	999011171000230101	Mental health, Obesity	yes
+BMIVAL30		BMI value, or a code for BMI of 30 or more			yes
+BMIVAL35		BMI value, or a code for BMI of 35 or more			yes
+BP	BP_COD	Blood pressure (BP) recording codes	999012731000230108	Blood Pressure, Diabetes, Mental health	yes
+BPDEC	BPDEC_COD	Codes indicating the patient has chosen not to have blood pressure procedure	999012611000230106	Blood Pressure, Cardiovascular Disease, Diabetes, Hypertension, Mental health	
+BPEX	BPDEC_COD	Chose not to have blood pressure taken			
+BRONCCHALENG	BRONCCHALENG_COD	Bronchial challenge test codes	999036521000230109	Asthma	
+C19CAREHOME		Lives in a care home		SystmOne list: Living	
+C19COELIAC		Coeliac disease		SystmOne list: Conditions	
+C19DMARDSDRUG		Disease modifying medicines taken by mouth or injection		SystmOne list: Medicines	
+C19HOMELESS		Homeless		SystmOne list: Living	
+C19ISACARER		Is a carer		SystmOne list: Living	
+C19NOTACARER		No longer a carer. Use it as the "no later" of C19ISACARER		SystmOne list: Living	
+C19SICKLE		Sickle cell disease		SystmOne list: Conditions	
+CAN	CAN_COD	Codes for relevant malignancies	999013651000230103	Disease registers	
+CGPCETHALLAB	ETHALLAB_COD	Asian or Asian British Bangladeshi ethnicity group codes	999036701000230108	Mental health, Obesity	
+CGPCETHALLAC	ETHALLAC_COD	Asian or Asian British Chinese ethnicity group codes	999036751000230109	Mental health, Obesity	
+CGPCETHALLAI	ETHALLAI_COD	Asian or Asian British Indian ethnicity group codes	999036681000230106	Mental health, Obesity	
+CGPCETHALLAO	ETHALLAO_COD	Asian or Asian British Any other Asian background ethnicity group codes	999036711000230105	Mental health, Obesity	
+CGPCETHALLAP	ETHALLAP_COD	Asian or Asian British Pakistani ethnicity group codes	999036691000230108	Mental health, Obesity	
+CGPCETHALLBA	ETHALLBA_COD	Black or African or Caribbean or Black British African ethnicity group codes	999036731000230100	Mental health, Obesity	
+CGPCETHALLBC	ETHALLBC_COD	Black or African or Caribbean or Black British Caribbean ethnicity group codes	999036721000230102	Mental health, Obesity	
+CGPCETHALLBO	ETHALLBO_COD	Black or African or Caribbean or Black British Any other Black or African or Caribbean background ethnicity group codes	999036741000230106	Mental health, Obesity	
+CGPCETHALLMO	ETHALLMO_COD	Mixed or multiple ethnic groups Any other Mixed or multiple ethnic background ethnicity group codes	999036671000230109	Mental health, Obesity	
+CGPCETHALLMWA	ETHALLMWA_COD	Mixed or multiple ethnic groups White and Asian ethnicity group codes	999036661000230100	Mental health, Obesity	
+CGPCETHALLMWBA	ETHALLMWBA_COD	Mixed or multiple ethnic groups White and Black African ethnicity group codes	999036651000230103	Mental health, Obesity	
+CGPCETHALLMWBC	ETHALLMWBC_COD	Mixed or multiple ethnic groups White and Black Caribbean ethnicity group codes	999036641000230101	Mental health, Obesity	
+CGPCETHALLOA	ETHALLOA_COD	Other ethnic group Arab ethnicity group codes	999036781000230101	Mental health, Obesity	
+CGPCETHALLOO	ETHALLOO_COD	Other ethnic group Any other ethnic group ethnicity group codes	999036761000230107	Mental health, Obesity	
+CGPCETHALLWB	ETHALLWB_COD	White English or Welsh or Scottish or Northern Irish or British ethnicity group codes	999036611000230102	Mental health, Obesity	
+CGPCETHALLWGT	ETHALLWGT_COD	White Gypsy or Irish Traveller ethnicity group codes	999036771000230103	Mental health, Obesity	
+CGPCETHALLWI	ETHALLWI_COD	White Irish ethnicity group codes	999036621000230105	Mental health, Obesity	
+CGPCETHALLWO	ETHALLWO_COD	White Any other White background ethnicity group codes	999036631000230107	Mental health, Obesity	
+CGPCETHNICITYND	ETHNICITYND_COD	Ethnicity not disclosed codes	999027811000230103	Mental health, Obesity	
+CGPCFALLS		A fall		SystmOne list: Frailty and falls	
+CGPCFALLSREF		Referred to a falls service		SystmOne list: Frailty and falls	
+CGPCRESNONE		No fixed address		SystmOne list: Living	
+CHAD	CHAD_COD	Stroke risk assessment using CHADS2	999011291000230109	Atrial Fibrillation	yes
+CHADVASC	CHADVASC_COD	Stroke risk assessment using CHA2DS2-VASc	999011331000230100	Atrial Fibrillation	yes
+CHD	CHD_COD	Coronary heart disease (CHD) codes	999000771000230107	CHD, Cardiovascular Disease, Cholesterol, Diabetes, Mental health, Smoking	
+CHDINVITE	CHDINVITE_COD	Invite for coronary heart disease (CHD) care review codes	999012091000230106	CHD, Cardiovascular Disease, Cholesterol	
+CHDPCADEC	CHDPCADEC_COD	Codes indicating the patient has chosen not to receive coronary heart disease (CHD) quality indicator care	999011371000230103	CHD, Cardiovascular Disease	
+CHDPCAPU	CHDPCAPU_COD	Codes for coronary heart disease (CHD) quality indicator care unsuitable for patient	999011411000230104	CHD, Cardiovascular Disease	
+CHOL2	CHOL2_COD	Total cholesterol codes with a value	999003971000230103	Diabetes, Mental health	yes
+CHOLDEC	CHOLDEC_COD	Codes indicating a patient has chosen not to have a cholesterol test	999023851000230107	Cholesterol, Mental health	
+CHOLINVITE	CHOLINVITE_COD	Codes for lipid disorder monitoring invitations	999036251000230100	Cholesterol	
+CHOLMAX	CHOLMAX_COD	Codes indicating the patient is on maximum tolerated cholesterol lowering treatment	999011451000230100	Cholesterol, Diabetes	
+CHOLPCADEC	CHOLPCADEC_COD	Codes indicating the patient has chosen not to receive cholesterol quality indicator care	999036261000230102	Cholesterol	
+CHOLPCAPU	CHOLPCAPU_COD	Codes for cholesterol disorder quality indicator care unsuitable for patient	999036271000230106	Cholesterol	
+CKD	CKD_COD	Chronic kidney disease (CKD) stage 3-5 codes	999004011000230108	Cholesterol, Diabetes, Disease registers, Mental health, Smoking	
+CKD1AND2	CKD1AND2_COD	Chronic kidney disease (CKD) stage 1-2 codes	999004051000230107	Cholesterol, Diabetes, Disease registers, Mental health, Smoking	
+CKD2	CKD1AND2_COD	Chronic kidney disease (CKD) stage 1-2 codes	999004051000230107	Cholesterol, Diabetes, Disease registers, Mental health, Smoking	
+CKDRES	CKDRES_COD	Chronic kidney disease (CKD) resolved codes	999004171000230102	Cholesterol, Diabetes, Disease registers, Mental health, Smoking	
+CLINBP	CLINBP_COD	Blood pressure recording codes excluding home and ambulatory blood pressure	999036281000230108	Cardiovascular Disease, Diabetes, Hypertension	yes
+CLINBPDIA		Diastolic pressure, not home or ambulatory			yes
+CLINBPSYS		Systolic pressure, not home or ambulatory			yes
+CLO	CLO_COD	Clopidogrel prophylaxis codes	999007131000230105	CHD, Stroke	
+CLODEC	CLODEC_COD	Codes indicating the patient has chosen not to receive clopidogrel	999011491000230105	CHD, Stroke	
+CLODRUG	CLODRUG_COD	Clopidogrel drug codes	12463801000001107	CHD, Stroke	
+COC		Combined contraceptive pill		SystmOne list: Contraception	
+CONABL	CONABL_COD	Congenital absence of left foot codes	999031371000230106	Diabetes	
+CONABR	CONABR_COD	Congenital absence of right foot codes	999031411000230105	Diabetes	
+COPD		COPD, the single cluster used before version 51 of the QOF rules. Newer rules use COPDDIAG and COPDPROC		SystmOne list: Conditions	
+COPDDIAG	COPDDIAG_COD	Chronic obstructive pulmonary disease (COPD) codes indicating presence of disorder	999036991000230101	COPD, Smoking	
+COPDEXACB	COPDEXACB_COD	Codes indicating number of COPD exacerbations	999020091000230101	COPD	yes
+COPDINVITE	COPDINVITE_COD	Invite for chronic obstructive pulmonary disease (COPD) care review codes	999013011000230108	COPD	
+COPDPCADEC	COPDPCADEC_COD	Codes indicating the patient has chosen not to receive chronic obstructive pulmonary disease (COPD) quality indicator care	999008971000230108	COPD	
+COPDPCAPU	COPDPCAPU_COD	Codes for chronic obstructive pulmonary disease (COPD) quality indicator care unsuitable for patient	999009051000230108	COPD	
+COPDPCASU	COPDPCASU_COD	Chronic obstructive pulmonary disease (COPD) quality indicator service unavailable codes	999009091000230103	COPD	
+COPDPROC	COPDPROC_COD	Chronic obstructive pulmonary disease (COPD) administrative codes indicating presence of disorder	999037001000230109	COPD, Smoking	
+COPDRES	COPDRES_COD	Chronic obstructive pulmonary disease (COPD) resolved codes	999009131000230100	COPD, Smoking	
+COPDRVW	COPDRVW_COD	Codes for chronic obstructive pulmonary disease (COPD) review	999012691000230100	COPD	
+CP		Contraceptive patch		SystmOne list: Contraception	
+CSDEC	CSDEC_COD	Codes indicating the patient has chosen not to receive cervical smear	999009451000230102	Cervical Screening	
+CSMOK		Current smoker			yes
+CSPCAINVITE	CSPCAINVITE_COD	Patient not responded to three invites for cervical screening codes	999009211000230100	Cervical Screening	
+CSPU	CSPU_COD	Codes for cervical screening quality indicator care unsuitable for patient	999009251000230101	Cervical Screening	
+CVDASS2	CVDASS2_COD	Cardiovascular disease (CVD) risk assessment codes	999011011000230107	Diabetes	yes
+CVDDIAG		Stroke, TIA or coronary heart disease			
+CVPCOVVAC1		COVID-19 vaccination recorded as given		SystmOne list: Vaccines	
+CVPCOVVAC1VACDRUG		COVID-19 vaccination recorded as given, or the vaccine itself recorded		SystmOne list: Vaccines	
+DDANTIPSYONLYDRUG		Antipsychotics used for psychosis		SystmOne list: Medicines	
+DEM	DEM_COD	Codes for dementia	999001331000230103	Dementia	
+DEMCP	DEMCP_COD	Dementia care plan codes	999001451000230103	Dementia	
+DEMCPDEC	DEMCPDEC_COD	Codes indicating the patient has chosen not to receive dementia care plan	999001491000230108	Dementia	
+DEMCPEXC	DEMCPDEC_COD	Chose not to have a dementia care plan			
+DEMCPRVW	DEMCPRVW_COD	Dementia care plan review codes	999001531000230108	Dementia	
+DEMCPRVWDEC	DEMCPRVWDEC_COD	Codes indicating the patient has chosen not to receive dementia care plan review	999001571000230105	Dementia	
+DEMCPRVWEXC	DEMCPRVWDEC_COD	Chose not to have a dementia care plan review			
+DEMINVITE	DEMINVITE_COD	Invite for dementia care review codes	999013171000230102	Dementia	
+DEMPCADEC	DEMPCADEC_COD	Codes indicating the patient has chosen not to receive dementia quality indicator care	999010091000230105	Dementia	
+DEMPCAPU	DEMPCAPU_COD	Codes for dementia quality indicator care unsuitable for patient	999010131000230108	Dementia	
+DEPR	DEPR_COD	Depression diagnosis codes	999004611000230102	Disease registers	
+DEPRES	DEPRES_COD	Depression resolved codes	999004651000230103	Disease registers	
+DIPY	DIPY_COD	Dipyridamole prescription codes	12463901000001101	Stroke	
+DIPYDEC	DIPYDEC_COD	Codes indicating the patient has chosen not to receive dipyridamole	999010571000230104	Stroke	
+DIRECTORANTICOAGDRUG	DIRECTORANTICOAGDRUG_COD	Direct Oral anticoagulant drug codes	92161000001100	Atrial Fibrillation	
+DM	DM_COD	Diabetes mellitus codes	999004691000230108	Cholesterol, Diabetes, Mental health, Non diabetic Hyperglycaemia, Smoking	
+DMINVITE	DMINVITE_COD	Invite for diabetes care review codes	999012371000230109	Diabetes	
+DMMAX	DMMAX_COD	Codes for maximum tolerated diabetes treatment	999010651000230109	Diabetes	
+DMPCADEC	DMPCADEC_COD	Codes indicating the patient has chosen not to receive diabetes quality indicator care	999010691000230104	Diabetes	
+DMPCAPU	DMPCAPU_COD	Codes for diabetes quality indicator care unsuitable for patient	999010731000230107	Diabetes	
+DMRES	DMRES_COD	Diabetes resolved codes	999003371000230102	Cholesterol, Diabetes, Mental health, Non diabetic Hyperglycaemia, Obesity, Smoking	
+DMTYPE2	DMTYPE2_COD	Codes for diabetes type 2	999010771000230109	Diabetes, Obesity	
+DOACCON	DOACCON_COD	Direct oral anticoagulant (DOAC) contraindicated codes	999029891000230104	Atrial Fibrillation	
+DOACDEC	DOACDEC_COD	Codes indicating the patient has chosen not to receive a direct oral anticoagulant (DOAC)	999029851000230109	Atrial Fibrillation	
+DOACNI	DOACNI_COD	Direct oral anticoagulant (DOAC) not indicated codes	999031171000230108	Atrial Fibrillation	
+DSEP	DSEP_COD	Referred for diabetes structured education programme codes	999012651000230105	Diabetes	
+DSEPDEC	DSEPDEC_COD	Codes indicating the patient has chosen not to have diabetes structured education programme	999010811000230109	Diabetes	
+DSEPNAEXC	DSEPSU_COD	Diabetes education programme not available			
+DSEPPU	DSEPPU_COD	Codes for diabetes structured education programme unsuitable for the patient	999010851000230108	Diabetes	
+DSEPSU	DSEPSU_COD	Diabetes structured education programme service unavailable codes	999010891000230103	Diabetes	
+DTAPIPVCON	DTAPIPVCON_COD	Diphtheria, tetanus, pertussis, polio containing vaccine contraindications	999026811000230100	Vaccination and Immunisation	
+DTAPIPVVACBOOST	DTAPIPVVACBOOST_COD	Booster DTaP/IPV vaccination codes	999026851000230101	Vaccination and Immunisation	
+DTP		Diphtheria, tetanus and pertussis vaccination, all kinds together		SystmOne list: Vaccines	
+DTPCON	DTPCON_COD	Diphtheria, tetanus and pertussis containing vaccine contraindication codes	999026771000230100	Vaccination and Immunisation	
+DXA	DXA_COD	Dual energy X-ray absorptiometry (DXA) scan result of osteoporotic without a value codes	999004771000230103	Disease registers	
+DXA2	DXA2_COD	Dual energy X-ray absorptiometry (DXA) scan result with a T score value codes	999004811000230103	Disease registers	yes
+DXAT	DXA2_COD	Dual energy X-ray absorptiometry (DXA) scan result with a T score value codes	999004811000230103	Disease registers	yes
+EARDIAG		Coronary heart disease, peripheral arterial disease, stroke or TIA			
+ECOG	ECOG_COD	Echocardiogram (Echo) codes	999007731000230109	HF	
+ECPU	ECPU_COD	Codes for echocardiogram unsuitable for the patient	999008491000230102	HF	
+EGFR	EGFR_COD	Estimated glomerular filtration rate	999017131000230107	Diabetes	yes
+EHC		Emergency contraception		SystmOne list: Contraception	
+EPIL	EPIL_COD	Epilepsy diagnosis codes	999004851000230104	Disease registers	
+EPILDRUG	EPILDRUG_COD	Drug treatment for epilepsy	12465301000001101	Disease registers	
+EPILRES	EPILRES_COD	Epilepsy resolved codes	999005091000230101	Disease registers	
+ETHJOURBAMELAT		Minority ethnicity, combined			
+ETHJOURLAT		Any ethnicity, combined			
+ETHJOURWGLAT		White ethnicity, combined			
+EXSMOK	EXSMOK_COD	Code for ex-smoker	999005211000230103	Diabetes, Smoking	yes
+EZETIMIBE	EZETIMIBE_COD	Ezetimibe drug codes	115131000001105	Cholesterol, Diabetes, Obesity	
+EZETIMIBEADV	EZETIMIBEADV_COD	Codes indicating adverse reaction to ezetimibe	999027491000230106	Cholesterol, Diabetes	
+EZETIMIBEALL	EZETIMIBEALL_COD	Codes indicating allergy to ezetimibe	999027571000230108	Cholesterol, Diabetes	
+EZETIMIBECON	EZETIMIBECON_COD	Ezetimibe contraindicated codes	999028851000230100	Cholesterol, Diabetes	
+EZETIMIBEDEC	EZETIMIBEDEC_COD	Codes indicating the patient has chosen not to receive ezetimibe	999028891000230105	Cholesterol, Diabetes	
+EZETIMIBENIND	EZETIMIBENIND_COD	Ezetimibe not indicated codes	999028971000230101	Cholesterol, Diabetes	
+FASPLASGLUC	FASPLASGLUC_COD	Fasting plasma glucose codes	999000971000230105	Non diabetic Hyperglycaemia	yes
+FBC	FBC_COD	Full blood count (FBC) test recording codes	999031251000230105	Asthma	yes
+FBCQOF		Full blood count recorded			yes
+FEDEC		Chose not to have a foot examination			
+FENO	FENO_COD	Codes indicating FeNO test performed	999020211000230103	Asthma	yes
+FEPU		Foot examination not suitable			
+FEV1FVC	FEV1FVC_COD	FEV1 and FVC ratio codes	999020251000230104	COPD	yes
+FEV1FVCL70	FEV1FVCL70_COD	FEV1 and FVC ratio codes indicating ratio of less than 0.7 or 70 per cent	999020291000230109	COPD	
+FF	FF_COD	Fragility fracture codes	999008691000230100	Disease registers	
+FHYP	FHYP_COD	Familial hypercholesterolemia diagnostic codes	999006811000230109	Diabetes, Mental health	
+FLU		Flu vaccination recorded		SystmOne list: Vaccines	
+FLUDEC		Said no to a flu vaccination		SystmOne list: Vaccines	
+FRAILLAT		Mild, moderate or severe frailty		SystmOne list: Frailty and falls	
+FRAILTYLAT		Mild, moderate or severe frailty			
+FRC	FRC_COD	Foot risk classification codes	999008851000230109	Diabetes	
+GABADRUG		Gabapentin and pregabalin		SystmOne list: Medicines	
+GESTDIAB	GESTDIAB_COD	Gestational Diabetes Codes	999017331000230105	Non diabetic Hyperglycaemia	
+GESTDIABINVITE	GESTDIABINVITE_COD	Invite for gestational diabetes care review codes	999036841000230102	Non diabetic Hyperglycaemia	
+GESTDIABPCADEC	GESTDIABPCADEC_COD	Codes indicating the patient has chosen not to receive gestational diabetes quality indicator care	999036851000230104	Non diabetic Hyperglycaemia	
+GESTDIABPU	GESTDIABPU_COD	Codes for gestational diabetes quality indicator care unsuitable for patient	999036861000230101	Non diabetic Hyperglycaemia	
+GLUC	GLUC_COD	Glucose test recording codes	999006891000230103	Mental health	yes
+GLUCDEC	GLUCDEC_COD	Codes indicating the patient has chosen not to receive a blood glucose test	999006691000230104	Mental health, Non diabetic Hyperglycaemia	
+GP2DRSPREFLANG		Preferred language		SystmOne list: Living	
+GP2DRSREQINTERPRETER		Needs an interpreter		SystmOne list: Living	
+HDLCCHOL	HDLCCHOL_COD	High density lipoprotein (HDL) cholesterol test result codes	999017491000230100	Mental health, Obesity	yes
+HF	HF_COD	Heart failure codes	999013691000230108	HF	
+HFINVITE	HFINVITE_COD	Invite for heart failure care review codes	999012411000230108	HF	
+HFLVSD		Left ventricular systolic dysfunction			
+HFMEDRVW	HFMEDRVW_COD	Heart failure medication review codes	999020371000230103	HF	
+HFPCADEC	HFPCADEC_COD	Codes indicating the patient has chosen not to receive heart failure quality indicator care	999008931000230106	HF	
+HFPCAPU	HFPCAPU_COD	Codes for heart failure quality indicator care unsuitable for patient	999010931000230105	HF	
+HFRES	HFRES_COD	Heart failure resolved codes	999020411000230104	HF	
+HFRVW	HFRVW_COD	Heart failure review codes	999020451000230100	HF	
+HOMEAMBBP	HOMEAMBBP_COD	Home and ambulatory blood pressure recording codes	999036291000230105	Cardiovascular Disease, Diabetes, Hypertension	yes
+HOMEAMBBPDIA		Diastolic pressure, home or ambulatory			yes
+HOMEAMBBPSYS		Systolic pressure, home or ambulatory			yes
+HOMEAMBCLINBP		Blood pressure taken anywhere, combined			yes
+HOMEBPDEC	HOMEBPDEC_COD	Codes indicating patient chosen not to undertake home blood pressure measurement (HBPM)	999028571000230109	Cardiovascular Disease, Diabetes, Hypertension	
+HSTRK	HSTRK_COD	Haemorrhagic stroke codes	999012811000230105	Cholesterol, Diabetes	
+HTMAX	HTMAX_COD	Codes for maximal blood pressure (BP) therapy	999006651000230109	Cardiovascular Disease, Diabetes, Hypertension	
+HYP	HYP_COD	Hypertension diagnosis codes	999006611000230105	Hypertension, Obesity, Smoking	
+HYPINVITE	HYPINVITE_COD	Invite for hypertension care review codes	999012971000230108	Hypertension	
+HYPPCADEC	HYPPCADEC_COD	Codes indicating the patient has chosen not to receive hypertension quality indicator care	999013091000230102	Hypertension	
+HYPPCAPU	HYPPCAPU_COD	Codes for hypertension quality indicator care unsuitable for patient	999013211000230104	Hypertension	
+HYPRES	HYPRES_COD	Hypertension resolved codes	999006531000230101	Hypertension, Obesity, Smoking	
+IFCCHBAM	IFCCHBAM_COD	IFCC HbA1c monitoring range codes	999003251000230103	Diabetes, Mental health, Non diabetic Hyperglycaemia	yes
+IFCCHBAMD		HbA1c, monitoring and diagnostic ranges together		SystmOne list: Tests	yes
+IGE	IGE_COD	Total IgE level codes	999036531000230106	Asthma	yes
+IGT	IGT_COD	Impaired glucose tolerance codes	999001051000230109	Non diabetic Hyperglycaemia	
+INCLISIRAN	INCLISIRAN_COD	Inclisiran drug codes	175591000001106	Cholesterol, Diabetes, Obesity	
+INCLISIRANADV	INCLISIRANADV_COD	Codes indicating adverse reaction to inclisiran	999029011000230100	Cholesterol, Diabetes	
+INCLISIRANALL	INCLISIRANALL_COD	Codes indicating allergy to inclisiran	999029051000230101	Cholesterol, Diabetes	
+INCLISIRANCON	INCLISIRANCON_COD	Inclisiran contraindicated codes	999029091000230106	Cholesterol, Diabetes	
+INCLISIRANDEC	INCLISIRANDEC_COD	Codes indicating the patient has chosen not to receive inclisiran	999029131000230109	Cholesterol, Diabetes	
+INCLISIRANNIND	INCLISIRANNIND_COD	Inclisiran not indicated codes	999029211000230109	Cholesterol, Diabetes	
+LBB	LBB_COD	Licensed beta-blocker prescription codes	12465501000001108	HF	
+LBBDEC	LBBDEC_COD	Codes indicating the patient has chosen not to receive beta blocker	999013291000230105	HF	
+LBMI40	LBMI40_COD	Body mass index (BMI) codes >= 40 without an associated BMI value	999020771000230102	Mental health	
+LD	LD_COD	Learning disability (LD) codes	999002611000230109	Disease registers	yes
+LDLCCHOL	LDLCCHOL_COD	Low density lipoprotein (LDL) cholesterol test results codes	999018771000230107	Cholesterol, Mental health, Obesity	yes
+LDLNONHDLCCHOL		LDL or non-HDL cholesterol result			yes
+LDREM	LDREM_COD	Learning disability (LD) excluded codes	999036401000230102	Disease registers	
+LIPIDPRO		Blood lipid profile done, combined			yes
+LIPIDTHER		Lipid-lowering treatment			
+LIPIDTHERADV	LIPIDTHERADV_COD	Adverse reaction to lipid lowering drug codes	999029531000230102	Cholesterol, Diabetes	
+LIPIDTHERCON	LIPIDTHERCON_COD	Lipid therapy contraindicated codes	999027051000230107	Cholesterol, Diabetes	
+LIPIDTHERDEC	LIPIDTHERDEC_COD	Lipid therapy declined codes	999026251000230102	Cholesterol, Diabetes	
+LIPIDTHERNIND	LIPIDTHERNIND_COD	Lipid therapy not indicated codes	999027131000230104	Cholesterol, Diabetes	
+LIT		Lithium prescribed		SystmOne list: Medicines	
+LITSTOP		Lithium stopped		SystmOne list: Medicines	
+LSMOK	LSMOK_COD	Smoker codes	999004211000230104	Diabetes, Mental health, Smoking	yes
+MAL	MAL_COD	Codes for microalbuminuria	999013331000230101	Diabetes	
+MECHVALVREP	MECHVALVREP_COD	Mechanical prosthetic valve replacement codes	999029811000230105	Atrial Fibrillation	
+MEDRVW	MEDRVW_COD	Medication review codes	999020811000230102	HF	
+MEDRVWDEC	MEDRVWDEC_COD	Codes indicating the patient has chosen not to receive a medication review	999019011000230106	HF	
+MH	MH_COD	Psychosis and schizophrenia and bipolar affective disease codes	999001091000230104	Mental health, Smoking	
+MHINVITE	MHINVITE_COD	Invite mental health care review codes	999012451000230107	Mental health	
+MHP	MHP_COD	Codes for mental health care plan	999013411000230100	Mental health	
+MHPCADEC	MHPCADEC_COD	Codes indicating the patient has chosen not to receive mental health quality indicator care	999013451000230101	Mental health	
+MHPCAPU	MHPCAPU_COD	Codes for mental health quality indicator care unsuitable for patient	999013491000230106	Mental health	
+MHREM	MHREM_COD	Codes for in remission from serious mental illness	999006091000230105	Mental health	
+MILDFRAILTY	MILDFRAILTY_COD	Mild frailty diagnosis only codes	999036811000230103	Cardiovascular Disease, Diabetes, Hypertension	
+MMROHPVAC	MMROHPVAC_COD	MMR vaccination given by other healthcare provider codes	999026691000230105	Vaccination and Immunisation	
+MMRVAC		MMR vaccination, all kinds together		SystmOne list: Vaccines	
+MMRVAC1	MMRVAC1_COD	MMR first dose vaccination codes	999018811000230107	Vaccination and Immunisation	
+MMRVAC2	MMRVAC2_COD	MMR second dose vaccination codes	999018851000230106	Vaccination and Immunisation	
+MMRVACDRUG	MMRVACDRUG_COD	MMR vaccine codes	133231000001105	Vaccination and Immunisation	
+MMRVCON	MMRVCON_COD	MMRV vaccination contraindication codes	999037141000230108	Vaccination and Immunisation	
+MMRVVAC1	MMRVVAC1_COD	MMRV first dose vaccination codes	999036411000230100	Vaccination and Immunisation	
+MMRVVAC2	MMRVVAC2_COD	MMRV second dose vaccination codes	999036421000230108	Vaccination and Immunisation	
+MMRVVACDRUG	MMRVVACDRUG_COD	MMRV vaccine codes	2089331000001102	Vaccination and Immunisation	
+MODFRAIL		Moderate frailty diagnosis		SystmOne list: Frailty and falls	
+MODFRAILTY	MODFRAILTY_COD	Moderate frailty diagnosis only codes	999036821000230106	Cardiovascular Disease, Diabetes, Hypertension	
+MRADRUG	MRADRUG_COD	Mineralocorticoid receptor antagonist drug codes	1157121000001105	HF	
+MRADRUGDEC	MRADRUGDEC_COD	Codes indicating the patient has chosen not to receive mineralocorticoid receptor antagonist	999036881000230107	HF	
+MRC	MRC_COD	Codes for Medical Research Council (MRC) breathlessness scale score	999013611000230102	COPD	
+MULTNDH		Non-diabetic hyperglycaemia, pre-diabetes or impaired glucose tolerance			
+MULTNDHGDM		As MULTNDH, with gestational diabetes			
+NCDALC		Alcohol use recorded		SystmOne list: Support	yes
+NCDALLSABA		Short acting reliever inhalers		SystmOne list: Medicines	
+NCDAUTISM		Autism diagnosis		SystmOne list: Conditions	
+NCDCAREHOME		Lives in a care home (network contract)		SystmOne list: Living	
+NCDCOVIDVACDEC		Said no to a COVID-19 vaccination		SystmOne list: Vaccines	
+NCDEFI		A score on the electronic Frailty Index		SystmOne list: Frailty and falls	yes
+NCDLITH		Lithium level		SystmOne list: Medicines	yes
+NCDMETHOTREXDRUG		Methotrexate		SystmOne list: Medicines	
+NCDNURSHOME		Lives in a nursing home		SystmOne list: Living	
+NCDPOSTCOVID		Illness after COVID-19 (long COVID). It holds referral codes too, so it also finds people who were only referred		SystmOne list: Conditions	
+NCDRESIDHOME		Lives in a residential home		SystmOne list: Living	
+NCDSTRONGOPIOIDDRUG		Strong opioids		SystmOne list: Medicines	
+NCDULCERHEALDRUG		Medicines that protect the stomach		SystmOne list: Medicines	
+NDH	NDH_COD	Non-diabetic hyperglycaemia codes	999003091000230100	Non diabetic Hyperglycaemia	
+NDHINVITE	NDHINVITE_COD	Invite for non diabetic hyperglycaemia care review codes	999020491000230105	Non diabetic Hyperglycaemia	
+NDHPCADEC	NDHPCADEC_COD	Codes indicating the patient has chosen not to receive non diabetic hyperglycaemia quality indicator care	999024211000230105	Non diabetic Hyperglycaemia	
+NDHPU	NDHPU_COD	Codes for non diabetic hyperglycaemia quality indicator care unsuitable for patient	999024251000230109	Non diabetic Hyperglycaemia	
+NOCX	NOCX_COD	Codes that indicate complete removal of the cervix	999007211000230105	Cervical Screening	
+NONHDLCCHOL	NONHDLCCHOL_COD	Non-high density lipoprotein (Non-HDL) cholesterol test result codes	999017731000230106	Cholesterol, Mental health	yes
+NONVALCHOL	NONVALCHOL_COD	Cholesterol codes without a value	999018731000230105	Mental health	
+NPTDEC		Chose not to have a neuropathy assessment			
+NPTPU		Neuropathy assessment not suitable			
+NSAIDDRUG1		Anti-inflammatory medicines, part 1 of 4. SystmOne splits them: use all four		SystmOne list: Medicines	
+NSAIDDRUG2		Anti-inflammatory medicines, part 2 of 4		SystmOne list: Medicines	
+NSAIDDRUG3		Anti-inflammatory medicines, part 3 of 4		SystmOne list: Medicines	
+NSAIDDRUG4		Anti-inflammatory medicines, part 4 of 4		SystmOne list: Medicines	
+NSMOK	NSMOK_COD	Code for never smoked	999006051000230100	Diabetes, Smoking	
+OBINVITE	OBINVITE_COD	Invite for obesity care review codes	999037011000230106	Obesity	
+OBPCADEC	OBPCADEC_COD	Codes indicating the patient has chosen not to receive obesity quality indicator care	999037021000230103	Obesity	
+OBPCAPU	OBPCAPU_COD	Codes for obesity quality indicator care unsuitable for patient	999037031000230101	Obesity	
+OBSLPAPNOEA	OBSLPAPNOEA_COD	Obstructive sleep apnoea codes	999037221000230105	Obesity	
+OPIOIDDRUG		Opioids, leaving out heroin substitutes		SystmOne list: Medicines	
+ORANTICOAG	ORANTICOAG_COD	Oral anticoagulant prophylaxis codes	999007491000230103	CHD, Stroke	
+ORANTICOAGDEC	ORANTICOAGDEC_COD	Codes indicating the patient has chosen not to receive oral anticoagulant	999009731000230101	CHD, Stroke	
+ORANTICOAGDRUG	ORANTICOAGDRUG_COD	Oral anticoagulant drug codes	12463501000001109	CHD, Stroke	
+ORANTICOAGGENDEC	ORANTICOAGGENDEC_COD	Codes indicating the patient has chosen not to receive oral anticoagulant (generic)	999030051000230109	Atrial Fibrillation	
+OSAL	OSAL_COD	Over the counter (OTC) salicylate codes	999007451000230108	CHD, Stroke	
+OST	OSTEO_COD	Osteoporosis codes	999006011000230104	Disease registers	
+OSTEO	OSTEO_COD	Osteoporosis codes	999006011000230104	Disease registers	
+OSTR	OSTR_COD	Non-haemorrhagic stroke codes	999005971000230104	Stroke	
+PAD	PAD_COD	Peripheral arterial disease (PAD) diagnostic codes	999005931000230101	Cholesterol, Diabetes, Disease registers, Mental health, Smoking	
+PALCARE	PALCARE_COD	Palliative care codes	999009771000230104	Cholesterol, Disease registers, HF	yes
+PALCARENI	PALCARENI_COD	Palliative care not clinically indicated codes	999009931000230103	Cholesterol, Disease registers, HF	
+PC1	PALCARE_COD	Palliative care codes	999009771000230104	Cholesterol, Disease registers, HF	yes
+PCSK9I	PCSK9I_COD	PCSK9 Inhibitors codes	115171000001107	Cholesterol, Diabetes, Obesity	
+PCSK9IADV	PCSK9IADV_COD	Codes indicating adverse reaction to proprotein convertase subtilisin kexin type 9 inhibitor	999027651000230103	Cholesterol, Diabetes	
+PCSK9IALL	PCSK9IALL_COD	Codes indicating allergy to proprotein convertase subtilisin kexin type 9 inhibitor	999027691000230108	Cholesterol, Diabetes	
+PCSK9ICON	PCSK9ICON_COD	Proprotein convertase subtilisin kexin type inhibitor drug contraindicated codes	999029251000230108	Cholesterol, Diabetes	
+PCSK9IDEC	PCSK9IDEC_COD	Codes indicating the patient has chosen not to receive proprotein convertase subtilisin kexin type inhibitor drug	999029291000230103	Cholesterol, Diabetes	
+PCSK9ININD	PCSK9ININD_COD	Proprotein convertase subtilisin kexin type inhibitor drug not indicated codes	999029371000230109	Cholesterol, Diabetes	
+PEFRVAR	PEFRVAR_COD	Peak expiratory flow rate variability done codes	999036541000230100	Asthma	yes
+PERVAC1		Whooping cough vaccination in pregnancy		SystmOne list: Vaccines	
+PHARM	PHARM_COD	Smoking pharmacotherapy codes	999012851000230109	Smoking	
+PHARMDRUG	PHARMDRUG_COD	Pharmacotherapy drug codes	12465801000001106	Smoking	
+PHSMIBRCANSCR		Breast screening		SystmOne list: Screening	
+PHSMIBRCANSCRDEC		Said no to breast screening		SystmOne list: Screening	
+PHSMICOLCANSCRDEC		Said no to bowel screening		SystmOne list: Screening	
+PNEUVACDEC		Said no to a pneumococcal vaccination		SystmOne list: Vaccines	
+PNEUVACGP2		Pneumococcal vaccination by the practice, as a code or as the vaccine itself		SystmOne list: Vaccines	
+PNEUVACOHP1		Pneumococcal vaccination given by somebody other than the practice		SystmOne list: Vaccines	
+PNIMATRISK1		Weak immune system, lasting (pneumococcal programme)		SystmOne list: Vaccines	
+PNIMRESATRISK1		Weak immune system that has got better (pneumococcal programme)		SystmOne list: Vaccines	
+PNIMTEMP		Weak immune system, for a time (pneumococcal programme)		SystmOne list: Vaccines	
+PNREQPNEUVAC		Recorded as needing a pneumococcal vaccination		SystmOne list: Vaccines	
+POC		Progestogen only pill		SystmOne list: Contraception	
+PRD	PRD_COD	Pre-diabetes codes	999002811000230108	Non diabetic Hyperglycaemia	
+PREG	PREG_COD	Codes indicating the patient is pregnant	999019771000230101	Cervical Screening	
+PREVPCAANY04A		Personalised care adjustments for OB004			
+PREVPCAANY05A		Personalised care adjustments for OB005			
+PRT	PRT_COD	Codes for proteinuria	999010331000230106	Diabetes	
+RARTH	RARTH_COD	Rheumatoid arthritis diagnosis codes	999005851000230103	Disease registers	
+REDEJCFRAC	REDEJCFRAC_COD	Reduced ejection fraction (heart failure) codes	999020531000230105	HF	
+REFERSSSA	REFERSSSA_COD	Support and refer stop smoking service and advisor codes	999011891000230108	Smoking	
+RET		Retinal screening		SystmOne list: Screening	
+REV	REV_COD	Asthma review codes	999011931000230101	Asthma	
+RSVADMIN		RSV vaccination given		SystmOne list: Vaccines	
+RSVDEC		Said no to an RSV vaccination		SystmOne list: Vaccines	
+SAL	SAL_COD	Salicylate prescription codes	12463701000001103	CHD, Stroke	
+SALDEC	SALDEC_COD	Codes indicating the patient has chosen not to receive salicylate	999011971000230104	CHD, Stroke	
+SERFRUC	SERFRUC_COD	Serum fructosamine codes	999005691000230107	Diabetes, Mental health	yes
+SEVFRAIL		Severe frailty diagnosis		SystmOne list: Frailty and falls	
+SEVFRAILTY	SEVFRAILTY_COD	Severe frailty diagnosis only codes	999036831000230108	Cardiovascular Disease, Diabetes, Hypertension	
+SFFIRSTVAC		First flu vaccine of a season, whoever gave it		SystmOne list: Vaccines	
+SFFIRSTVACGMS		First flu vaccine of a season, leaving out those recorded as given elsewhere		SystmOne list: Vaccines	
+SFFLUDEC		Said no to a flu vaccination (seasonal flu programme)		SystmOne list: Vaccines	
+SFFLUEXPCON		A reason not to have the flu vaccine that runs out with time		SystmOne list: Vaccines	
+SFFLUNC		No consent for a flu vaccination		SystmOne list: Vaccines	
+SFISACARER		Is a carer (seasonal flu programme)		SystmOne list: Living	
+SFNOTACARER		No longer a carer (seasonal flu programme)		SystmOne list: Living	
+SFXFLU		A lasting reason not to have the flu vaccine		SystmOne list: Vaccines	
+SGLT2IDRUG	SGLT2IDRUG_COD	Sodium glucose co-transporter 2 inhibitor drug codes	1167371000001103	HF	
+SGLT2IDRUGDEC	SGLT2IDRUGDEC_COD	Codes indicating the patient has chosen not to receive sodium glucose co-transporter 2 inhibitor	999036891000230109	HF	
+SHARDECMAK	SHARDECMAK_COD	Shared Decision making codes	999022371000230102	Obesity	
+SHARDECMAKDEC	SHARDECMAKDEC_COD	Codes indicating the patient has chosen not to have a shared decision making discussion	999037161000230109	Obesity	
+SHARDECMAKPU	SHARDECMAKPU_COD	Codes for shared decision making unsuitable for the patient	999037171000230100	Obesity	
+SHCON	SHCON_COD	Shingles contraindication codes	999013931000230102	Vaccination and Immunisation	
+SHDEC	SHDEC_COD	Codes indicating the patient chose not to receive a shingles vaccination	999013891000230109	Vaccination and Immunisation	
+SHIMATRISK1		Weak immune system, lasting (shingles programme)		SystmOne list: Vaccines	
+SHIMRESATRISK1		Weak immune system that has got better (shingles programme)		SystmOne list: Vaccines	
+SHIMTEMP		Weak immune system, for a time (shingles programme)		SystmOne list: Vaccines	
+SHIMTRTATRISKDRUG		Medicines that weaken the immune system (shingles programme)		SystmOne list: Vaccines	
+SHVACGP	SHVACGP_COD	Shingles GP vaccination codes	999014051000230109	Vaccination and Immunisation	
+SHVACGP1	SHVACGP1_COD	Recombinant herpes zoster first vaccination codes	999025811000230107	Vaccination and Immunisation	
+SHVACGP12OHP		Shingles vaccination, by the practice or by anyone else		SystmOne list: Vaccines	
+SHVACGP2	SHVACGP2_COD	Recombinant herpes zoster second vaccination codes	999025851000230106	Vaccination and Immunisation	
+SHVACOHP	SHVACOHP_COD	Shingles other healthcare provider vaccination codes	999014091000230104	Vaccination and Immunisation	
+SKINTEST	SKINTEST_COD	Skin prick test for house dust mite codes	999036551000230102	Asthma	
+SMEAR	SMEAR_COD	Cervical screening codes	999007251000230109	Cervical Screening	yes
+SMOK	SMOK_COD	Smoking habit codes	999005651000230102	Diabetes, Mental health, Smoking	yes
+SMOKINVITE	SMOKINVITE_COD	Invite for smoking care review codes	999012531000230102	Smoking	
+SMOKPCADEC	SMOKPCADEC_COD	Codes indicating the patient has chosen not to receive smoking quality indicator care	999012171000230106	Smoking	
+SMOKPCAPU	SMOKPCAPU_COD	Codes for smoking quality indicator care unsuitable for patient	999012211000230109	Smoking	
+SMOKSTATDEC	SMOKSTATDEC_COD	Codes indicating the patient has chosen not to give their smoking status	999012251000230108	Mental health, Smoking	
+SOCPRESDEC		Said no to social prescribing		SystmOne list: Support	
+SOCPRESREF		Referred for social prescribing		SystmOne list: Support	
+SPIRPCASU	SPIRPCASU_COD	Diagnostic spirometry quality indicator service unavailable codes	999013251000230100	Asthma	
+STAT	STAT_COD	Statin codes	12464001000001103	Cholesterol, Diabetes, Obesity	
+STATINDEC	STATINDEC_COD	Codes indicating the patient has chosen not to receive a statin prescription	999008051000230101	Cholesterol, Diabetes	
+STATINTOL	STATINTOL_COD	Codes for intolerance to statins	999027211000230104	Cholesterol, Diabetes	
+STIA		Stroke or TIA			
+STIAINVITE	STIAINVITE_COD	Invite for stroke care review codes	999012571000230100	Cardiovascular Disease, Cholesterol, Stroke	
+STIAPCADEC	STIAPCADEC_COD	Codes indicating the patient has chosen not to receive stroke quality indicator care	999008131000230109	Cardiovascular Disease, Stroke	
+STIAPCAPU	STIAPCAPU_COD	Codes for stroke quality indicator care unsuitable for patient	999008171000230106	Cardiovascular Disease, Stroke	
+STRK	STRK_COD	Stroke diagnosis codes	999005531000230105	Cardiovascular Disease, Cholesterol, Diabetes, Mental health, Smoking, Stroke	
+TCHOLHDL	TCHOLHDL_COD	Total cholesterol high-density lipoprotein (HDL) codes	999005451000230100	Mental health	yes
+THY		Underactive thyroid diagnosis		SystmOne list: Conditions	
+THYR		Treatment for an underactive thyroid		SystmOne list: Medicines	
+TIA	TIA_COD	Transient ischaemic attack (TIA) codes	999005291000230109	Cardiovascular Disease, Cholesterol, Diabetes, Mental health, Smoking, Stroke	
+TICA	TICA_COD	Ticagrelor drug codes	2191361000001102	Stroke	
+TICADEC	TICADEC_COD	Codes indicating the patient has chosen not to receive ticagrelor	999036961000230109	Stroke	
+TIRZDRUG	TIRZDRUG_COD	Tirzepatide drug codes	2273281000001109	Obesity	
+TRIGLYC	TRIGLYC_COD	Triglyceride test result codes	999018411000230105	Mental health, Obesity	yes
+TTR	TTR_COD	INR Time in therapeutic range codes	999018491000230104	Atrial Fibrillation	yes
+TXACE	TXACE_COD	Angiotensin-converting enzyme (ACE) inhibitor contraindications (expiring) codes	999005251000230104	Diabetes, HF	
+TXAII	TXAII_COD	Angiotensin II receptor blockers (ARB) contraindications (expiring) codes	999004491000230106	Diabetes, HF	
+TXARNIDRUG	TXARNIDRUG_COD	Angiotensin receptor-neprilysin inhibitor contraindications (expiring) codes	999036901000230105	HF	
+TXCLO	TXCLO_COD	Clopidogrel contraindications codes (expiring)	999007291000230104	CHD, Stroke	
+TXDIPY	TXDIPY_COD	Dipyridamole contraindications codes (expiring)	999008211000230109	Stroke	
+TXLBB	TXLBB_COD	Beta-blocker contraindications (expiring) codes	999008251000230108	HF	
+TXMRADRUG	TXMRADRUG_COD	Mineralocorticoid receptor antagonist contraindications (expiring) codes	999036921000230104	HF	
+TXORANTICOAG	TXORANTICOAG_COD	Oral anticoagulant contraindications codes (expiring)	999008611000230106	CHD, Stroke	
+TXORANTICOAGGENCON	TXORANTICOAGGENCON_COD	Oral anticoagulant generic contraindication codes (expiring)	999035791000230109	Atrial Fibrillation	
+TXSAL	TXSAL_COD	Salicylate contraindications codes (expiring)	999007331000230108	CHD, Stroke	
+TXSGLT2IDRUG	TXSGLT2IDRUG_COD	Sodium glucose co-transporter 2 inhibitor contraindications (expiring) codes	999036941000230108	HF	
+TXSTAT	TXSTAT_COD	Statin contraindications (expiring) codes	999008571000230100	Cholesterol, Diabetes	
+TXTICA	TXTICA_COD	Ticagrelor contraindications (expiring) codes	999036971000230100	Stroke	
+ULBB	ULBB_COD	Unlicensed beta-blocker prescription codes	12465401000001109	HF	
+VITKANTAGCON	VITKANTAGCON_COD	Vitamin K antagonist contraindicated codes	999029931000230106	Atrial Fibrillation	
+VITKANTAGDEC	VITKANTAGDEC_COD	Codes indicating the patient has chosen not to receive a Vitamin K antagonist	999029971000230108	Atrial Fibrillation	
+VITKANTAGDRUG	VITKANTAGDRUG_COD	Vitamin K antagonist medication codes	93141000001109	Atrial Fibrillation	
+WRITPASTP	WRITPASTP_COD	Written personalised asthma plan codes	999020651000230102	Asthma	
+WTMGBSPPU	WTMGBSPPU_COD	Codes for weight management behavioural support programme unsuitable for the patient	999037181000230103	Obesity	
+WTMGBSPREF	WTMGBSPREF_COD	Referral into weight management behavioural support programme codes	999037081000230102	Obesity	
+WTMGBSPREFDEC	WTMGBSPREFDEC_COD	Codes indicating the patient has chosen not to be referred to a weight management behavioural support programme	999037191000230101	Obesity	
+WTMGBSPSU	WTMGBSPSU_COD	Weight management behavioural support programme unavailable codes	999037201000230104	Obesity	
+WTMGPHARM	WTMGPHARM_COD	Pharmacotherapy for weight management codes	999037091000230100	Obesity	
+WTMGPHARMDEC	WTMGPHARMDEC_COD	Codes indicating the patient has chosen not to receive pharmacotherapy for weight management	999037101000230105	Obesity	
+WTMGPHARMPU	WTMGPHARMPU_COD	Codes for pharmacotherapy for weight management unsuitable for patient	999037111000230107	Obesity	
+WTMGPU	WTMGPU_COD	Codes for weight management programme unsuitable for the patient	999037071000230104	Obesity	
+WTMGREF	WTMGREF_COD	Weight management programme referral codes	999037041000230107	Obesity	
+WTMGREFDEC	WTMGREFDEC_COD	Codes indicating the patient has chosen not to be referred to a weight management programme	999037051000230105	Obesity	
+WTMGSU	WTMGSU_COD	Weight management service unavailable codes	999037061000230108	Obesity	
+XACE	XACE_COD	Angiotensin-converting enzyme (ACE) inhibitor contraindications (persisting)	999004371000230104	Diabetes, HF	
+XAII	XAII_COD	Angiotensin II receptor blockers (ARB) contraindications (persisting)	999004331000230101	Diabetes, HF	
+XARNIDRUG	XARNIDRUG_COD	Angiotensin receptor-neprilysin inhibitor contraindications (persisting) codes	999036911000230107	HF	
+XCLO	XCLO_COD	Clopidogrel contraindications codes (persisting)	999007371000230105	CHD, Stroke	
+XDIPY	XDIPY_COD	Dipyridamole contraindications codes (persisting)	999008451000230107	Stroke	
+XLBB	XLBB_COD	Beta-blocker contraindications (persisting)	999008371000230109	HF	
+XMRADRUG	XMRADRUG_COD	Mineralocorticoid receptor antagonist contraindications (persisting) codes	999036931000230102	HF	
+XORANTICOAG	XORANTICOAG_COD	Oral anticoagulant contraindications codes (persisting)	999008331000230107	CHD, Stroke	
+XORANTICOAGGENCON	XORANTICOAGGENCON_COD	Oral anticoagulant generic contraindication codes (persisting)	999035801000230108	Atrial Fibrillation	
+XSAL	XSAL_COD	Salicylate contraindications codes (persisting)	999007411000230109	CHD, Stroke	
+XSGLT2IDRUG	XSGLT2IDRUG_COD	Sodium glucose co-transporter 2 inhibitor contraindications (persisting) codes	999036951000230106	HF	
+XSTAT	XSTAT_COD	Statin contraindications (persisting) codes	999008291000230103	Cholesterol, Diabetes	
+XTICA	XTICA_COD	Ticagrelor contraindications (persisting) codes	999036981000230103	Stroke	
+XTIRZ	XTIRZ_COD	Tirzepatide contraindications (persisting) codes	999037131000230102	Obesity	

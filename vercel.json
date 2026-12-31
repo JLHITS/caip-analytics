@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "api/analyze.js": { "maxDuration": 300 },
+    "api/systmone-report.js": {
+      "maxDuration": 120,
+      "includeFiles": "{api/_lib/reportMaker/**,node_modules/pyodide/*}"
+    },
     "api/systmone-template.js": { "maxDuration": 300 },
     "api/practice-access-inspect.js": {
       "maxDuration": 300,
@@ -151,6 +155,12 @@
       "source": "/(.*).xlsx",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=604800, s-maxage=2592000" }
+      ]
+    },
+    {
+      "source": "/systmone-report-maker/:path*",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
     },
     {
