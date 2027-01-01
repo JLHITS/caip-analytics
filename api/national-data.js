@@ -8,6 +8,7 @@ import { createBrotliDecompress } from 'node:zlib';
 import {
   INDEX_TAG,
   currentRelease,
+  dataNotes,
   publishedFile,
   workforceDefinitions,
 } from './_lib/national/published.js';
@@ -80,6 +81,8 @@ export default async function handler(req, res) {
         ? await sendCompressed(req, res, content, CHANGES)
         : sendProblem(res, 404, 'There is no such data file.');
     }
+
+    if (path === 'notes.json') return sendText(res, await dataNotes());
 
     const dataset = INDEX.exec(path)?.[1];
     if (dataset || path === 'v2/manifest.json') {

@@ -7,7 +7,7 @@ import {
   parseEnabledCodes,
   resolveEnabledPractices,
   titleCaseName,
-} from '../scripts/lib/surgeryScreenSummaries.js';
+} from '../api/_lib/surgeryScreen/summaries.js';
 
 test('parses practice and PCN codes from a loose list', () => {
   const codes = parseEnabledCodes(' c82040, U12563;C84086  c82040 bad-code ');

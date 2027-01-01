@@ -1,6 +1,6 @@
 import { getAppointmentSnapshot, loadAppointmentIndex } from '../data/nationalDataRepository.js';
+import { loadPracticeList } from '../data/practiceList.js';
 import { searchAppointmentPractices } from './parseNationalAppointments';
-import { getPracticeByODS } from './pracPopUtils';
 
 let latestMonth = null;
 
@@ -13,10 +13,11 @@ function loadLatestMonth() {
 
 /** Find practices by name, code, PCN or postcode in the latest published month. */
 export async function searchPracticesByName(query, limit = 20) {
-  const snapshot = await loadLatestMonth();
+  // Postcodes and list sizes are a help, not a reason for the search to fail.
+  const [snapshot, practiceList] = await Promise.all([loadLatestMonth(), loadPracticeList().catch(() => [])]);
   if (!snapshot?.practices?.length) return [];
   return searchAppointmentPractices(snapshot, query, limit).map((practice) => {
-    const population = getPracticeByODS(practice.odsCode);
+    const population = practiceList.find(({ odsCode }) => odsCode === practice.odsCode);
     return {
       odsCode: practice.odsCode,
       practiceName: practice.gpName,

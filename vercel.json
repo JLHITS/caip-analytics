@@ -20,7 +20,8 @@
     "api/caip-admin.js": { "maxDuration": 300 },
     "api/caip-scheduler-tick.js": { "maxDuration": 300 },
     "api/caip-schedule.js": { "maxDuration": 60 },
-    "api/national-data.js": { "maxDuration": 60 }
+    "api/national-data.js": { "maxDuration": 60 },
+    "api/surgeryscreen.js": { "maxDuration": 60 }
   },
   "crons": [
     { "path": "/api/caip-scheduler-tick", "schedule": "*/15 * * * *" }
@@ -30,13 +31,6 @@
       "source": "/email/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=86400, s-maxage=86400" }
-      ]
-    },
-    {
-      "source": "/surgeryscreen/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate, s-maxage=3600" },
-        { "key": "Access-Control-Allow-Origin", "value": "*" }
       ]
     },
     {
@@ -86,6 +80,10 @@
     {
       "source": "/data/(.*)",
       "destination": "/api/national-data?file=$1"
+    },
+    {
+      "source": "/surgeryscreen/v1/(.*)",
+      "destination": "/api/surgeryscreen?file=$1"
     },
     {
       "source": "/guides/systmone-report-maker",

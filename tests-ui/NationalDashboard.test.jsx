@@ -29,6 +29,9 @@ vi.mock('../src/utils/caipAnalysisStorage', () => ({
   ENTIRE_TIMEFRAME_ANALYSIS_KEY: 'full', PROMPT_VERSION: 'test', saveAnalysis: vi.fn(),
 }));
 vi.mock('../src/utils/caipSchedule', () => ({ isSchedulableCode: () => false, fetchPracticeScheduleStatus: vi.fn() }));
+vi.mock('../src/data/nationalMonths', () => ({
+  loadNationalMonths: async () => ['July', 'August', 'September', 'October'].map(month => `${month} 2026`),
+}));
 vi.mock('../src/data/nationalDataRepository', () => ({
   getAppointmentSnapshot: async () => ({ practices: [practice] }),
   getPracticeAppointmentSeries: async ({ months }) => ({

@@ -1,16 +1,15 @@
 /**
  * Patient-facing practice summaries for SurgeryScreen waiting-room displays.
  *
- * Pure functions only: the build script (scripts/build-surgeryscreen-summaries.js)
- * loads the latest published v2 artifacts and passes decoded records in here.
- * Output is deliberately small, pre-computed and plain: SurgeryScreen shows
- * these numbers to patients as-is.
+ * Pure functions only: published.js reads the current release and passes its
+ * records in here. Output is deliberately small, pre-computed and plain:
+ * SurgeryScreen shows these numbers to patients as-is.
  */
-import { hydrateAppointmentTrendRecord, isoMonthToLabel } from '../../src/data/appointmentTrendSchema.js';
+import { hydrateAppointmentTrendRecord, isoMonthToLabel } from '../../../src/data/appointmentTrendSchema.js';
 import {
   hydrateOnlineConsultationsTrendRecord,
   hydrateTelephonyTrendRecord,
-} from '../../src/data/supplementalDataSchema.js';
+} from '../../../src/data/supplementalDataSchema.js';
 
 export const SURGERYSCREEN_SUMMARY_SCHEMA = 'caip.app/surgeryscreen-practice-summary';
 export const SURGERYSCREEN_INDEX_SCHEMA = 'caip.app/surgeryscreen-index';
@@ -21,9 +20,9 @@ const PRACTICE_CODE = /^[A-Z]\d{5}$/;
 const PCN_CODE = /^U\d{5}$/;
 
 /**
- * Parse the SURGERYSCREEN_PRACTICES setting: ODS practice codes and/or PCN
- * codes separated by commas, spaces or semicolons. Returns sorted, de-duplicated
- * lists plus anything that isn't a code at all (reported, never fatal).
+ * Parse the list of enabled practices: ODS practice codes and/or PCN codes
+ * separated by commas, spaces or semicolons. Returns sorted, de-duplicated lists
+ * plus anything that isn't a code at all (reported, never fatal).
  */
 export function parseEnabledCodes(value) {
   const practices = new Set();

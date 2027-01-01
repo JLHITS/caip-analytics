@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Search, X, Building2, Users, MapPin, Loader2 } from 'lucide-react';
-import { searchPractices, getPracticeCount } from '../../utils/pracPopUtils';
+import { loadPracticeList, searchPracticeList } from '../../data/practiceList';
 
 /**
  * Practice lookup component with searchable dropdown
@@ -19,16 +19,20 @@ const PracticeLookup = ({
   const [results, setResults] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const [practiceCount, setPracticeCount] = useState(0);
+  const [practiceCount, setPracticeCount] = useState(null);
   const inputRef = useRef(null);
   const dropdownRef = useRef(null);
   const searchRequestRef = useRef(0);
 
-  // Load practice count on mount
+  // Download the practice list before it is needed, unless this box searches another one
   useEffect(() => {
-    setPracticeCount(getPracticeCount());
-  }, []);
+    if (searchFn) return;
+    loadPracticeList()
+      .then((practices) => setPracticeCount(practices.length))
+      .catch(() => {}); // The search itself says if the list cannot be loaded.
+  }, [searchFn]);
 
   // Search when query changes
   useEffect(() => {
@@ -45,11 +49,10 @@ const PracticeLookup = ({
       const requestId = searchRequestRef.current + 1;
       searchRequestRef.current = requestId;
       setIsSearching(true);
+      setSearchFailed(false);
 
       try {
-        const matches = await Promise.resolve(
-          searchFn ? searchFn(query, 50) : searchPractices(query, 50)
-        );
+        const matches = await (searchFn || searchPracticeList)(query, 50);
 
         if (!mounted || searchRequestRef.current !== requestId) return;
         setResults(Array.isArray(matches) ? matches : []);
@@ -58,6 +61,7 @@ const PracticeLookup = ({
       } catch (error) {
         if (!mounted || searchRequestRef.current !== requestId) return;
         console.error('Practice lookup search failed:', error);
+        setSearchFailed(true);
         setResults([]);
         setIsOpen(false);
       } finally {
@@ -147,7 +151,8 @@ const PracticeLookup = ({
       )}
       {searchDescription !== null && (
         <p className={`text-xs text-slate-500 ${showLabel ? 'mb-2' : 'mb-0'}`}>
-          {searchDescription ?? `Search by ODS code or postcode from ${practiceCount.toLocaleString()} NHS practices`}
+          {searchDescription
+            ?? `Search by ODS code or postcode from ${practiceCount ? `${practiceCount.toLocaleString()} ` : ''}NHS practices`}
         </p>
       )}
 
@@ -236,7 +241,9 @@ const PracticeLookup = ({
       {/* No results message */}
       {!isSearching && query.length >= 2 && results.length === 0 && (
         <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg p-3 text-center text-sm text-slate-500">
-          No practices found matching "{query}"
+          {searchFailed
+            ? 'The practice list could not be loaded. Check your connection and try again.'
+            : `No practices found matching "${query}"`}
         </div>
       )}
 

@@ -7,52 +7,17 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import handler from '../api/national-data.js';
 import { publishedFile, refreshCurrentRelease } from '../api/_lib/national/published.js';
-import { parseDeprivation, parseQofYear } from '../api/_lib/national/qof.js';
+import { parseQofYear } from '../api/_lib/national/qof.js';
 import {
-  importDeprivation, importMonth, importPopulation, importQofYear, listMonths, listReleases, publishRelease,
-  readCurrentRelease, readSnapshot, restoreRelease, saveWorkforceDefinitions,
+  importPopulation, listMonths, listReleases, publishRelease, readCurrentRelease, readSnapshot, restoreRelease,
+  saveWorkforceDefinitions,
 } from '../api/_lib/national/store.js';
 import { buildSnapshot, compressText } from '../api/_lib/national/files.js';
-import { QOF_COHORT_KEYS, QOF_COHORTS, QOF_REGISTERS } from '../src/data/qofDataSchema.js';
-import {
-  SAMPLE_CODES, appointmentsMonth, onlineConsultationsMonth, populationPractices, sampleSource, telephonyMonth, workforceMonth,
-} from './helpers/nationalMonths.js';
+import { MAKERS, importAll, importOne, importYearlyData, importedBy } from './helpers/nationalData.js';
+import { SAMPLE_CODES, populationPractices, sampleSource } from './helpers/nationalMonths.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
 
 let db;
-const importedBy = 'tests';
-const MAKERS = {
-  telephony: telephonyMonth,
-  'online-consultations': onlineConsultationsMonth,
-  workforce: workforceMonth,
-  appointments: appointmentsMonth,
-};
-
-const importOne = (dataset, label, options) => importMonth(db, {
-  dataset, monthData: MAKERS[dataset](label, options), source: sampleSource(`${dataset} ${label}.xlsx`), importedBy,
-});
-
-async function importAll(month, label, options) {
-  await importPopulation(db, { month, practices: populationPractices(), source: sampleSource('pop.csv'), importedBy });
-  for (const dataset of Object.keys(MAKERS)) await importOne(dataset, label, options);
-}
-
-function qofYear(year) {
-  const details = {
-    year, publisher: 'Test', sourceUrl: null, sourceSha256: 'a'.repeat(64), practices: SAMPLE_CODES.length,
-    cohorts: Object.fromEntries(QOF_COHORT_KEYS.map((key) => [key, `${QOF_COHORTS[key].minAge}_999_X`])),
-    maximumPoints: 20, indicatorPoints: { AF006: 12, AF008: 8 },
-  };
-  const header = [
-    'PRACTICE_CODE', 'SUB_ICB_CODE', 'LIST', ...QOF_REGISTERS.map((key) => `R_${key}`), ...QOF_COHORT_KEYS.map((key) => `L_${key}`),
-    ...['AF006', 'AF008'].flatMap((code) => [`N_${code}`, `D_${code}`, `P_${code}`, `A_${code}`]),
-  ];
-  const rows = SAMPLE_CODES.map((code, index) => [
-    code, '00A', 7001 + index, ...QOF_REGISTERS.map((_, position) => (position === 11 ? '' : 10 + position + index)),
-    ...QOF_COHORT_KEYS.map(() => 6000), 80, 100, 2, 11.25, 60 + index, 90, '', 7.5,
-  ]);
-  return parseQofYear([header, ...rows].map((row) => row.join(',')).join('\n'), details);
-}
 
 const get = async (file, headers = { 'accept-encoding': 'gzip, br' }, method = 'GET') => {
   const response = { headers: {}, statusCode: 0, body: null };
@@ -69,14 +34,12 @@ const get = async (file, headers = { 'accept-encoding': 'gzip, br' }, method = '
 
 before(async () => {
   db = await createTestDatabase();
-  await importQofYear(db, qofYear('2024-25'), { importedBy });
-  await importQofYear(db, qofYear('2025-26'), { importedBy });
-  await importDeprivation(db, parseDeprivation('PRACTICE_CODE,IMD_SCORE\nA00001,33.52\nB00002,12.1\n'), { edition: 'imd2025' });
-  await importAll('2026-05', 'May 2026');
+  await importYearlyData(db);
+  await importAll(db, '2026-05');
 });
 
 test('telephony cannot be imported before its list sizes', async () => {
-  await assert.rejects(importOne('telephony', 'July 2026'), /needs the patient list sizes for July 2026/);
+  await assert.rejects(importOne(db, 'telephony', '2026-07'), /needs the patient list sizes for July 2026/);
 });
 
 test('a month reads back exactly as imported', async () => {
@@ -138,14 +101,14 @@ test('every file an index lists can be downloaded and matches its description', 
 
 test('the newest month cannot be published while one dataset is missing', async () => {
   await importPopulation(db, { month: '2026-06', practices: populationPractices(), source: sampleSource('pop.csv'), importedBy });
-  for (const dataset of ['telephony', 'online-consultations', 'appointments']) await importOne(dataset, 'June 2026');
+  for (const dataset of ['telephony', 'online-consultations', 'appointments']) await importOne(db, dataset, '2026-06');
   await assert.rejects(
     publishRelease(db, { throughMonth: '2026-06', publishedBy: 'tests' }),
     /June 2026 workforce data has not been imported yet/,
   );
   assert.equal((await readCurrentRelease(db)).latestMonth, '2026-05');
 
-  await importOne('workforce', 'June 2026');
+  await importOne(db, 'workforce', '2026-06');
   await publishRelease(db, { throughMonth: '2026-06', publishedBy: 'tests' });
   const index = JSON.parse((await readCurrentRelease(db)).indexes.appointments);
   assert.deepEqual(index.months.map((entry) => entry.id), ['2026-05', '2026-06']);
@@ -167,7 +130,7 @@ test('a release can be undone and redone, and history is never dropped by accide
 
 test('importing a corrected month replaces it, and the old files stay for anyone mid-visit', async () => {
   const before = JSON.parse((await readCurrentRelease(db)).indexes.telephony).months.at(-1);
-  await importOne('telephony', 'June 2026', { scale: 2 });
+  await importOne(db, 'telephony', '2026-06', { scale: 2 });
   await publishRelease(db, { throughMonth: '2026-06', publishedBy: 'tests', note: 'Corrected telephony' });
   const after = JSON.parse((await readCurrentRelease(db)).indexes.telephony).months.at(-1);
   assert.notEqual(after.trend.sha256, before.trend.sha256);
@@ -177,8 +140,8 @@ test('importing a corrected month replaces it, and the old files stay for anyone
 
 test('a month with a repeated practice is refused and changes nothing', async () => {
   const held = JSON.stringify(await readSnapshot(db, 'telephony', '2026-06'));
-  await assert.rejects(importOne('telephony', 'June 2026', { codes: ['A00001', 'A00001'] }), /duplicate ODS code/);
-  await assert.rejects(importOne('appointments', 'June 2026', { codes: ['A00001', 'A00001'] }));
+  await assert.rejects(importOne(db, 'telephony', '2026-06', { codes: ['A00001', 'A00001'] }), /duplicate ODS code/);
+  await assert.rejects(importOne(db, 'appointments', '2026-06', { codes: ['A00001', 'A00001'] }));
   assert.equal(JSON.stringify(await readSnapshot(db, 'telephony', '2026-06')), held);
 });
 

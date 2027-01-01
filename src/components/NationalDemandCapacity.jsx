@@ -42,6 +42,8 @@ import {
   getPcnAppointmentSeries,
   getPracticeAppointmentSeries,
 } from '../data/nationalDataRepository';
+import { loadNationalMonths } from '../data/nationalMonths';
+import { NHS_DATA_DATASETS, getNhsDataNotes } from '../data/nhsDataNotes';
 import {
   calculatePracticeMetrics,
   calculateNetworkAverages,
@@ -79,10 +81,6 @@ import { previousMonthLabel } from '../utils/caipAnalysisHistory';
 import { buildAnalysisEmailEvidence, emailCaipAnalysis } from '../utils/caipAnalysisEmail';
 import { fetchPracticeScheduleStatus, isSchedulableCode } from '../utils/caipSchedule';
 import { METRIC_SOURCES } from '../constants/caipMetricSources';
-import {
-  MONTHS_ORDERED,
-  MONTHS_NEWEST_FIRST,
-} from '../assets/appt/index.js';
 import { resolveTimeRangeMonths, snapshotMonthFor } from '../utils/nationalTimeRange';
 import { rememberView, startsInNewView } from '../utils/nationalView';
 import {
@@ -104,7 +102,6 @@ import {
 } from '../constants/caipAnalysisInfo';
 import { NHS_BLUE, NHS_GREEN, NHS_RED, NHS_AMBER, GP_BAND_RED, GP_BAND_AMBER, GP_BAND_GREEN, GP_BAND_BLUE } from '../constants/colors';
 import { COMPARISON_COLORS } from '../constants/colors';
-import { NHS_DATA_DATASETS, getNhsDataNotes } from '../constants/nhsDataNotes';
 import { commonOptions, donutOptions, gpBandOptions } from '../constants/chartConfigs';
 
 const NationalAnalysisReport = lazy(() => import('./analysis/NationalAnalysisReport'));
@@ -127,11 +124,7 @@ const MAX_REACT_APPOINTMENT_SNAPSHOTS = 1;
 const AI_GENERATION_FALLBACK_ERROR =
   'Something went wrong generating the analysis. Please check your connection and try again.';
 
-const getSeriesPointLabel = (point, fallbackLabel) => (
-  point?.label
-  || (MONTHS_ORDERED.includes(point?.month) ? point.month : null)
-  || fallbackLabel
-);
+const getSeriesPointLabel = (point, fallbackLabel) => point?.label || fallbackLabel;
 
 // ---------------------------------------------------------------------------
 // GPAD urgency measures (Tables 2d/2e, June 2026 release onwards)
@@ -388,7 +381,8 @@ const NationalSpectrumVisualizer = ({ value, allValues, label, rank, total }) =>
   );
 };
 
-const NationalDemandCapacity = ({
+const DashboardContent = ({
+  months,
   sharedPractice,
   setSharedPractice,
   sharedBookmarks = [],
@@ -423,14 +417,12 @@ const NationalDemandCapacity = ({
   const appointmentSnapshotOrderRef = useRef([]);
   const [appointmentSnapshotError, setAppointmentSnapshotError] = useState(null);
   const [appointmentSnapshotRetry, setAppointmentSnapshotRetry] = useState(0);
-  const [selectedMonth, setSelectedMonth] = useState(() => MONTHS_NEWEST_FIRST[0] || 'October 2026');
+  const latestAvailableMonth = months.at(-1);
+  const [selectedMonth, setSelectedMonth] = useState(latestAvailableMonth);
   const compareMode = true; // Always compare with previous months
-  const defaultEndMonth = MONTHS_NEWEST_FIRST[0];
-  const defaultStartMonth = MONTHS_NEWEST_FIRST[Math.min(11, MONTHS_NEWEST_FIRST.length - 1)];
-  const latestAvailableMonth = MONTHS_ORDERED[MONTHS_ORDERED.length - 1];
   const [timeRangePreset, setTimeRangePreset] = useState('last12');
-  const [customStartMonth, setCustomStartMonth] = useState(defaultStartMonth);
-  const [customEndMonth, setCustomEndMonth] = useState(defaultEndMonth);
+  const [customStartMonth, setCustomStartMonth] = useState(months.at(-12) ?? months[0]);
+  const [customEndMonth, setCustomEndMonth] = useState(latestAvailableMonth);
 
   // Supplemental datasets are each loaded by their child component and shared
   // back here for combined metrics. Keeping one owner per source avoids duplicate
@@ -767,7 +759,7 @@ const NationalDemandCapacity = ({
         // Most deep links resolve from the currently published full snapshot.
         // If they do not, locate the newest matching month through compact slices
         // before loading exactly one additional full snapshot.
-        let targetMonth = MONTHS_NEWEST_FIRST[0];
+        let targetMonth = latestAvailableMonth;
         let monthData = await loadMonthData(targetMonth, { signal });
 
         // A PCN link (PCN-U00351, as in emailed PCN analyses) opens the PCN as
@@ -798,14 +790,15 @@ const NationalDemandCapacity = ({
         );
 
         if (!practice) {
+          const newestFirst = [...months].reverse();
           const series = await getPracticeAppointmentSeries({
             odsCode: normalizedOds,
-            months: MONTHS_NEWEST_FIRST,
+            months: newestFirst,
             signal,
           });
           const matchIndex = series.series.findIndex(point => point.status === 'ok');
           if (matchIndex >= 0) {
-            targetMonth = getSeriesPointLabel(series.series[matchIndex], MONTHS_NEWEST_FIRST[matchIndex]);
+            targetMonth = getSeriesPointLabel(series.series[matchIndex], newestFirst[matchIndex]);
             monthData = await loadMonthData(targetMonth, { signal });
             practice = monthData?.practices?.find(
               item => item.odsCode?.toUpperCase() === normalizedOds,
@@ -819,9 +812,9 @@ const NationalDemandCapacity = ({
           // this practice only exists in an older release, move that endpoint too
           // so the normal timeframe-sync effect does not jump straight back to the
           // latest release and leave the deep-linked practice without data.
-          if (targetMonth !== MONTHS_NEWEST_FIRST[0]) {
-            const targetIndex = MONTHS_ORDERED.indexOf(targetMonth);
-            setCustomStartMonth(MONTHS_ORDERED[Math.max(0, targetIndex - 11)] || targetMonth);
+          if (targetMonth !== latestAvailableMonth) {
+            const targetIndex = months.indexOf(targetMonth);
+            setCustomStartMonth(months[Math.max(0, targetIndex - 11)] || targetMonth);
             setCustomEndMonth(targetMonth);
             setTimeRangePreset('custom');
           }
@@ -849,7 +842,7 @@ const NationalDemandCapacity = ({
         deepLinkSelectionAttemptRef.current = null;
       }
     };
-  }, [initialOdsCode, selectedPractice, handleSelectPractice, loadMonthData, setSharedPractice]);
+  }, [initialOdsCode, selectedPractice, handleSelectPractice, loadMonthData, setSharedPractice, months, latestAvailableMonth]);
 
   // ========================================
   // CALCULATED METRICS
@@ -870,7 +863,7 @@ const NationalDemandCapacity = ({
   const selectedTelephonyGap = telephonyDataGaps.find(gap => gap.label === selectedMonth) || null;
   const selectedOcGap = ocDataGaps.find(gap => gap.label === selectedMonth) || null;
   const workforceLoadGap = workforceDataMetadata?.gaps?.[0] || null;
-  const telephonyAvailableMonths = MONTHS_ORDERED.filter(month => telephonyData?.[month]);
+  const telephonyAvailableMonths = months.filter(month => telephonyData?.[month]);
   const telephonyAvailabilityRange = telephonyAvailableMonths.length > 0
     ? `${telephonyAvailableMonths[0]}–${telephonyAvailableMonths.at(-1)}`
     : 'the published months';
@@ -960,8 +953,8 @@ const NationalDemandCapacity = ({
     preset: timeRangePreset,
     startMonth: customStartMonth,
     endMonth: customEndMonth,
-    months: MONTHS_ORDERED,
-  }), [timeRangePreset, customStartMonth, customEndMonth]);
+    months,
+  }), [timeRangePreset, customStartMonth, customEndMonth, months]);
 
   // NHS England publication notes for the figures on the active tab. Dataset tabs
   // show the selected month; the multi-month tabs show every month in the range.
@@ -2524,7 +2517,7 @@ const NationalDemandCapacity = ({
                   onChange={(e) => setCustomStartMonth(e.target.value)}
                   className="px-3 py-2 rounded-lg bg-white/20 text-white border border-white/30 text-sm focus:outline-none focus:ring-2 focus:ring-white/50"
                 >
-                  {MONTHS_ORDERED.map(month => (
+                  {months.map(month => (
                     <option key={month} value={month} className="text-slate-800">
                       {month}
                     </option>
@@ -2537,7 +2530,7 @@ const NationalDemandCapacity = ({
                   onChange={(e) => setCustomEndMonth(e.target.value)}
                   className="px-3 py-2 rounded-lg bg-white/20 text-white border border-white/30 text-sm focus:outline-none focus:ring-2 focus:ring-white/50"
                 >
-                  {MONTHS_ORDERED.map(month => (
+                  {months.map(month => (
                     <option key={month} value={month} className="text-slate-800">
                       {month}
                     </option>
@@ -6980,4 +6973,40 @@ const NationalDemandCapacity = ({
   );
 };
 
-export default NationalDemandCapacity;
+const ALL_LOADING = Object.freeze({ appointments: true, telephony: true, oc: true, workforce: true });
+
+/**
+ * Which months to show depends on what is published, so the dashboard opens once
+ * that is known. The loading screen is the same one it then shows for the data.
+ */
+export default function NationalDemandCapacity(props) {
+  const [months, setMonths] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(() => {
+    loadNationalMonths().then(setMonths).catch((error) => {
+      console.error('The published months could not be loaded:', error);
+      setFailed(true);
+    });
+  }, []);
+  useEffect(load, [load]);
+
+  if (months) return <DashboardContent {...props} months={months} />;
+  if (failed) {
+    return (
+      <Card className="bg-red-50 border-red-200">
+        <div className="flex items-start gap-3" role="alert">
+          <AlertTriangle className="text-red-600 shrink-0 mt-0.5" size={18} />
+          <div className="flex-1">
+            <p className="font-semibold text-red-800">National data unavailable</p>
+            <p className="text-sm text-red-700 mt-1">The data could not be loaded. Check your connection and try again.</p>
+            <button type="button" onClick={() => { setFailed(false); load(); }} className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700">
+              Retry
+            </button>
+          </div>
+        </div>
+      </Card>
+    );
+  }
+  return <NationalLoader stages={ALL_LOADING} currentStage="appointments" onCancel={props.onExit} />;
+}
