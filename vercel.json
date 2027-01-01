@@ -3,7 +3,7 @@
   "functions": {
     "api/analyze.js": { "maxDuration": 300 },
     "api/systmone-report.js": {
-      "maxDuration": 120,
+      "maxDuration": 150,
       "includeFiles": "{api/_lib/reportMaker/**,node_modules/pyodide/*}"
     },
     "api/systmone-template.js": { "maxDuration": 300 },

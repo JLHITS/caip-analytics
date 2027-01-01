@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/builder/scripts")
 import s1build
+import s1codelist
 
 
 def encoded(data):
@@ -48,4 +49,17 @@ def generate(plan_json, address):
         })
 
 
-generate
+def dispatch(action, payload, extra):
+    if action == "generate":
+        return generate(payload, extra)
+    if action == "catalogue":
+        return json.dumps(s1codelist.catalogue(payload))
+    if action == "review":
+        return json.dumps(s1codelist.review(json.loads(extra), payload))
+    if action == "selection":
+        choice = json.loads(extra)
+        return json.dumps(s1codelist.selection(json.loads(payload), choice["sha256"], choice.get("only")))
+    raise ValueError("Unsupported operation")
+
+
+dispatch

@@ -3,6 +3,7 @@ import { requireAdmin } from './_lib/requireAdmin.js';
 import { decisionSchema, MODEL, modelRequest, questions, requestSchema } from './_lib/reportMaker/planner.js';
 import { Clarify, makePlan } from './_lib/reportMaker/plan.js';
 import { buildHandover } from './_lib/reportMaker/builder.js';
+import { createLists, ListError, lookupSchema } from './_lib/reportMaker/openCodelists.js';
 import { inputWarning, privacyWarning, scopeWarning } from '../src/utils/reportRequest.js';
 
 const declines = {
@@ -44,7 +45,7 @@ function firstQuestion({ turns, unit }) {
 }
 
 export function createReportHandler({ authenticate = requireAdmin, fetchImpl = fetch, env = process.env,
-  build = buildHandover, allow = admit, logger = console } = {}) {
+  build = buildHandover, lists = createLists(), allow = admit, logger = console } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'private, no-store');
     const error = (status, message, usage) => res.status(status).json({ error: message, usage });
@@ -59,6 +60,19 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
     if (Number(req.headers['content-length']) > 32000) return error(413, 'Please shorten the report request.');
     let body;
     try { body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body; } catch { /* rejected below */ }
+    const lookupError = err => err instanceof ListError
+      ? error(422, err.message)
+      : error(503, 'OpenCodelists could not be reached or verified. Retry shortly. No list was applied.');
+    if (body?.lookup !== undefined) {
+      const lookup = lookupSchema.safeParse(body);
+      if (!lookup.success) return error(400, 'Choose a published CTV3 version.');
+      if (!allow(admin.uid)) return error(429, 'Please wait a minute before looking up another list.');
+      try {
+        return res.status(200).json(await lists.browse(lookup.data));
+      } catch (err) {
+        return lookupError(err);
+      }
+    }
     const parsed = requestSchema.safeParse(body);
     if (!parsed.success || parsed.data.turns[0].answerTo !== null) return error(400, 'Send 1–8 report messages of up to 1,500 characters each.');
     for (const turn of parsed.data.turns) {
@@ -76,6 +90,14 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
     if (!key) return error(503, 'The CAIP OpenAI connection is unavailable.');
     if (!allow(admin.uid)) return error(429, 'Please wait a minute before requesting another report.');
 
+    let attached;
+    if (parsed.data.attachment) {
+      try {
+        attached = await lists.resolve(parsed.data.attachment);
+      } catch (err) {
+        return lookupError(err);
+      }
+    }
     let usage;
     let stage = 'request';
     try {
@@ -101,7 +123,7 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
       const { decision } = decisionSchema.parse(JSON.parse(messages[0].text));
       if (decision.decline) return error(422, declines[decision.decline], usage);
       if (decision.ask) return clarify(decision.ask, usage);
-      const { plan, filename } = makePlan(decision, parsed.data);
+      const { plan, filename } = makePlan(decision, parsed.data, attached);
       stage = 'build';
       const result = await build(plan, source);
       if (plan.unit === 'practice' && (!result.rpt || result.manifest.definition_check !== 'matched' || result.manifest.gaps.length)) {

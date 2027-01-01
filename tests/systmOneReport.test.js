@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { createReportHandler, estimateUsage } from '../api/systmone-report.js';
 import { buildHandover } from '../api/_lib/reportMaker/builder.js';
 import { decisionSchema, registers } from '../api/_lib/reportMaker/planner.js';
+import { createLists } from '../api/_lib/reportMaker/openCodelists.js';
 import { makePlan } from '../api/_lib/reportMaker/plan.js';
 
 const admin = { admin: true, uid: 'example', firebase: { sign_in_provider: 'google.com' } };
@@ -104,7 +105,7 @@ test('multi-turn planning uses the main CAIP connection, no raw provider reply, 
   assert.doesNotMatch(JSON.stringify(logs), /diabetes|test-only|192\.0\.2\.10/);
   const { rpt, zip, manifest, criteria } = data.report;
   assert.equal(manifest.report_file.mode, 'configured');
-  assert.equal(manifest.made_by.version, '1.4');
+  assert.equal(manifest.made_by.version, '1.5');
   assert.equal(manifest.run, false);
   assert.doesNotMatch(JSON.stringify([manifest, criteria]), /192\.0\.2\.10/);
   assert.equal(Buffer.from(zip, 'base64').toString('ascii', 0, 2), 'PK');
@@ -170,4 +171,111 @@ test('estimated GBP uses reported input, cached tokens, output and no double cou
   const usage = estimateUsage({ input_tokens: 10000, input_tokens_details: { cached_tokens: 4000 },
     output_tokens: 500, output_tokens_details: { reasoning_tokens: 300 } });
   assert.equal(usage.gbp, (6000 * 2 + 4000 * 0.10 + 500 * 10) / 1_000_000 / 1.2733);
+});
+
+const csv = '\ufeffCTV3ID,CTV3PreferredTermDesc\r\nAq0..,"Term, one"\r\nAQ0..,Two\r\n';
+const attachment = { role: 'include', version: 'deadbeef', sha256: createHash('sha256').update(csv).digest('hex') };
+const listTerm = { list: 'attached', which: 'any', window: { months: 6 } };
+
+function library(content = csv, status = 'published') {
+  const calls = [];
+  const lists = createLists(async (url, options) => {
+    calls.push({ url, options });
+    if (url.includes('/api/v1/')) return Response.json({ codelists: [
+      { coding_system_id: 'ctv3', name: 'Synthetic only', full_slug: 'example/synthetic', versions: [
+        { hash: 'deadbeef', tag: 'test', full_slug: 'example/synthetic/test', updated_date: '2025-02-01', downloadable: true, status },
+      ] },
+      { coding_system_id: 'snomedct', full_slug: 'example/other' },
+    ] });
+    return new Response(content, { headers: { 'Content-Type': 'text/csv; charset=utf-8' } });
+  });
+  return { lists, calls };
+}
+
+test('lookup stays Google admin-only and accepts no free text, arbitrary URL or credentials', async () => {
+  const { lists, calls } = library();
+  const body = { lookup: 'catalogue' };
+  assert.equal((await run({ lists, body, authenticate: undefined })).status, 401);
+  assert.equal((await run({ lists, body, authenticate: () => ({ firebase: {} }) })).status, 403);
+  assert.equal((await run({ lists, body, allow: () => false })).status, 429);
+  for (const invalid of [{ ...body, query: 'free text' }, { lookup: 'review', version: 'https://example.org' },
+    { lookup: 'review', version: '../other' }, { ...request(), attachment: { ...attachment, codes: ['XXXXX'] } }]) {
+    assert.equal((await run({ lists, body: invalid })).status, 400);
+  }
+  assert.equal(calls.length, 0);
+  const catalogue = await run({ lists, body, env: {} });
+  assert.deepEqual(catalogue.data.lists.map(e => e.version), ['deadbeef']);
+  const preview = await run({ lists, body: { lookup: 'review', version: attachment.version }, env: {} });
+  assert.equal(preview.data.list.sha256, attachment.sha256);
+  assert.deepEqual(preview.data.list.rows, [['Aq0..', 'Term, one'], ['AQ0..', 'Two']]);
+  assert.equal(preview.requests.length + catalogue.requests.length, 0);
+  assert.deepEqual(calls.map(c => c.url), [
+    'https://www.opencodelists.org/api/v1/codelist/?coding_system_id=ctv3&include-users',
+    'https://www.opencodelists.org/codelist/example/synthetic/deadbeef/download.csv',
+  ]);
+  for (const { options } of calls) {
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.headers.Authorization, undefined);
+  }
+});
+
+test('reviewed list is applied exactly once, outside AI, with source evidence in the checked handover', async () => {
+  const { lists, calls } = library();
+  const body = { ...request('Any code in the attached list in the last 6 months'), attachment };
+  const choice = { ...decision, allOf: [[listTerm]] };
+  const { data, requests, logs } = await run({ lists, body, choice });
+  assert.equal(data.report.manifest.definition_check, 'matched');
+  assert.match(data.report.criteria, /Aq0\.\., AQ0\.\. \(CTV3\)/);
+  assert.match(data.report.criteria, /6 months ago/);
+  assert.ok(data.report.manifest.sources.some(s => s.includes(attachment.sha256) && s.includes('deadbeef')));
+  assert.equal(JSON.parse(JSON.parse(requests[0].body).input).attachedList, 'include');
+  assert.doesNotMatch(requests[0].body + JSON.stringify(logs), /Synthetic only|deadbeef|Aq0\.\.|Term, one/);
+  assert.doesNotMatch(JSON.stringify(calls), /last 6 months|test-only/);
+  const subset = { ...attachment, only: ['AQ0..'], role: 'exclude' };
+  const hub = await run({ lists, body: { ...body, unit: 'hub', attachment: subset },
+    choice: { ...decision, excludeAny: [listTerm] } });
+  assert.equal(hub.data.report.rpt, null);
+  assert.match(hub.data.report.criteria, /AQ0\.\. \(CTV3\)/);
+  assert.match(hub.data.report.summary, /EXCLUDING/);
+  assert.doesNotMatch(hub.data.report.criteria, /Aq0\.\./);
+  assert.equal(calls.length, 4);
+});
+
+test('missing, repeated, reversed and broadened attachment filters cannot release a report', async () => {
+  const { lists } = library();
+  const body = { ...request(), attachment };
+  for (const choice of [decision, { ...decision, allOf: [[listTerm, diabetes]] },
+    { ...decision, allOf: [[listTerm], [listTerm]] }, { ...decision, excludeAny: [listTerm] }]) {
+    const response = await run({ lists, choice, body });
+    assert.equal(response.data.ask, 'codelist');
+    assert.equal(response.data.report, undefined);
+  }
+  const unattached = await run({ lists, choice: { ...decision, allOf: [[listTerm]] } });
+  assert.equal(unattached.data.ask, 'cluster');
+});
+
+test('changed, withdrawn, oversized or invalid downloads and unverified subsets stop before any AI call', async () => {
+  for (const [lists, changes] of [
+    [library(csv + 'Aa0..,New\n').lists], [library(csv, 'draft').lists],
+    [library('code,term\nbroken,invalid\n').lists], [library('x'.repeat(2000001)).lists],
+    [library().lists, { only: ['XXXXX'] }], [library().lists, { only: ['AQ0..', 'AQ0..'] }],
+    [library().lists, { version: '12345678' }],
+    [createLists(async () => new Response('', { status: 302 }))],
+  ]) {
+    const result = await run({ lists, body: { ...request(), attachment: { ...attachment, ...changes } } });
+    assert.ok([422, 503].includes(result.status));
+    assert.equal(result.data.report, undefined);
+    assert.equal(result.requests.length, 0);
+  }
+});
+
+test('an exclusion alone starts with all GMS patients and keeps the NOT IN join', async () => {
+  const { lists } = library();
+  const body = { ...request('No matching list entry in the last 6 months'), attachment: { ...attachment, role: 'exclude' } };
+  const choice = { ...decision, allOf: [], excludeAny: [listTerm] };
+  const { data } = await run({ lists, body, choice });
+  assert.match(data.report.summary, /^All GMS patients EXCLUDING any code in Synthetic only/);
+  assert.match(data.report.criteria, /NOT IN "CTV3 EX01 /);
+  assert.equal(data.report.manifest.definition_check, 'matched');
 });

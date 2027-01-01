@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { attachmentSchema } from './openCodelists.js';
 
 export const MODEL = 'gpt-6.2-sol';
 export const questions = {
+  codelist: 'Should the attached list be required or excluded, and over what period? Confirm the selected role and say whether to use any, the earliest or the latest matching code. To change the list or role, start a new report.',
   population: 'Which patients should the report include? Give the register, recorded condition or other criteria.',
   register: 'Do you mean the QOF register at the run date, a recorded diagnosis with no later resolution, or anyone ever coded?',
   age: 'Which ages should count? Give the youngest and oldest ages to include, or say there is no limit.',
@@ -28,6 +30,7 @@ export const clusters = new Map(read('clusters.tsv').trim().split(/\r?\n/)
 const questionKeys = Object.keys(questions);
 export const requestSchema = z.strictObject({
   unit: z.enum(['practice', 'hub']),
+  attachment: attachmentSchema.optional(),
   turns: z.array(z.strictObject({
     text: z.string().trim().min(1).max(1500),
     answerTo: z.enum(questionKeys).nullable(),
@@ -51,6 +54,7 @@ const test = z.union([
   z.strictObject({ between: z.array(value).min(2).max(2) }),
 ]);
 const term = z.union([
+  z.strictObject({ list: z.literal('attached'), which: z.enum(['any', 'latest', 'earliest']), window }),
   z.strictObject({ register: z.enum(Object.keys(registers)) }),
   z.strictObject({
     code: z.enum([...clusters.keys()]), which: z.enum(['any', 'latest', 'earliest']),
@@ -88,15 +92,17 @@ Use prior criteria and clarifications together. A user can refine the previous s
 The selected unit applies throughout. GMS only, active by default, as at run date. Select a library register for QOF or an explicit register. A diagnosis alone is different (especially asthma). Clarify if ambiguous. Current smoker uses CURRENT_SMOKER. An active diagnosis requires latest code and the matching noLater resolution code, if supported. A medicine issue requires an explicit period, never equate it to a current repeat. If unsure ask.
 minAge and maxAge are inclusive whole years, null if absent. Under 18 ends at 17. Ask about ambiguous "over 65", last year, missing data, or latest versus any result. Do not duplicate a library age limit. Use allOf as AND of OR groups. A and B means [[A],[B]], either means [[A,B]]. excludeAny removes anyone matching at least one of those items. No recorded result in a period means exclude a reading with any value in that period. No recorded code means exclude that code. Empty allOf allows just demographics or exclusions.
 For a numeric result use reading (* in catalogue), not a code. Use bmi, height or weight for measurements. For HbA1c use IFCCHBAM for latest, any result and QOF. Confirm mmol/mol for comparisons. Use IFCCHBAMD only if explicitly requested. Pair BP over means either exceeds, under means both below, strict, never approximate an inclusive threshold. Use BP code only if a code without values also counts. Use latest for latest ever then filter its date. Windows include both ends through today. Use months or days for rolling periods, ever for no time limit. Fixed dates must be supplied explicitly. Never make up a result, period or comparison.
+Only if attachedList is present, use {list:"attached",which,window} exactly once. This is a reviewed CTV3 code set selected separately by the user. For include, add it as its own required group in allOf. For exclude, put it in excludeAny. Apply the requested time and event selection, default any ever. If role conflicts with the request, ask codelist. Never guess the list contents, substitute a cluster, infer current disease from the list or add a duplicate criterion for it. Without an attachment, never use a list term. Ask cluster if the user needs an unavailable code list.
 QOF v51 2026/27 library, plus smoking status
 ${reference}
 SystmOne clusters (* supports numeric results)
 ${catalogue}`;
 
-export function modelRequest({ unit, turns }) {
+export function modelRequest({ unit, turns, attachment }) {
   return {
     model: MODEL, instructions, store: false, reasoning: { effort: 'low' }, max_output_tokens: 3000,
     input: JSON.stringify({
+      ...(attachment ? { attachedList: attachment.role } : {}),
       unit, turns: turns.map(({ text, answerTo }) => ({ question: questions[answerTo] || null, user: text })),
     }),
     text: { format: { type: 'json_schema', name: 'systmone_cohort', strict: true, schema } },

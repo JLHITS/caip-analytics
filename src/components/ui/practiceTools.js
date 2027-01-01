@@ -6,7 +6,7 @@ export const qofCompass = { dataSource: 'qof', mainTab: 'qof' };
 // Kept out of the public directory until the administrator pilot ends.
 export const reportMaker = {
   title: 'SystmOne Report Maker',
-  description: 'Use AI to turn patient group criteria into a SystmOne clinical report (.rpt) for local review.',
+  description: 'Build a SystmOne report (.rpt) with AI, QOF registers and reviewed CTV3 codes from OpenCodelists.',
   icon: FileSearch, tone: 'teal', href: '/systmone-report-maker',
 };
 

@@ -33,12 +33,16 @@ function period(window, input) {
   return [{ ask: 'date', between: [{ [kind + ' ago']: n }, 'today'] }, `, last ${n} ${n === 1 ? kind.slice(0, -1) : kind}`];
 }
 
-function clinical(term, input) {
+function clinical(term, input, attached) {
   const { which, code, noLater, reading, test, pressure, systolic, diastolic } = term;
   const [date, suffix] = period(term.window, input);
   const where = [];
   let label;
-  if (code) {
+  if (term.list) {
+    where.push({ ask: 'codes', system: 'ctv3', which, exactly: attached.codes, because: attached.because });
+    const title = attached.name.replace(/[^A-Za-z0-9 ()+-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 48);
+    label = `${which} code in ${title || 'attached list'} [CTV3 ${attached.version}, ${attached.codes.length} ${attached.codes.length === 1 ? 'code' : 'codes'}]`;
+  } else if (code) {
     where.push({ ask: 'cluster', name: code, which });
     label = which + ' ' + code + ' code';
     if (noLater) {
@@ -97,12 +101,20 @@ function demographics({ minAge, maxAge, sex }) {
 
 // Only identifiers from the versioned catalogue and checked scalars reach the skill.
 // Derive every filename, title, condition and join here, never from model prose.
-export function makePlan(decision, { unit, turns }) {
+export function makePlan(decision, { unit, turns }, attached) {
   const input = turns.map(turn => turn.text).join('\n');
   const { where, labels } = demographics(decision);
   const { allOf, excludeAny, purpose } = decision;
   const positive = allOf.flat();
   const terms = [...positive, ...excludeAny];
+  const referenced = terms.filter(t => t.list);
+  check(referenced.length === (attached ? 1 : 0), attached ? 'codelist' : 'cluster');
+  if (attached) {
+    const valid = attached.role === 'include'
+      ? allOf.some(items => items.length === 1 && items[0].list)
+      : excludeAny.some(t => t.list);
+    check(valid, 'codelist');
+  }
   const finding = purpose === 'case finding';
   check(!finding || (positive.length && excludeAny.length), 'finding');
   check(terms.length || where.length, 'population');
@@ -110,7 +122,7 @@ export function makePlan(decision, { unit, turns }) {
 
   const include = terms.map(t => t.register).filter(Boolean);
   const primary = include.find(key => key !== 'CURRENT_SMOKER');
-  const area = primary?.split('_')[0] || (include.length ? 'SMOK' : (terms[0]?.reading || terms[0]?.code || (terms[0]?.pressure ? 'BP' : 'GMS')).toUpperCase());
+  const area = primary?.split('_')[0] || (include.length ? 'SMOK' : (terms[0]?.reading || terms[0]?.code || (terms[0]?.pressure ? 'BP' : attached ? 'CTV3' : 'GMS')).toUpperCase());
   const reports = [], titles = {}, definitions = new Map();
   const counts = {};
   const title = (role, text) => {
@@ -138,7 +150,7 @@ export function makePlan(decision, { unit, turns }) {
   }
   function leaf(term, excluded) {
     if (term.register) return { key: term.register, label: registerLabel(term.register) };
-    const { label, where } = clinical(term, input);
+    const { label, where } = clinical(term, input, attached);
     for (const key of [term.code, term.reading, term.noLater]) {
       if (clusters.has(key)) definitions.set(key, clusters.get(key).description);
     }
@@ -153,7 +165,7 @@ export function makePlan(decision, { unit, turns }) {
   const groups = allOf.map(items => group(items.map(t => leaf(t, false)), 'in any', 'BASE'));
   const exclusions = excludeAny.map(t => leaf(t, true));
   const includeLabels = [...groups.map(g => g.label), ...labels];
-  let description = includeLabels.join(' AND ') || 'all GMS patients';
+  let description = includeLabels.join(' AND ') || 'All GMS patients';
   const join = {};
   if (exclusions.length) {
     const excluded = group(exclusions, 'in any', 'EX');
@@ -168,16 +180,17 @@ export function makePlan(decision, { unit, turns }) {
     add(finding ? 'CF' : 'LIST', (finding ? 'Clinical review - ' : '') + description, where, Object.keys(join).length ? join : undefined);
   }
   const plan = {
-    question: 'GMS patients matching ' + description + '.',
+    question: (includeLabels.length ? 'GMS patients matching ' : '') + description + '.',
     purpose: finding ? 'Local case finder for clinical review only. No diagnosis is established.' : 'Local review at the run date.',
     unit, include, titles, reports,
     folder: [`CAIP - ${area}${primary ? ' - QOF 2026-27' : ''}`, finding ? '02 Case finding' : '01 Clinical review'],
     basis: 'Local draft. ' + (primary ? 'QOF v51 (2026/27) library, assessed at the run date. ' : '') + 'Unsuitable for payment claims.',
-    sources: ['SystmOne Report Builder v1.4 https://github.com/JLHITS/systmone-report-builder/tree/b9fb2f180b12a95ad1f0828f097462512f9bb3f9',
-      source, ...(primary ? [rules] : []), 'Cluster catalogue checked December 2026. Verify local membership and units.'],
+    sources: ['SystmOne Report Builder v1.5 https://github.com/JLHITS/systmone-report-builder/tree/68e61cc499ff3b45d02b15ca355efc0dd715b9d7',
+      source, ...(attached ? [attached.source] : []), ...(primary ? [rules] : []), 'Cluster catalogue checked December 2026. Verify local membership and units.'],
     assumptions: [
       'Active GMS registrations only. Verify ages, time limits, missing results and exclusions locally.',
       'Rolling windows include both end dates. Latest means the latest matching entry across the record before applying its date filter.',
+      ...(attached ? [attached.caution] : []),
       ...[...definitions].map(([name, meaning]) => name + ' — ' + meaning),
       ...(terms.some(t => t.pressure) ? ['BP over means either value exceeds the threshold. Under requires both below.'] : []),
       ...(include.includes('CURRENT_SMOKER') ? ['Same-day conflicting codes can count. A later pack-year entry can remove a smoker.'] : []),

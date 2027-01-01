@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp, ArrowUpRight, CheckCircle2, CircleHelp, Download, FileArchive, FileSearch,
-  ListFilter, LoaderCircle, RefreshCcw, ShieldCheck, Sparkles, Users,
+  Library, ListFilter, LoaderCircle, RefreshCcw, ShieldCheck, Sparkles, Users,
 } from 'lucide-react';
+import OpenCodelists, { AttachedList } from './OpenCodelists';
 import { adminFetch } from '../../firebase/adminAuth';
 import { inputWarning } from '../../utils/reportRequest';
 
@@ -79,6 +80,8 @@ function QuickStart({ choose }) {
 }
 
 export default function ReportChat({ onExpired }) {
+  const [selection, setSelection] = useState(null);
+  const [browsing, setBrowsing] = useState(false);
   const [unit, setUnit] = useState('practice');
   const [history, setHistory] = useState([]);
   const [draft, setDraft] = useState('');
@@ -100,6 +103,8 @@ export default function ReportChat({ onExpired }) {
   function reset() {
     active.current?.abort();
     active.current = null;
+    setBrowsing(false);
+    setSelection(null);
     setHistory([]);
     setReport(null);
     setCost(null);
@@ -108,10 +113,21 @@ export default function ReportChat({ onExpired }) {
     setDraft('');
   }
 
+  function attach(value) {
+    const prompt = value.request.role === 'include'
+      ? 'Find GMS patients with any code from the attached list at any time.'
+      : 'Find GMS patients with no code from the attached list at any time.';
+    setSelection({ ...value, prompt });
+    setBrowsing(false);
+    setError('');
+    if (!draft.trim()) setDraft(prompt);
+    input.current.focus({ preventScroll: true });
+  }
+
   async function submit(event) {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || full || active.current) return;
+    if (!text || full || browsing || active.current) return;
     const warning = inputWarning(text);
     if (warning) { setError(warning); return; }
     const turn = { text, answerTo: last?.ask || null };
@@ -125,7 +141,7 @@ export default function ReportChat({ onExpired }) {
       const response = await adminFetch('/api/systmone-report', {
         method: 'POST', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ turns, unit }),
+        body: JSON.stringify({ turns, unit, attachment: selection?.request }),
       });
       if (controller.signal.aborted) return;
       if ([401, 403].includes(response.status)) { onExpired(); return; }
@@ -155,7 +171,7 @@ export default function ReportChat({ onExpired }) {
       <div className="rm-card rm-chat">
         <div className="rm-top">
           <h2><Sparkles size={19} /> Report chat</h2>
-          <button type="button" className="rm-reset" onClick={reset} disabled={!draft && !history.length && !busy && !error}>
+          <button type="button" className="rm-reset" onClick={reset} disabled={!draft && !history.length && !busy && !error && !selection && !browsing}>
             <RefreshCcw size={14} /> New report
           </button>
         </div>
@@ -171,6 +187,17 @@ export default function ReportChat({ onExpired }) {
           </select>
           <span>{unit === 'practice' ? 'Active GMS patients' : 'Manual steps only'}</span>
         </div>
+        {selection ? <AttachedList selection={selection} remove={!history.length && !busy ? () => {
+          if (draft === selection.prompt) setDraft('');
+          setSelection(null);
+          setError('');
+        } : null} />
+          : browsing ? <OpenCodelists attach={attach} close={() => setBrowsing(false)} onExpired={onExpired} />
+            : !busy && (!history.length || last?.ask) && (
+              <button type="button" className="rm-reset rm-add-list" onClick={() => setBrowsing(true)}>
+                <Library size={16} /> Add CTV3 codes from OpenCodelists
+              </button>
+            )}
         <div className="rm-messages" ref={messages} role="log" aria-label="Report conversation" aria-live="polite">
           <div className="rm-bot">
             <strong>Who should the report find?</strong>
@@ -206,7 +233,7 @@ export default function ReportChat({ onExpired }) {
             placeholder={full ? 'Start a new report to continue.' : last?.ask ? 'Reply with the missing detail…' : history.length ? 'Describe a change to this report…' : 'Describe your SystmOne report…'} />
           <div className="rm-send">
             <span>{draft.length.toLocaleString('en-GB')} / 1,500</span>
-            <button className="rm-action" disabled={busy || full || !draft.trim()}>
+            <button className="rm-action" disabled={busy || browsing || full || !draft.trim()}>
               {last?.ask ? 'Send reply' : history.length ? 'Update report' : 'Send request'} <ArrowUp size={16} />
             </button>
           </div>
@@ -218,11 +245,11 @@ export default function ReportChat({ onExpired }) {
         {cost !== null && <p className="rm-cost">Estimated AI cost for this chat · £{cost.toFixed(4)} ({(100 * cost).toFixed(2)}p)</p>}
       </div>
       <div className="rm-side">
-        {report ? <ReportResult report={report} /> : !history.length && !busy
+        {report ? <ReportResult report={report} /> : !history.length && !busy && !selection && !browsing
           ? <QuickStart choose={prompt => { setDraft(prompt); setError(''); input.current.focus(); }} />
           : <aside className="rm-card rm-await"><FileSearch size={25} /><h2>Your report</h2>
-            <p>{unit === 'hub' ? 'Manual build steps will appear here once the criteria are clear.' : 'Once the criteria are clear, the builder creates the file and checks it against the plan.'}</p></aside>}
-        <p className="rm-note rm-version">SystmOne Report Builder v1.4 · QOF v51 (2026/27) · Run-date drafts for local clinical review. Use official reports for payment figures.</p>
+            <p>{selection || browsing ? 'Choose one reviewed CTV3 list and describe any other criteria in chat. Use New report to change an attachment after sending.' : unit === 'hub' ? 'Manual build steps will appear here once the criteria are clear.' : 'Once the criteria are clear, the builder creates the file and checks it against the plan.'}</p></aside>}
+        <p className="rm-note rm-version">SystmOne Report Builder v1.5 · QOF v51 (2026/27) · Run-date drafts for local clinical review. Use official reports for payment figures.</p>
       </div>
     </div>
   );

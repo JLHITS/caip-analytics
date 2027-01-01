@@ -45,7 +45,7 @@ LIBRARY = Path(__file__).resolve().parent.parent / "references" / "registers.jso
 CLUSTERS = Path(__file__).resolve().parent.parent / "references" / "clusters.tsv"
 LOCAL_SETTINGS = Path(__file__).resolve().parent.parent / "systmone.local.json"      # one operator's own setting. Git ignores it
 SOURCE_VARIABLE = "SYSTMONE_SOURCE_ADDRESS"
-VERSION = "1.4"
+VERSION = "1.5"
 
 
 class PlanError(ValueError):

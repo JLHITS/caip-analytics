@@ -103,3 +103,79 @@ describe('Report chat', () => {
     expect(text().value).toBe('');
   });
 });
+
+describe('OpenCodelists in report chat', () => {
+  const list = {
+    name: 'Example selection', owner: 'example', version: 'deadbeef', tag: 'test',
+    url: 'https://www.opencodelists.org/codelist/example/test/deadbeef/',
+    tagged: 'https://www.opencodelists.org/codelist/example/test/test/',
+    sha256: 'a'.repeat(64), count: 2, rows: [['Aq0..', 'Term one'], ['AQ0..', 'Term two']],
+  };
+
+  async function open(user) {
+    adminFetch.mockResolvedValueOnce(Response.json({ lists: [list] })).mockResolvedValueOnce(Response.json({ list }));
+    render(<ReportChat />);
+    await user.click(button(/Add CTV3/));
+    const search = await screen.findByRole('searchbox');
+    await user.type(search, 'no results');
+    expect(screen.queryByText(list.name)).toBeNull();
+    await user.clear(search);
+    await user.type(search, 'example');
+    expect(adminFetch).toHaveBeenCalledTimes(1);
+    await user.click(button(/Example selection/));
+    await screen.findByText('Term two');
+  }
+
+  it('keeps searching local and sends only the version, digest, subset and role with each turn', async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await user.click(screen.getByLabelText(/Select individual codes/));
+    expect(button(/Attach 0/).disabled).toBe(true);
+    await user.click(screen.getByRole('checkbox', { name: /Term two/ }));
+    await user.selectOptions(screen.getByLabelText(/Role in report/), 'exclude');
+    await user.click(button('Attach 1 exact code'));
+    expect(text().value).toMatch(/no code from the attached list/);
+    adminFetch.mockResolvedValueOnce(Response.json({ ask: 'period', question: 'Which period?' }))
+      .mockResolvedValueOnce(Response.json({ report }));
+    await user.click(button('Send request'));
+    await screen.findByText('Which period?');
+    await user.type(text(), 'Last 6 months{Enter}');
+    await screen.findByText('DM REG01 - Diabetes');
+    const bodies = adminFetch.mock.calls.map(([, options]) => JSON.parse(options.body));
+    expect(bodies[0]).toEqual({ lookup: 'catalogue' });
+    expect(bodies[1]).toEqual({ lookup: 'review', version: list.version });
+    for (const body of bodies.slice(2)) {
+      expect(body.attachment).toEqual({ version: list.version, sha256: list.sha256, role: 'exclude', only: ['AQ0..'] });
+      expect(JSON.stringify(body)).not.toContain('Term two');
+    }
+    await user.click(button('New report'));
+    expect(screen.queryByText(/Exclude · Example selection/)).toBeNull();
+    expect(text().value).toBe('');
+  });
+
+  it('does not turn a text filter into a subset and removes a pending attachment without losing a draft', async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await user.type(text(), 'A report draft');
+    expect(button('Send request').disabled).toBe(true);
+    await user.type(screen.getByRole('searchbox'), 'term two');
+    expect(screen.queryByText('Term one')).toBeNull();
+    await user.click(button('Attach 2 exact codes'));
+    await user.click(button('Remove list'));
+    expect(text().value).toBe('A report draft');
+    expect(button('Send request').disabled).toBe(false);
+  });
+
+  it('fails closed on expired admin access and keeps lookup failures out of chat', async () => {
+    const user = userEvent.setup();
+    const expired = vi.fn();
+    adminFetch.mockResolvedValueOnce(Response.json({ error: 'Retry shortly' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    render(<ReportChat onExpired={expired} />);
+    await user.click(button(/Add CTV3/));
+    await screen.findByText('Retry shortly');
+    await user.click(button('Try again'));
+    expect(expired).toHaveBeenCalledTimes(1);
+    expect(text().value).toBe('');
+  });
+});
