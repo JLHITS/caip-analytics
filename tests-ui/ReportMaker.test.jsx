@@ -179,3 +179,85 @@ describe('OpenCodelists in report chat', () => {
     expect(text().value).toBe('');
   });
 });
+
+describe('Individual clinical terms', () => {
+  const terms = { edition: 'r1', variants: ['abdominal pain', 'epigastric pain'], total: 3, rows: [
+    { code: 'Ab1..', term: 'Abdominal pain', source: 'CTV3' },
+    { code: 'Ab3..', term: 'Epigastric pain', source: 'CTV3' },
+    { code: 'Ya1..', term: 'No abdominal pain', source: 'TPP', warning: 'Check negation or resolution' },
+  ] };
+  const item = { name: 'stomach pain', role: 'include', detail: 'any matching code, last 12 months', results: terms };
+  const review = { ticket: 'example-ticket', items: [item] };
+  const checkbox = name => screen.getByRole('checkbox', { name });
+  const posted = index => JSON.parse(adminFetch.mock.calls[index][1].body);
+
+  it('shows unchecked alternatives and lets users tick and untick before confirming without a new turn', async () => {
+    const user = userEvent.setup();
+    adminFetch.mockResolvedValueOnce(Response.json({ review, usage: { gbp: 0.02 } }))
+      .mockResolvedValueOnce(Response.json({ report }));
+    render(<ReportChat />);
+    await user.type(text(), 'Dementia and stomach pain{Enter}');
+    await screen.findByText('Review clinical terms');
+    expect(screen.getByText('Check negation or resolution')).toBeTruthy();
+    expect(button('Build with selected codes').disabled).toBe(true);
+    expect(checkbox(/Ab1/).checked).toBe(false);
+    await user.click(checkbox(/Ab1/));
+    await user.click(checkbox(/Ab3/));
+    await user.click(checkbox(/Ya1/));
+    await user.click(checkbox(/Ya1/));
+    expect(screen.getByText(/2 selected/)).toBeTruthy();
+    expect(screen.queryByText(/Use a placeholder/)).toBeNull();
+    await user.click(button('Build with selected codes'));
+    await screen.findByText('Download .rpt');
+    expect(posted(1)).toEqual({ ...posted(0), confirm: {
+      ticket: review.ticket, picks: [{ edition: 'r1', codes: ['Ab1..', 'Ab3..'] }],
+    } });
+    expect(screen.queryByText('Review clinical terms')).toBeNull();
+    expect(screen.getByText(/2\.00p/)).toBeTruthy();
+  });
+
+  it('retains missing groups with explicit consent and unmistakable incomplete downloads', async () => {
+    const user = userEvent.setup();
+    const missing = { ...item, name: 'another term', role: 'exclude', results: { ...terms, rows: [], total: 0 } };
+    adminFetch.mockResolvedValueOnce(Response.json({ review: { ...review, items: [item, missing] } }))
+      .mockResolvedValueOnce(Response.json({ report: { ...report,
+        completion: ['PH01 - PLACEHOLDER - Complete in SystmOne Code Browser - another term'] } }));
+    render(<ReportChat />);
+    await user.type(text(), 'Stomach pain excluding another term{Enter}');
+    await screen.findByText(/No matches/);
+    expect(checkbox(/Use a placeholder for another term/).checked).toBe(true);
+    expect(screen.getByText(/Keep the joins unchanged/)).toBeTruthy();
+    expect(button('Build incomplete draft').disabled).toBe(true);
+    await user.click(checkbox(/Ab1/));
+    await user.click(button('Build incomplete draft'));
+    await screen.findByText('Download incomplete .rpt');
+    expect(posted(1).confirm.picks).toEqual([{ edition: 'r1', codes: ['Ab1..'] }, { placeholder: true }]);
+    expect(screen.getByRole('alert').textContent).toMatch(/INCOMPLETE.*Code Browser/);
+    expect(screen.queryByText('Download .rpt')).toBeNull();
+  });
+
+  it('keeps manual selections across additional searches and allows direct search without AI', async () => {
+    const user = userEvent.setup();
+    adminFetch.mockResolvedValueOnce(Response.json({ ...terms, usage: { gbp: 0.002 } }))
+      .mockResolvedValueOnce(Response.json({ ...terms, total: 1, rows: [terms.rows[1]], variants: [] }))
+      .mockResolvedValueOnce(Response.json({ report }));
+    render(<ReportChat />);
+    await user.click(button('Find individual codes'));
+    await user.type(screen.getByRole('searchbox'), 'stomach pain{Enter}');
+    await screen.findByText('AI search variants');
+    expect(posted(0)).toEqual({ lookup: 'terms', query: 'stomach pain', expand: true });
+    await user.click(checkbox(/Ab1/));
+    await user.click(checkbox(/Suggest variants/));
+    await user.type(screen.getByRole('searchbox'), 'Ab3..{Enter}');
+    await screen.findByText(/1 match ·/);
+    expect(posted(1).expand).toBe(false);
+    await user.click(checkbox(/Ab3/));
+    await user.selectOptions(screen.getByLabelText('Role in report'), 'exclude');
+    await user.click(button('Attach selected codes'));
+    expect(screen.getByText('Exclude · stomach pain')).toBeTruthy();
+    await user.click(button('Send request'));
+    await screen.findByText('Download .rpt');
+    expect(posted(2).attachment).toEqual({ kind: 'individual', label: 'stomach pain', role: 'exclude',
+      pick: { edition: 'r1', codes: ['Ab1..', 'Ab3..'] } });
+  });
+});

@@ -29,7 +29,8 @@ def generate(plan_json, address):
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         criteria = (bundle / "criteria.txt").read_text(encoding="utf-8-sig")
         rpt = bundle / "report.rpt"
-        if "NOT READ" in criteria or rpt.exists() != (json.loads(plan_json)["unit"] == "practice"):
+        plan = json.loads(plan_json)
+        if "NOT READ" in criteria or rpt.exists() != (plan["unit"] == "practice"):
             raise ValueError("Unexpected report scope or unread settings")
         if rpt.exists() and s1build.main(["--check", str(bundle / "plan.json"), str(rpt)]):
             raise ValueError("Read-back mismatch")
@@ -37,6 +38,15 @@ def generate(plan_json, address):
             expected = "configured" if address else "offline"
             if manifest["report_file"]["mode"] != expected:
                 raise ValueError("Incorrect import mode")
+        # The builder checks the file structure. Keep clinical completion distinct.
+        outstanding = [line for line in plan.get("assumptions", [])
+                       if " - PLACEHOLDER - Complete in SystmOne Code Browser - " in line]
+        if outstanding:
+            manifest["incomplete"] = True
+            manifest["completion_required"] = outstanding
+            manifest["release_instructions"] = plan["purpose"]
+            (bundle / "manifest.json").write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as output:
             for file in sorted(bundle.iterdir()):

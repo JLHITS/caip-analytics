@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp, ArrowUpRight, CheckCircle2, CircleHelp, Download, FileArchive, FileSearch,
-  Library, ListFilter, LoaderCircle, RefreshCcw, ShieldCheck, Sparkles, Users,
+  Library, ListChecks, ListFilter, LoaderCircle, RefreshCcw, ShieldCheck, Sparkles, Users,
 } from 'lucide-react';
+import IndividualTerms from './IndividualTerms';
 import OpenCodelists, { AttachedList } from './OpenCodelists';
 import { adminFetch } from '../../firebase/adminAuth';
 import { inputWarning } from '../../utils/reportRequest';
@@ -28,9 +29,14 @@ function download(report, type) {
 function ReportResult({ report }) {
   const { manifest, rpt } = report;
   const offline = manifest.report_file?.mode === 'offline';
+  const incomplete = !!report.completion?.length;
   return (
     <section className="rm-card rm-result" aria-label="Report review">
-      <div className="rm-kicker"><CheckCircle2 size={17} /> {!rpt ? 'Manual setup required' : offline ? 'Offline draft · Expect import refusal' : 'Configured file · Definitions checked'}</div>
+      {incomplete && <div className="rm-check rm-incomplete" role="alert">
+        <strong>INCOMPLETE · Do not use for patient lists</strong>
+        {report.completion.map(line => <p key={line}>{line}</p>)}
+      </div>}
+      <div className="rm-kicker">{!incomplete && <CheckCircle2 size={17} />} {incomplete && rpt ? 'Placeholder draft · Safety hold applied' : !rpt ? 'Manual setup required' : offline ? 'Offline draft · Expect import refusal' : 'Configured file · Definitions checked'}</div>
       <h2>{manifest.final_reports[0]}</h2>
       <p>{report.summary}</p>
       <p>{report.purpose}</p>
@@ -44,7 +50,7 @@ function ReportResult({ report }) {
         <pre>{report.criteria}</pre>
       </details>
       <div className="rm-downloads">
-        {rpt && <button className="rm-action" onClick={() => download(report, 'rpt')}><Download size={17} /> Download {offline ? 'offline ' : ''}.rpt</button>}
+        {rpt && <button className="rm-action" onClick={() => download(report, 'rpt')}><Download size={17} /> Download {incomplete ? 'incomplete ' : ''}{offline ? 'offline ' : ''}.rpt</button>}
         <button className={rpt ? 'rm-secondary' : 'rm-action'} onClick={() => download(report, 'zip')}>
           <FileArchive size={17} /> Download {rpt ? 'full' : 'manual'} pack
         </button>
@@ -80,6 +86,7 @@ function QuickStart({ choose }) {
 }
 
 export default function ReportChat({ onExpired }) {
+  const [review, setReview] = useState(null);
   const [selection, setSelection] = useState(null);
   const [browsing, setBrowsing] = useState(false);
   const [unit, setUnit] = useState('practice');
@@ -105,6 +112,7 @@ export default function ReportChat({ onExpired }) {
     active.current = null;
     setBrowsing(false);
     setSelection(null);
+    setReview(null);
     setHistory([]);
     setReport(null);
     setCost(null);
@@ -112,6 +120,8 @@ export default function ReportChat({ onExpired }) {
     setBusy(false);
     setDraft('');
   }
+
+  function addUsage(gbp) { setCost(total => (total || 0) + gbp); }
 
   function attach(value) {
     const prompt = value.request.role === 'include'
@@ -124,10 +134,10 @@ export default function ReportChat({ onExpired }) {
     input.current.focus({ preventScroll: true });
   }
 
-  async function submit(event) {
-    event.preventDefault();
+  async function submit(event, confirmation) {
+    event?.preventDefault();
     const text = draft.trim();
-    if (!text || full || browsing || active.current) return;
+    if (!text || full || browsing || active.current || (review && !confirmation)) return;
     const warning = inputWarning(text);
     if (warning) { setError(warning); return; }
     const turn = { text, answerTo: last?.ask || null };
@@ -141,15 +151,17 @@ export default function ReportChat({ onExpired }) {
       const response = await adminFetch('/api/systmone-report', {
         method: 'POST', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ turns, unit, attachment: selection?.request }),
+        body: JSON.stringify({ turns, unit, attachment: selection?.request, confirm: confirmation }),
       });
       if (controller.signal.aborted) return;
       if ([401, 403].includes(response.status)) { onExpired(); return; }
       const data = await response.json();
       if (controller.signal.aborted) return;
-      if (data.usage) setCost(total => (total || 0) + data.usage.gbp);
+      if (data.usage) addUsage(data.usage.gbp);
       if (!response.ok) { setError(data.error || 'That search could not be completed. Try again.'); return; }
+      if (data.review) { setReview(data.review); return; }
       if (!data.ask && !data.report) throw new Error();
+      setReview(null);
       setHistory([...history, { turn, ask: data.ask, reply: data.question || data.report.summary }]);
       setReport(data.report || null);
       setDraft('');
@@ -177,7 +189,7 @@ export default function ReportChat({ onExpired }) {
         </div>
         <div className="rm-context">
           <label htmlFor="report-unit">Run at</label>
-          <select id="report-unit" value={unit} disabled={busy}
+          <select id="report-unit" value={unit} disabled={busy || !!review}
             onChange={e => {
               if (history.length && last?.ask !== 'scope') reset();
               setUnit(e.target.value);
@@ -187,21 +199,25 @@ export default function ReportChat({ onExpired }) {
           </select>
           <span>{unit === 'practice' ? 'Active GMS patients' : 'Manual steps only'}</span>
         </div>
-        {selection ? <AttachedList selection={selection} remove={!history.length && !busy ? () => {
+        {selection ? <AttachedList selection={selection} remove={!history.length && !busy && !review ? () => {
           if (draft === selection.prompt) setDraft('');
           setSelection(null);
           setError('');
         } : null} />
-          : browsing ? <OpenCodelists attach={attach} close={() => setBrowsing(false)} onExpired={onExpired} />
-            : !busy && (!history.length || last?.ask) && (
+          : browsing === 'terms' ? <IndividualTerms onUsage={addUsage} cancel={() => setBrowsing(false)} attach={attach} onExpired={onExpired} />
+            : browsing ? <OpenCodelists attach={attach} close={() => setBrowsing(false)} onExpired={onExpired} />
+            : !busy && !review && (!history.length || last?.ask) && <div className="rm-tools">
+              <button type="button" className="rm-reset rm-add-list" onClick={() => setBrowsing('terms')}>
+                <ListChecks size={16} /> Find individual codes
+              </button>
               <button type="button" className="rm-reset rm-add-list" onClick={() => setBrowsing(true)}>
                 <Library size={16} /> Add CTV3 codes from OpenCodelists
               </button>
-            )}
+            </div>}
         <div className="rm-messages" ref={messages} role="log" aria-label="Report conversation" aria-live="polite">
           <div className="rm-bot">
             <strong>Who should the report find?</strong>
-            <p>Include the register or recorded condition, age range, dates and any exclusions. I’ll ask if I need more detail.</p>
+            <p>Include the group, dates and exclusions. Describe symptoms in your own words. I’ll suggest coding variants for you to review.</p>
           </div>
           {history.map(({ turn, reply, ask }, i) => (
             <div key={i}>
@@ -213,13 +229,17 @@ export default function ReportChat({ onExpired }) {
               </div>
             </div>
           ))}
+          {review && !busy && <p className="rm-user">{draft}</p>}
           {busy && <>
             <p className="rm-user">{draft}</p>
             <div role="status" className="rm-busy"><LoaderCircle size={17} className="animate-spin" /> Checking your report criteria…</div>
           </>}
         </div>
+        {review && <IndividualTerms onUsage={addUsage} review={review} busy={busy} onExpired={onExpired}
+          cancel={() => { setReview(null); setError(''); }}
+          confirm={choice => submit(null, choice)} />}
         {error && <p role="alert">{error}</p>}
-        <form onSubmit={submit}>
+        <form onSubmit={submit} hidden={!!review}>
           <label className="sr-only" htmlFor="report-text">Report request or clarification</label>
           <textarea ref={input} id="report-text" rows={3} maxLength={1500} autoComplete="off" spellCheck={false}
             disabled={busy || full} value={draft} aria-describedby="report-privacy"
@@ -245,10 +265,10 @@ export default function ReportChat({ onExpired }) {
         {cost !== null && <p className="rm-cost">Estimated AI cost for this chat · £{cost.toFixed(4)} ({(100 * cost).toFixed(2)}p)</p>}
       </div>
       <div className="rm-side">
-        {report ? <ReportResult report={report} /> : !history.length && !busy && !selection && !browsing
+        {report ? <ReportResult report={report} /> : !history.length && !busy && !selection && !browsing && !review
           ? <QuickStart choose={prompt => { setDraft(prompt); setError(''); input.current.focus(); }} />
           : <aside className="rm-card rm-await"><FileSearch size={25} /><h2>Your report</h2>
-            <p>{selection || browsing ? 'Choose one reviewed CTV3 list and describe any other criteria in chat. Use New report to change an attachment after sending.' : unit === 'hub' ? 'Manual build steps will appear here once the criteria are clear.' : 'Once the criteria are clear, the builder creates the file and checks it against the plan.'}</p></aside>}
+            <p>{review ? 'Check each group below your request. Only ticked codes go into the report. A missing code needs an explicit placeholder.' : selection || browsing ? 'Attach your chosen codes or a published list and describe other criteria in chat. Use New report to change an attachment after sending.' : unit === 'hub' ? 'Manual build steps will appear here once the criteria are clear.' : 'Once the criteria are clear, the builder creates the file and checks it against the plan.'}</p></aside>}
         <p className="rm-note rm-version">SystmOne Report Builder v1.5 · QOF v51 (2026/27) · Run-date drafts for local clinical review. Use official reports for payment figures.</p>
       </div>
     </div>

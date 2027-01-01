@@ -115,3 +115,34 @@
   .rm-downloads button { width: 100%; }
   .rm-send { flex-wrap: wrap; }
 }
+
+.rm-tools, .rm-term-buttons, .rm-picked > div { display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; }
+.rm-tools { padding-top: 14px; }
+.rm-tools .rm-add-list { margin-top: 0; }
+.rm-term-review { margin: 4px 0 16px; }
+.rm-review-fields, .rm-term-group { display: grid; gap: 11px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.rm-term-group + .rm-term-group { padding-top: 15px; border-top: 1px solid #c5e6e3; }
+.rm-term-query { display: flex; gap: 7px; }
+.rm-term-query button { flex-shrink: 0; }
+.rm-term-list { max-height: 318px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--edge); border-radius: 10px; }
+.rm-term-list label, .rm-placeholder { display: flex; gap: 11px; align-items: flex-start; padding: 11px 12px; cursor: pointer; }
+.rm-term-list label { background: white; color: var(--ink); font-weight: 610; font-size: 14px; }
+.rm-term-list label + label { border-top: 1px solid var(--edge); }
+.rm-term-list label:hover, .rm-term-list .is-checked { background: #e1f6f1; }
+.rm-term-list input, .rm-placeholder input { margin: 3px 0 0; }
+.rm-term-list small { display: block; font-weight: 500; font-size: 12px; margin-top: 3px; color: var(--muted); }
+.rm-term-list code { font-weight: 700; letter-spacing: .025em; color: var(--ink); }
+.rm-term-review .rm-attention { color: #884811; font-weight: 640; }
+.rm-attention svg { vertical-align: -2px; display: inline; }
+.rm-placeholder, .rm-incomplete { border-radius: 10px; background: #fff5df; color: #75450d; }
+.rm-incomplete { margin: 0 0 14px; border: 1px solid #edd29f; }
+.rm-picked > div { margin-top: 7px; gap: 6px; }
+.rm-picked button { display: flex; align-items: center; gap: 5px; color: #06564e; background: #d5f0eb; border-radius: 8px; padding: 5px 8px; font-size: 12px; text-align: left; }
+.rm-picked svg { flex-shrink: 0; }
+.rm-synonyms strong { margin-right: 6px; }
+@media (max-width: 480px) {
+  .rm-term-review { padding: 12px; }
+  .rm-term-query { flex-wrap: wrap; }
+  .rm-term-query input { flex: 1 0 100%; }
+  .rm-term-buttons { align-items: stretch; flex-direction: column; }
+}

@@ -33,6 +33,10 @@ function period(window, input) {
   return [{ ask: 'date', between: [{ [kind + ' ago']: n }, 'today'] }, `, last ${n} ${n === 1 ? kind.slice(0, -1) : kind}`];
 }
 
+export function describeWindow(window, input) {
+  return window === 'ever' ? ', whole record' : period(window, input)[1];
+}
+
 function clinical(term, input, attached) {
   const { which, code, noLater, reading, test, pressure, systolic, diastolic } = term;
   const [date, suffix] = period(term.window, input);
@@ -41,7 +45,7 @@ function clinical(term, input, attached) {
   if (term.list) {
     where.push({ ask: 'codes', system: 'ctv3', which, exactly: attached.codes, because: attached.because });
     const title = attached.name.replace(/[^A-Za-z0-9 ()+-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 48);
-    label = `${which} code in ${title || 'attached list'} [CTV3 ${attached.version}, ${attached.codes.length} ${attached.codes.length === 1 ? 'code' : 'codes'}]`;
+    label = `${which} code in ${title || 'attached list'} [CTV3${attached.version ? ' ' + attached.version : ''}, ${attached.codes.length} ${attached.codes.length === 1 ? 'code' : 'codes'}]`;
   } else if (code) {
     where.push({ ask: 'cluster', name: code, which });
     label = which + ' ' + code + ' code';
@@ -101,7 +105,7 @@ function demographics({ minAge, maxAge, sex }) {
 
 // Only identifiers from the versioned catalogue and checked scalars reach the skill.
 // Derive every filename, title, condition and join here, never from model prose.
-export function makePlan(decision, { unit, turns }, attached) {
+export function makePlan(decision, { unit, turns }, attached, selections = new Map()) {
   const input = turns.map(turn => turn.text).join('\n');
   const { where, labels } = demographics(decision);
   const { allOf, excludeAny, purpose } = decision;
@@ -120,9 +124,12 @@ export function makePlan(decision, { unit, turns }, attached) {
   check(terms.length || where.length, 'population');
   check(terms.length <= 14 && new Set(terms.map(t => JSON.stringify(t))).size === terms.length, 'logic');
 
+  const chosen = [attached, ...selections.values()].filter(Boolean);
+  const verified = chosen.filter(s => !s.placeholder);
+  const completion = [];
   const include = terms.map(t => t.register).filter(Boolean);
   const primary = include.find(key => key !== 'CURRENT_SMOKER');
-  const area = primary?.split('_')[0] || (include.length ? 'SMOK' : (terms[0]?.reading || terms[0]?.code || (terms[0]?.pressure ? 'BP' : attached ? 'CTV3' : 'GMS')).toUpperCase());
+  const area = primary?.split('_')[0] || (include.length ? 'SMOK' : (terms[0]?.reading || terms[0]?.code || (terms[0]?.pressure ? 'BP' : chosen.length ? 'CTV3' : 'GMS')).toUpperCase());
   const reports = [], titles = {}, definitions = new Map();
   const counts = {};
   const title = (role, text) => {
@@ -148,9 +155,31 @@ export function makePlan(decision, { unit, turns }, attached) {
     reports.push(report);
     return key;
   }
+  // An unfilled exclusion is already a safe hold. It matches all active GMS
+  // patients, so its existing NOT IN join suppresses everyone until edited.
+  // A missing inclusion needs a separate guard, including for OR groups.
+  const pending = chosen.filter(s => s.placeholder);
+  const incomplete = pending.length > 0;
+  const hold = pending.some(s => s.role === 'include')
+    ? add('HOLD', 'All active GMS - safety hold only - do not use', []) : null;
   function leaf(term, excluded) {
     if (term.register) return { key: term.register, label: registerLabel(term.register) };
-    const { label, where } = clinical(term, input, attached);
+    const entry = term.lookup ? selections.get(term) : term.list ? attached : null;
+    if (term.lookup) check(entry, 'cluster');
+    if (entry?.placeholder) {
+      check(entry.role === (excluded ? 'exclude' : 'include'), 'logic');
+      const name = entry.name;
+      const label = `PLACEHOLDER - ${name}`;
+      const intent = term.which + ' matching code' + describeWindow(term.window, input);
+      const key = add('PH', `PLACEHOLDER - Complete in SystmOne Code Browser - ${name} (${excluded ? 'exclude' : 'include'}, ${term.which}${describeWindow(term.window, input)})`, [], excluded ? undefined : { 'not in': hold });
+      const title = reports.at(-1).title;
+      const action = excluded
+        ? 'Until edited this exclusion matches all active GMS patients. Keep the exclusion join in place.'
+        : 'Remove its NOT IN safety hold only after checking the code and dates.';
+      completion.push(`${title} | ${excluded ? 'Exclusion' : 'Inclusion'} | ${intent}. Edit this report in place in Clinical Reporting. Add the coded entry using Code Browser and apply the period. ${action}`);
+      return { key, label };
+    }
+    const { label, where } = clinical(term.lookup ? { ...term, list: 'attached' } : term, input, entry);
     for (const key of [term.code, term.reading, term.noLater]) {
       if (clusters.has(key)) definitions.set(key, clusters.get(key).description);
     }
@@ -174,28 +203,52 @@ export function makePlan(decision, { unit, turns }, attached) {
     join['not in'] = excluded.key;
   } else if (groups.length) join['in all'] = groups.map(item => item.key);
 
+  if (hold) {
+    // SystmOne permits mixed joins only on the two-report page. Keep
+    // every clinical dependency in a separate definition when needed.
+    const positiveKeys = [join['in all']].flat().filter(Boolean);
+    if (positiveKeys.length > 1 || join['not in']) {
+      const original = add('BASE', description, [], { ...join });
+      join['in all'] = original;
+    }
+    join['not in'] = hold;
+  }
+  check(completion.length === pending.length, 'logic');
   // A lone register already has its own final definition.
   const standalone = positive.length === 1 && positive[0].register && !where.length && !exclusions.length;
   if (!standalone) {
     add(finding ? 'CF' : 'LIST', (finding ? 'Clinical review - ' : '') + description, where, Object.keys(join).length ? join : undefined);
   }
+  if (incomplete) {
+    for (const report of reports) {
+      if (report.join && report.key !== hold && !report.title.includes(' PLACEHOLDER - Complete')) {
+        report.title = short('INCOMPLETE - DO NOT USE - ' + report.title);
+      }
+    }
+  }
+  const holdNotice = 'INCOMPLETE - DO NOT USE. Complete every placeholder in SystmOne. ' +
+    (hold
+      ? 'The final report excludes all active GMS patients as a safety hold. Keep the final hold until all missing definitions and joins are verified. Remove only the NOT IN link to HOLD01 last. '
+      : 'Until completed, each placeholder excludes all active GMS patients. Add the missing code to the placeholder report in place. Keep all joins unchanged. ') +
+    'Retain real exclusions. Rename the completed reports and validate locally before use.';
   const plan = {
     question: (includeLabels.length ? 'GMS patients matching ' : '') + description + '.',
-    purpose: finding ? 'Local case finder for clinical review only. No diagnosis is established.' : 'Local review at the run date.',
+    purpose: incomplete ? holdNotice : finding ? 'Local case finder for clinical review only. No diagnosis is established.' : 'Local review at the run date.',
     unit, include, titles, reports,
-    folder: [`CAIP - ${area}${primary ? ' - QOF 2026-27' : ''}`, finding ? '02 Case finding' : '01 Clinical review'],
+    folder: [`${incomplete ? 'INCOMPLETE - ' : ''}CAIP - ${area}${primary ? ' - QOF 2026-27' : ''}`, finding ? '02 Case finding' : '01 Clinical review'],
     basis: 'Local draft. ' + (primary ? 'QOF v51 (2026/27) library, assessed at the run date. ' : '') + 'Unsuitable for payment claims.',
     sources: ['SystmOne Report Builder v1.5 https://github.com/JLHITS/systmone-report-builder/tree/68e61cc499ff3b45d02b15ca355efc0dd715b9d7',
-      source, ...(attached ? [attached.source] : []), ...(primary ? [rules] : []), 'Cluster catalogue checked December 2026. Verify local membership and units.'],
+      source, ...verified.map(s => s.source), ...(primary ? [rules] : []), 'Cluster catalogue checked December 2026. Verify local membership and units.'],
     assumptions: [
       'Active GMS registrations only. Verify ages, time limits, missing results and exclusions locally.',
       'Rolling windows include both end dates. Latest means the latest matching entry across the record before applying its date filter.',
-      ...(attached ? [attached.caution] : []),
+      ...completion,
+      ...verified.map(s => s.caution),
       ...[...definitions].map(([name, meaning]) => name + ' — ' + meaning),
       ...(terms.some(t => t.pressure) ? ['BP over means either value exceeds the threshold. Under requires both below.'] : []),
       ...(include.includes('CURRENT_SMOKER') ? ['Same-day conflicting codes can count. A later pack-year entry can remove a smoker.'] : []),
       ...(include.includes('COPD_REG') ? ['An eligible administrative code can qualify without a diagnosis. Check same-day resolutions.'] : []),
     ],
   };
-  return { plan, filename: `CAIP-${area}-${finding ? 'Case-Finding' : standalone && primary ? 'Register' : 'Clinical-Review'}` };
+  return { plan, completion, filename: `CAIP-${incomplete ? 'INCOMPLETE-' : ''}${area}-${finding ? 'Case-Finding' : standalone && primary ? 'Register' : 'Clinical-Review'}` };
 }

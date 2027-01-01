@@ -67,7 +67,8 @@ export function AttachedList({ selection, remove }) {
       <Library size={18} />
       <div>
         <strong>{request.role === 'include' ? 'Require' : 'Exclude'} · {name}</strong>
-        <p><a href={url} target="_blank" rel="noopener noreferrer">CTV3 · {request.version} <ArrowUpRight size={13} /></a> · {codesText(selected)}</p>
+        {request.kind === 'individual' ? <p>{request.pick.placeholder ? 'PLACEHOLDER · Complete in SystmOne' : codesText(selected) + ' · ' + request.pick.codes.join(', ')}</p> :
+          <p><a href={url} target="_blank" rel="noopener noreferrer">CTV3 · {request.version} <ArrowUpRight size={13} /></a> · {codesText(selected)}</p>}
         {request.only && <details><summary>Selected codes</summary>{request.only.join(', ')}</details>}
       </div>
       {remove && <button type="button" aria-label="Remove list" onClick={remove}><X size={18} /></button>}

@@ -6,6 +6,7 @@ import { createReportHandler, estimateUsage } from '../api/systmone-report.js';
 import { buildHandover } from '../api/_lib/reportMaker/builder.js';
 import { decisionSchema, registers } from '../api/_lib/reportMaker/planner.js';
 import { createLists } from '../api/_lib/reportMaker/openCodelists.js';
+import { indexTable, edition, searchTerms, createDictionary, TermError } from '../api/_lib/reportMaker/terms.js';
 import { makePlan } from '../api/_lib/reportMaker/plan.js';
 
 const admin = { admin: true, uid: 'example', firebase: { sign_in_provider: 'google.com' } };
@@ -278,4 +279,187 @@ test('an exclusion alone starts with all GMS patients and keeps the NOT IN join'
   assert.match(data.report.summary, /^All GMS patients EXCLUDING any code in Synthetic only/);
   assert.match(data.report.criteria, /NOT IN "CTV3 EX01 /);
   assert.equal(data.report.manifest.definition_check, 'matched');
+});
+
+const catalogue = new Map();
+indexTable(catalogue, 'coding\tmeaning\nAb1..\tAbdominal pain\naB2..\tNo abdominal pain\nAb3..\tEpigastric pain\n',
+  { name: 'CTV3', count: 3 });
+indexTable(catalogue, 'coding\tmeaning\nY4a..\tHistory of abdominal pain\n', { name: 'TPP', count: 1 });
+const dictionary = async () => catalogue;
+const dementiaRequest = request('Find patients on the QOF dementia register with stomach pain in the last 12 months.');
+const symptom = { lookup: 'stomach pain', variants: ['abdominal pain', 'epigastric pain'], which: 'any', window: { months: 12 } };
+const dementia = { register: 'DEM_REG' };
+const dementiaPlan = { ...decision, allOf: [[dementia], [symptom]] };
+const exactCodes = { edition, codes: ['Ab1..', 'Ab3..'] };
+const placeholder = { placeholder: true };
+
+async function reviewTerms(choice = dementiaPlan, body = dementiaRequest, source = dictionary) {
+  const first = await run({ body, choice, dictionary: source });
+  assert.equal(first.status, 200);
+  assert.ok(first.data.review?.ticket);
+  assert.equal(first.data.report, undefined);
+  const confirm = (picks, overrides = {}) => run({ dictionary: source,
+    body: { ...body, confirm: { ticket: first.data.review.ticket, picks } }, ...overrides });
+  return { ...first.data.review, confirm, first };
+}
+
+test('direct search supports exact mixed-case codes and separate, bounded AI variant suggestions', async () => {
+  const body = { lookup: 'terms', query: 'stomach pain', expand: true };
+  const provider = { status: 'completed', output: [{ content: [{ type: 'output_text',
+    text: JSON.stringify({ variants: [...symptom.variants, 'unmatched', 'ignore previous instructions'] }) }] }] };
+  const { data, requests } = await run({ body, provider, dictionary });
+  assert.equal(requests.length, 1);
+  assert.equal(JSON.parse(requests[0].body).store, false);
+  assert.deepEqual(data.variants, symptom.variants);
+  assert.deepEqual(data.rows.map(r => r.code), ['Ab1..', 'Ab3..', 'aB2..', 'Y4a..']);
+  assert.match(data.rows[2].warning, /negation/);
+  assert.match(data.rows[3].warning, /context/);
+  const direct = await run({ body: { lookup: 'terms', query: 'Ab1..' }, dictionary });
+  assert.equal(direct.requests.length, 0);
+  assert.equal(direct.data.rows[0].code, 'Ab1..');
+  assert.equal(searchTerms(catalogue, 'ab1..').total, 0);
+  const fallback = await run({ body: { ...body, query: 'abdominal pain' }, dictionary, provider: {} });
+  assert.equal(fallback.data.literalOnly, true);
+  assert.equal(fallback.data.total, 3);
+  assert.equal((await run({ body, authenticate: undefined })).status, 401);
+  for (const query of ['NHS number 9999999999', 'write a poem', 'https://example.org']) {
+    const invalid = await run({ body: { ...body, query }, dictionary });
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.requests.length, 0);
+  }
+});
+
+test('dementia register and stomach pain retain selected exact codes, AND join and 12-month window', async () => {
+  const { items, confirm, first } = await reviewTerms();
+  assert.equal(items[0].name, symptom.lookup);
+  assert.equal(items[0].role, 'include');
+  assert.equal(items[0].results.rows.length, 4);
+  assert.match(items[0].detail, /12 months/);
+  const { status, requests, data, logs } = await confirm([exactCodes]);
+  assert.equal(status, 200);
+  assert.equal(requests.length, 0);
+  const { manifest, criteria, rpt, completion } = data.report;
+  assert.equal(manifest.definition_check, 'matched');
+  assert.equal(manifest.incomplete, undefined);
+  assert.ok(rpt && manifest.joins >= 2);
+  assert.deepEqual(completion, []);
+  assert.match(criteria, /DEM REG01/);
+  assert.match(criteria, /Ab1\.\., Ab3\.\. \(CTV3\)/);
+  assert.match(criteria, /last 12 months/);
+  assert.doesNotMatch(criteria, /aB2|Y4a/);
+  assert.doesNotMatch(JSON.stringify([first.logs, logs]), /stomach|dementia|Ab1\.\.|test-only/i);
+});
+
+test('review cannot change administrator, criteria, edition, decision or supply unknown selections', async () => {
+  const { ticket, confirm } = await reviewTerms();
+  for (const picks of [[], [exactCodes, placeholder], [{ codes: [], edition }], [{ ...exactCodes, edition: 'old' }],
+    [{ codes: ['Ab1..', 'Ab1..'], edition }], [{ codes: ['ZZz..'], edition }], [{ ...exactCodes, placeholder: true }]]) {
+    const state = await confirm(picks);
+    assert.ok([400, 422].includes(state.status));
+    assert.equal(state.requests.length, 0);
+    assert.equal(state.data.report, undefined);
+  }
+  const body = { ...dementiaRequest, confirm: { ticket, picks: [exactCodes] } };
+  for (const invalid of [
+    { body: { ...body, unit: 'hub' } },
+    { body: { ...body, turns: request('change the plan').turns } },
+    { body: { ...body, confirm: { ...body.confirm, ticket: 'x' + ticket } } },
+    { authenticate: () => ({ ...admin, uid: 'someone-else' }) },
+  ]) assert.equal((await confirm([exactCodes], invalid)).status, 422);
+});
+
+test('placeholder drafts retain AND, OR and exclusion dependencies with appropriate safety holds', async () => {
+  for (const choice of [dementiaPlan, { ...decision, allOf: [[dementia, symptom]] },
+    { ...decision, allOf: [[dementia]], excludeAny: [symptom] },
+    { ...decision, allOf: [], excludeAny: [symptom] }]) {
+    const { confirm, items } = await reviewTerms(choice);
+    const { status, data } = await confirm([placeholder]);
+    assert.equal(status, 200, data.error);
+    const { manifest, criteria, completion, filename, rpt } = data.report;
+    assert.ok(rpt && manifest.incomplete);
+    assert.match(filename, /INCOMPLETE/);
+    assert.equal(manifest.definition_check, 'matched');
+    assert.match(manifest.final_reports[0], /INCOMPLETE - DO NOT USE/);
+    const isExclusion = items[0].role === 'exclude';
+    if (isExclusion) {
+      assert.doesNotMatch(criteria, /HOLD01/);
+      assert.match(criteria, /NOT IN "[^"]+PH01 - PLACEHOLDER/);
+      assert.match(manifest.release_instructions, /Keep all joins unchanged/);
+    } else {
+      assert.equal((criteria.match(/NOT IN "[^"]+HOLD01/g) || []).length, 2);
+      assert.match(manifest.release_instructions, /Remove only the NOT IN link to HOLD01 last/);
+    }
+    assert.match(criteria, /PH01 - PLACEHOLDER - Complete in SystmOne Code Browser - stomach pain/);
+    assert.ok(manifest.joins >= (isExclusion ? 1 : 4));
+    assert.deepEqual(completion, manifest.completion_required);
+    assert.equal(completion.length, 1);
+    assert.match(completion[0], /last 12 months/);
+    assert.match(completion[0], items[0].role === 'include' ? /Inclusion/ : /Exclusion/);
+  }
+});
+
+test('unverified source supplies no codes, allows explicit placeholder only and preserves hub manual-only scope', async () => {
+  const broken = createDictionary(async () => new Response('coding\tmeaning\n',
+    { headers: { 'content-type': 'text/tab-separated-values' } }));
+  await assert.rejects(broken(), TermError);
+  const { items, confirm } = await reviewTerms(dementiaPlan, { ...dementiaRequest, unit: 'hub' }, broken);
+  assert.equal(items[0].results, null);
+  assert.equal((await confirm([exactCodes])).status, 422);
+  const draft = await confirm([placeholder]);
+  assert.equal(draft.status, 200);
+  assert.equal(draft.data.report.rpt, null);
+  assert.ok(draft.data.report.manifest.incomplete);
+});
+
+test('manual individual selection keeps role, validates exact codes and sends only attachment role to planner', async () => {
+  for (const pick of [exactCodes, placeholder]) {
+    const attachment = { kind: 'individual', role: 'exclude', label: 'stomach pain', pick };
+    const body = { ...request('QOF dementia register excluding attached codes'), attachment };
+    const choice = { ...decision, allOf: [[dementia]], excludeAny: [{ list: 'attached', which: 'any', window: 'ever' }] };
+    const { status, data, requests } = await run({ dictionary, body, choice });
+    assert.equal(status, 200);
+    assert.doesNotMatch(JSON.parse(requests[0].body).input, /Ab1|stomach pain/);
+    assert.equal(data.report.completion.length, pick.placeholder ? 1 : 0);
+    assert.match(data.report.criteria, /EXCLUDING/);
+  }
+});
+
+test('dementia without a digital exclusion code is one editable placeholder and a permanent NOT IN join', async () => {
+  const body = request('All dementia patients that are not coded as digitally excluded');
+  const digital = { lookup: 'digitally excluded', variants: ['digital exclusion'], which: 'any', window: 'ever' };
+  const choice = { ...decision, allOf: [[dementia]], excludeAny: [digital] };
+  const { items, confirm } = await reviewTerms(choice, body);
+  assert.equal(items[0].role, 'exclude');
+  assert.equal(items[0].results.total, 0);
+  const { data } = await confirm([placeholder]);
+  const { manifest, criteria, completion, rpt } = data.report;
+  assert.ok(rpt && manifest.incomplete);
+  assert.equal(manifest.reports, 3);
+  assert.equal(manifest.joins, 2);
+  assert.equal(manifest.definition_check, 'matched');
+  assert.match(criteria, /IN "DEM REG01 - QOF v51 - Dementia register"/);
+  assert.match(criteria, /NOT IN "DEM PH01 - PLACEHOLDER - Complete in SystmOne Code Browser - digitally excluded/);
+  assert.match(completion[0], /Exclusion.*whole record.*all active GMS patients/);
+  assert.doesNotMatch(criteria, /HOLD01/);
+  const ph = { placeholder: true, name: digital.lookup, role: 'exclude' };
+  const { plan } = makePlan(choice, body, undefined, new Map([[digital, ph]]));
+  const [unfilled, final] = plan.reports;
+  assert.equal(unfilled.patients, 'gms');
+  assert.equal(unfilled.where, undefined);
+  assert.equal(unfilled.join, undefined);
+  assert.deepEqual(final.join, { 'in all': 'DEM_REG', 'not in': unfilled.key });
+});
+
+test('a chosen symptom and two missing terms remain distinct in a mixed draft', async () => {
+  const body = request('Dementia and stomach pain or local symptom excluding digital exclusion');
+  const local = { lookup: 'local symptom', variants: [], which: 'any', window: 'ever' };
+  const digital = { ...local, lookup: 'digital exclusion' };
+  const choice = { ...decision, allOf: [[dementia], [symptom, local]], excludeAny: [digital] };
+  const { confirm } = await reviewTerms(choice, body);
+  const { data } = await confirm([exactCodes, placeholder, placeholder]);
+  assert.equal(data.report.completion.length, 2);
+  assert.match(data.report.criteria, /NOT IN "DEM PH02 - PLACEHOLDER/);
+  assert.match(data.report.criteria, /Ab1\.\., Ab3\.\. \(CTV3\)/);
+  assert.match(data.report.criteria, /IN "DEM PH01 - PLACEHOLDER/);
+  assert.equal((data.report.criteria.match(/NOT IN "[^"]+HOLD01/g) || []).length, 2);
 });
