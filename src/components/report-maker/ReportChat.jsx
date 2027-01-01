@@ -6,7 +6,7 @@ import {
 import IndividualTerms from './IndividualTerms';
 import OpenCodelists, { AttachedList } from './OpenCodelists';
 import { adminFetch } from '../../firebase/adminAuth';
-import { inputWarning } from '../../utils/reportRequest';
+import { inputWarning, registrationStatuses } from '../../utils/reportRequest';
 
 const examples = [
   [Users, 'QOF register', 'Build the QOF diabetes register for GMS patients at the run date.'],
@@ -56,14 +56,7 @@ function ReportResult({ report }) {
         </button>
       </div>
       <p className="rm-note">The ZIP includes the plan, criteria, build steps, checks{rpt ? ' and report file' : ''}.</p>
-      <div className="rm-check">
-        <strong>{rpt ? 'Import unverified · Report not run' : 'Hub or PCN · No .rpt generated'}</strong>
-        <p>{rpt
-          ? offline ? 'No environment is configured. Expect SystmOne to refuse this file. Use the manual steps in the ZIP.'
-            : 'Use only in the authorised environment. The file contains its configured address. Test in an empty category via Reporting → Clinical Reporting → Import. If refused, use the steps in the ZIP.'
-          : 'Choose the same organisation group on every definition, including exclusions, using the manual steps.'}</p>
-        <p>Compare Report Information with the criteria and check a fresh export against plan.json. Check known matches, exclusions and boundary cases locally before any clinical action.</p>
-      </div>
+      {!rpt && <p className="rm-note">For a hub or PCN, select the same organisation group on every definition, including exclusions.</p>}
     </section>
   );
 }
@@ -90,11 +83,12 @@ export default function ReportChat({ onExpired }) {
   const [selection, setSelection] = useState(null);
   const [browsing, setBrowsing] = useState(false);
   const [unit, setUnit] = useState('practice');
+  const [statuses, setStatuses] = useState(['active']);
+  const activeOnly = statuses.length === 1 && statuses[0] === 'active';
   const [history, setHistory] = useState([]);
   const [draft, setDraft] = useState('');
   const [report, setReport] = useState(null);
   const [error, setError] = useState('');
-  const [cost, setCost] = useState(null);
   const [busy, setBusy] = useState(false);
   const active = useRef(null);
   const messages = useRef(null);
@@ -113,15 +107,25 @@ export default function ReportChat({ onExpired }) {
     setBrowsing(false);
     setSelection(null);
     setReview(null);
+    setStatuses(['active']);
     setHistory([]);
     setReport(null);
-    setCost(null);
     setError('');
     setBusy(false);
     setDraft('');
   }
 
-  function addUsage(gbp) { setCost(total => (total || 0) + gbp); }
+
+  function changeStatus(status) {
+    setStatuses(current => current.includes(status)
+      ? current.filter(s => s !== status) : [...current, status]);
+    setError('');
+    if (report) {
+      // A previous download belongs to the previous patient population.
+      setReport(null);
+      if (!draft.trim()) setDraft('Apply the selected registration statuses to the same report.');
+    }
+  }
 
   function attach(value) {
     const prompt = value.request.role === 'include'
@@ -137,7 +141,7 @@ export default function ReportChat({ onExpired }) {
   async function submit(event, confirmation) {
     event?.preventDefault();
     const text = draft.trim();
-    if (!text || full || browsing || active.current || (review && !confirmation)) return;
+    if (!text || !statuses.length || full || browsing || active.current || (review && !confirmation)) return;
     const warning = inputWarning(text);
     if (warning) { setError(warning); return; }
     const turn = { text, answerTo: last?.ask || null };
@@ -151,13 +155,13 @@ export default function ReportChat({ onExpired }) {
       const response = await adminFetch('/api/systmone-report', {
         method: 'POST', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ turns, unit, attachment: selection?.request, confirm: confirmation }),
+        body: JSON.stringify({ turns, unit, statuses: activeOnly ? undefined : statuses,
+          attachment: selection?.request, confirm: confirmation }),
       });
       if (controller.signal.aborted) return;
       if ([401, 403].includes(response.status)) { onExpired(); return; }
       const data = await response.json();
       if (controller.signal.aborted) return;
-      if (data.usage) addUsage(data.usage.gbp);
       if (!response.ok) { setError(data.error || 'That search could not be completed. Try again.'); return; }
       if (data.review) { setReview(data.review); return; }
       if (!data.ask && !data.report) throw new Error();
@@ -183,7 +187,7 @@ export default function ReportChat({ onExpired }) {
       <div className="rm-card rm-chat">
         <div className="rm-top">
           <h2><Sparkles size={19} /> Report chat</h2>
-          <button type="button" className="rm-reset" onClick={reset} disabled={!draft && !history.length && !busy && !error && !selection && !browsing}>
+          <button type="button" className="rm-reset" onClick={reset} disabled={activeOnly && !draft && !history.length && !busy && !error && !selection && !browsing}>
             <RefreshCcw size={14} /> New report
           </button>
         </div>
@@ -197,14 +201,27 @@ export default function ReportChat({ onExpired }) {
             <option value="practice">GP practice</option>
             <option value="hub">Hub or PCN</option>
           </select>
-          <span>{unit === 'practice' ? 'Active GMS patients' : 'Manual steps only'}</span>
+          <span>{unit === 'practice' ? 'GMS registrations' : 'Manual steps only'}</span>
         </div>
+        <fieldset className="rm-statuses" disabled={busy || !!review}>
+          <legend>Registration status</legend>
+          <div>
+            {registrationStatuses.map(status => (
+              <label key={status}>
+                <input type="checkbox" checked={statuses.includes(status)} onChange={() => changeStatus(status)} />
+                {status[0].toUpperCase() + status.slice(1)}
+              </label>
+            ))}
+          </div>
+          {!statuses.length ? <p role="alert">Choose at least one registration status.</p>
+            : !activeOnly && <p>For retrospective review only. Exclude deducted and deceased patients from recall and contact lists.</p>}
+        </fieldset>
         {selection ? <AttachedList selection={selection} remove={!history.length && !busy && !review ? () => {
           if (draft === selection.prompt) setDraft('');
           setSelection(null);
           setError('');
         } : null} />
-          : browsing === 'terms' ? <IndividualTerms onUsage={addUsage} cancel={() => setBrowsing(false)} attach={attach} onExpired={onExpired} />
+          : browsing === 'terms' ? <IndividualTerms cancel={() => setBrowsing(false)} attach={attach} onExpired={onExpired} />
             : browsing ? <OpenCodelists attach={attach} close={() => setBrowsing(false)} onExpired={onExpired} />
             : !busy && !review && (!history.length || last?.ask) && <div className="rm-tools">
               <button type="button" className="rm-reset rm-add-list" onClick={() => setBrowsing('terms')}>
@@ -235,7 +252,7 @@ export default function ReportChat({ onExpired }) {
             <div role="status" className="rm-busy"><LoaderCircle size={17} className="animate-spin" /> Checking your report criteria…</div>
           </>}
         </div>
-        {review && <IndividualTerms onUsage={addUsage} review={review} busy={busy} onExpired={onExpired}
+        {review && <IndividualTerms review={review} busy={busy} onExpired={onExpired}
           cancel={() => { setReview(null); setError(''); }}
           confirm={choice => submit(null, choice)} />}
         {error && <p role="alert">{error}</p>}
@@ -253,7 +270,7 @@ export default function ReportChat({ onExpired }) {
             placeholder={full ? 'Start a new report to continue.' : last?.ask ? 'Reply with the missing detail…' : history.length ? 'Describe a change to this report…' : 'Describe your SystmOne report…'} />
           <div className="rm-send">
             <span>{draft.length.toLocaleString('en-GB')} / 1,500</span>
-            <button className="rm-action" disabled={busy || browsing || full || !draft.trim()}>
+            <button className="rm-action" disabled={busy || browsing || full || !statuses.length || !draft.trim()}>
               {last?.ask ? 'Send reply' : history.length ? 'Update report' : 'Send request'} <ArrowUp size={16} />
             </button>
           </div>
@@ -262,13 +279,12 @@ export default function ReportChat({ onExpired }) {
           <ShieldCheck size={20} />
           <p><strong>Keep patient details out of chat.</strong> Only describe groups. Your criteria go to OpenAI for report planning. CAIP does not connect to SystmOne or retrieve records.</p>
         </div>
-        {cost !== null && <p className="rm-cost">Estimated AI cost for this chat · £{cost.toFixed(4)} ({(100 * cost).toFixed(2)}p)</p>}
       </div>
       <div className="rm-side">
         {report ? <ReportResult report={report} /> : !history.length && !busy && !selection && !browsing && !review
           ? <QuickStart choose={prompt => { setDraft(prompt); setError(''); input.current.focus(); }} />
           : <aside className="rm-card rm-await"><FileSearch size={25} /><h2>Your report</h2>
-            <p>{review ? 'Check each group below your request. Only ticked codes go into the report. A missing code needs an explicit placeholder.' : selection || browsing ? 'Attach your chosen codes or a published list and describe other criteria in chat. Use New report to change an attachment after sending.' : unit === 'hub' ? 'Manual build steps will appear here once the criteria are clear.' : 'Once the criteria are clear, the builder creates the file and checks it against the plan.'}</p></aside>}
+            <p>{review ? 'Check each group below your request. Only ticked codes go into the report. You can keep a placeholder for a missing code.' : selection || browsing ? 'Attach your chosen codes or a published list and describe other criteria in chat. Use New report to change an attachment after sending.' : unit === 'hub' ? 'Manual build steps will appear here once the criteria are clear.' : 'Once the criteria are clear, the builder creates the file and checks it against the plan.'}</p></aside>}
         <p className="rm-note rm-version">SystmOne Report Builder v1.5 · QOF v51 (2026/27) · Run-date drafts for local clinical review. Use official reports for payment figures.</p>
       </div>
     </div>

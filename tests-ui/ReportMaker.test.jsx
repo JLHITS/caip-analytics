@@ -66,7 +66,7 @@ describe('Report chat', () => {
     ] });
     expect(button('Download .rpt')).toBeTruthy();
     expect(button('Download full pack')).toBeTruthy();
-    expect(screen.getByText(/2\.20p/)).toBeTruthy();
+    expect(screen.queryByText(/Estimated AI cost|£0\.|2\.20p|Import unverified|Compare Report Information/)).toBeNull();
     await user.click(button('New report'));
     expect(screen.queryByText('Download .rpt')).toBeNull();
     expect(screen.queryByText(first, { selector: '.rm-user' })).toBeNull();
@@ -129,7 +129,13 @@ describe('OpenCodelists in report chat', () => {
   it('keeps searching local and sends only the version, digest, subset and role with each turn', async () => {
     const user = userEvent.setup();
     await open(user);
-    await user.click(screen.getByLabelText(/Select individual codes/));
+    expect(screen.getByRole('checkbox', { name: /Term one/ }).checked).toBe(true);
+    expect(screen.getByRole('checkbox', { name: /Term two/ }).checked).toBe(true);
+    await user.click(button('Deselect all'));
+    expect(button(/Attach 0/).disabled).toBe(true);
+    await user.click(button('Select all'));
+    expect(button(/Attach 2/).disabled).toBe(false);
+    await user.click(button('Deselect all'));
     expect(button(/Attach 0/).disabled).toBe(true);
     await user.click(screen.getByRole('checkbox', { name: /Term two/ }));
     await user.selectOptions(screen.getByLabelText(/Role in report/), 'exclude');
@@ -191,7 +197,7 @@ describe('Individual clinical terms', () => {
   const checkbox = name => screen.getByRole('checkbox', { name });
   const posted = index => JSON.parse(adminFetch.mock.calls[index][1].body);
 
-  it('shows unchecked alternatives and lets users tick and untick before confirming without a new turn', async () => {
+  it('selects all suggested codes and supports bulk, individual and flagged removal before confirmation', async () => {
     const user = userEvent.setup();
     adminFetch.mockResolvedValueOnce(Response.json({ review, usage: { gbp: 0.02 } }))
       .mockResolvedValueOnce(Response.json({ report }));
@@ -199,12 +205,20 @@ describe('Individual clinical terms', () => {
     await user.type(text(), 'Dementia and stomach pain{Enter}');
     await screen.findByText('Review clinical terms');
     expect(screen.getByText('Check negation or resolution')).toBeTruthy();
+    expect(checkbox(/Ab1/).checked).toBe(true);
+    expect(checkbox(/Ab3/).checked).toBe(true);
+    expect(checkbox(/Ya1/).checked).toBe(true);
+    expect(button('Build with selected codes').disabled).toBe(false);
+    expect(checkbox('Deducted').disabled || checkbox('Deducted').matches(':disabled')).toBe(true);
+    await user.click(button('Deselect all'));
     expect(button('Build with selected codes').disabled).toBe(true);
     expect(checkbox(/Ab1/).checked).toBe(false);
-    await user.click(checkbox(/Ab1/));
-    await user.click(checkbox(/Ab3/));
+    expect(checkbox(/Use a placeholder/).checked).toBe(false);
+    await user.click(button('Select all'));
+    expect(checkbox(/Ab3/).checked).toBe(true);
     await user.click(checkbox(/Ya1/));
     await user.click(checkbox(/Ya1/));
+    await user.click(button('Deselect flagged'));
     expect(screen.getByText(/2 selected/)).toBeTruthy();
     expect(screen.queryByText(/Use a placeholder/)).toBeNull();
     await user.click(button('Build with selected codes'));
@@ -213,7 +227,7 @@ describe('Individual clinical terms', () => {
       ticket: review.ticket, picks: [{ edition: 'r1', codes: ['Ab1..', 'Ab3..'] }],
     } });
     expect(screen.queryByText('Review clinical terms')).toBeNull();
-    expect(screen.getByText(/2\.00p/)).toBeTruthy();
+    expect(screen.queryByText(/Estimated AI cost|Import unverified/)).toBeNull();
   });
 
   it('retains missing groups with explicit consent and unmistakable incomplete downloads', async () => {
@@ -227,6 +241,7 @@ describe('Individual clinical terms', () => {
     await screen.findByText(/No matches/);
     expect(checkbox(/Use a placeholder for another term/).checked).toBe(true);
     expect(screen.getByText(/Keep the joins unchanged/)).toBeTruthy();
+    await user.click(button('Deselect all'));
     expect(button('Build incomplete draft').disabled).toBe(true);
     await user.click(checkbox(/Ab1/));
     await user.click(button('Build incomplete draft'));
@@ -246,11 +261,15 @@ describe('Individual clinical terms', () => {
     await user.type(screen.getByRole('searchbox'), 'stomach pain{Enter}');
     await screen.findByText('AI search variants');
     expect(posted(0)).toEqual({ lookup: 'terms', query: 'stomach pain', expand: true });
-    await user.click(checkbox(/Ab1/));
+    expect(checkbox(/Ab1/).checked).toBe(true);
+    expect(screen.queryByText(/Estimated AI cost/)).toBeNull();
+    await user.click(button('Deselect flagged'));
+    await user.click(checkbox(/Ab3/));
     await user.click(checkbox(/Suggest variants/));
     await user.type(screen.getByRole('searchbox'), 'Ab3..{Enter}');
     await screen.findByText(/1 match ·/);
     expect(posted(1).expand).toBe(false);
+    expect(checkbox(/Ab3/).checked).toBe(false);
     await user.click(checkbox(/Ab3/));
     await user.selectOptions(screen.getByLabelText('Role in report'), 'exclude');
     await user.click(button('Attach selected codes'));
@@ -259,5 +278,33 @@ describe('Individual clinical terms', () => {
     await screen.findByText('Download .rpt');
     expect(posted(2).attachment).toEqual({ kind: 'individual', label: 'stomach pain', role: 'exclude',
       pick: { edition: 'r1', codes: ['Ab1..', 'Ab3..'] } });
+  });
+});
+
+describe('Registration status', () => {
+  it('starts active only, supports any non-empty subset and clears the old download on a scope change', async () => {
+    const user = userEvent.setup();
+    const choice = name => screen.getByRole('checkbox', { name });
+    adminFetch.mockResolvedValueOnce(Response.json({ report }));
+    render(<ReportChat />);
+    expect(choice('Active').checked).toBe(true);
+    expect(choice('Deceased').checked).toBe(false);
+    expect(choice('Deducted').checked).toBe(false);
+    await user.type(text(), 'Dementia register');
+    await user.click(choice('Active'));
+    expect(screen.getByRole('alert').textContent).toMatch(/at least one/);
+    expect(button('Send request').disabled).toBe(true);
+    await user.click(choice('Deducted'));
+    await user.click(choice('Deceased'));
+    expect(screen.getByText(/retrospective review/i)).toBeTruthy();
+    await user.click(button('Send request'));
+    await screen.findByText('Download .rpt');
+    expect(JSON.parse(adminFetch.mock.calls[0][1].body).statuses).toEqual(['deducted', 'deceased']);
+    await user.click(choice('Active'));
+    expect(screen.queryByText('Download .rpt')).toBeNull();
+    await user.click(button('New report'));
+    expect(choice('Active').checked).toBe(true);
+    expect(choice('Deceased').checked).toBe(false);
+    expect(choice('Deducted').checked).toBe(false);
   });
 });

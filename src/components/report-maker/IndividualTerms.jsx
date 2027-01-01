@@ -3,7 +3,11 @@ import { ArrowLeft, Check, CircleAlert, ListChecks, LoaderCircle, Search, X } fr
 import { adminFetch } from '../../firebase/adminAuth';
 import { inputWarning } from '../../utils/reportRequest';
 
-function Choice({ item, value, change, onExpired, manual, onUsage }) {
+import SelectionActions from './SelectionActions';
+
+const limit = 500;
+
+function Choice({ item, value, change, onExpired, manual, searching }) {
   const [expand, setExpand] = useState(manual);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(item?.results);
@@ -11,14 +15,22 @@ function Choice({ item, value, change, onExpired, manual, onUsage }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const active = useRef(null);
+  const seen = useRef(new Set(item?.results?.rows.map(row => row.code)));
   useEffect(() => () => active.current?.abort(), []);
   const { selected, placeholder } = value;
   const rows = results?.rows || [];
 
-  function toggle(row) {
-    const next = selected.some(t => t.code === row.code)
-      ? selected.filter(t => t.code !== row.code) : [...selected, row];
+  const checkedCodes = new Set(selected.map(row => row.code));
+  const unchecked = rows.filter(row => !checkedCodes.has(row.code));
+  const flagged = selected.filter(row => row.warning);
+  const overLimit = selected.length + unchecked.length > limit;
+
+  function choose(next) {
     change({ selected: next, placeholder: false, name, edition: results.edition });
+  }
+
+  function toggle(row) {
+    choose(checkedCodes.has(row.code) ? selected.filter(t => t.code !== row.code) : [...selected, row]);
   }
 
   async function lookup() {
@@ -29,6 +41,7 @@ function Choice({ item, value, change, onExpired, manual, onUsage }) {
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
+    searching(true);
     setError('');
     try {
       const response = await adminFetch('/api/systmone-report', {
@@ -48,15 +61,18 @@ function Choice({ item, value, change, onExpired, manual, onUsage }) {
         setError(data.error || 'Search failed.');
         return;
       }
-      if (data.usage) onUsage(data.usage.gbp);
       if (selected.length && value.edition !== data.edition) {
         setError('The dictionary has changed. Start a new review.');
         return;
       }
-      if (manual && !selected.length) {
-        setName(text);
-        change({ selected: [], placeholder: false, name: text });
-      }
+      // Tick new suggestions, preserving previous choices when a code reappears.
+      const nextName = manual && !selected.length ? text : name;
+      const fresh = data.rows.filter(row => !seen.current.has(row.code));
+      const fits = selected.length + fresh.length <= limit;
+      if (fits) data.rows.forEach(row => seen.current.add(row.code));
+      setName(nextName);
+      change({ selected: fits ? [...selected, ...fresh] : selected, placeholder: false,
+        name: nextName, edition: data.edition });
       setResults(data);
       setQuery('');
     } catch (err) {
@@ -64,12 +80,15 @@ function Choice({ item, value, change, onExpired, manual, onUsage }) {
       if (err.code?.startsWith('admin-auth/')) onExpired();
       else setError('Search could not finish. Please try again.');
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        searching(false);
+      }
     }
   }
 
   return (
-    <div className="rm-term-group">
+    <fieldset className="rm-term-group" disabled={busy} aria-label={name || 'Term search'}>
       {item && <div>
         <strong>{item.role === 'exclude' ? 'Exclude' : 'Include'} · {item.name}</strong>
         <p>{item.detail}</p>
@@ -97,13 +116,26 @@ function Choice({ item, value, change, onExpired, manual, onUsage }) {
       {results && <p aria-live="polite">{results.total === 0
         ? 'No matches. Search another term or use a placeholder.'
         : results.total > rows.length ? `Showing ${rows.length} of ${results.total}. Refine the search for more specific terms.`
-          : `${rows.length} ${rows.length === 1 ? 'match' : 'matches'} · Choose exact terms below`}</p>}
+          : `${rows.length} ${rows.length === 1 ? 'match' : 'matches'} · Review exact terms below`}</p>}
+      {(rows.length > 0 || selected.length > 0) && <SelectionActions count={selected.length}
+        label={'Code selection for ' + name} allSelected={!unchecked.length || overLimit}
+        select={() => choose([...selected, ...unchecked])} clear={() => choose([])} />}
+      {overLimit && <p className="rm-attention">Choose up to 500 codes. Deselect some codes before adding all these results.</p>}
+      {flagged.length > 0 && <div className="rm-flagged">
+        <details>
+          <summary><CircleAlert size={15} /> Check {flagged.length} selected {flagged.length === 1 ? 'term' : 'terms'} for negation or context</summary>
+          <ul>{flagged.map(row => <li key={row.code}>{row.term} · {row.code}</li>)}</ul>
+        </details>
+        <button type="button" className="rm-reset" onClick={() => choose(selected.filter(row => !row.warning))}>
+          Deselect flagged
+        </button>
+      </div>}
       {!!rows.length && <div className="rm-term-list" role="group" aria-label={'Results for ' + name}>
         {rows.map(row => {
-          const checked = selected.some(x => x.code === row.code);
+          const checked = checkedCodes.has(row.code);
           return (
             <label key={row.code} className={checked ? 'is-checked' : ''}>
-              <input type="checkbox" checked={checked} disabled={selected.length >= 500 && !checked}
+              <input type="checkbox" checked={checked} disabled={selected.length >= limit && !checked}
                 onChange={() => toggle(row)} />
               <span>{row.term}
                 <small><code>{row.code}</code> · {row.source === 'TPP' ? 'TPP local' : 'CTV3'}</small>
@@ -113,29 +145,31 @@ function Choice({ item, value, change, onExpired, manual, onUsage }) {
           );
         })}
       </div>}
-      {selected.length > 0 && <div className="rm-picked">
-        <strong>{selected.length} selected · Match any of these codes</strong>
+      {selected.length > 0 && <details className="rm-picked">
+        <summary>View selected codes · Match any of these codes</summary>
         <div>{selected.map(row => (
           <button type="button" key={row.code} onClick={() => toggle(row)} aria-label={'Remove ' + row.term + ' ' + row.code}>
             {row.term} · {row.code} <X size={13} />
           </button>
         ))}</div>
-      </div>}
+      </details>}
       {name && !selected.length && <label className="rm-placeholder">
         <input type="checkbox" checked={placeholder}
           onChange={e => change({ selected: [], name, placeholder: e.target.checked })} />
         <span><strong>Use a placeholder for {name}</strong><br />Keep this report in the joins. Complete it in SystmOne Code Browser before use.</span>
       </label>}
-    </div>
+    </fieldset>
   );
 }
 
-export default function IndividualTerms({ review, onExpired, onUsage, cancel, confirm, attach, busy }) {
+export default function IndividualTerms({ review, onExpired, cancel, confirm, attach, busy }) {
+  const [pending, setPending] = useState(0);
   const [role, setRole] = useState('include');
   const [choices, setChoices] = useState(() => (review?.items || [null]).map(item => ({
-    selected: [], placeholder: item?.results?.total === 0, name: item?.name,
+    selected: item?.results?.rows || [], edition: item?.results?.edition,
+    placeholder: item?.results?.total === 0, name: item?.name,
   })));
-  const complete = choices.every(c => c.placeholder || c.selected.length);
+  const complete = !pending && choices.every(c => c.placeholder || c.selected.length);
   const held = choices.some(c => c.placeholder);
   const needsHold = choices.some((c, i) => c.placeholder && (review?.items[i].role ?? role) === 'include');
   function submit() {
@@ -155,11 +189,12 @@ export default function IndividualTerms({ review, onExpired, onUsage, cancel, co
         <strong><ListChecks size={18} /> {review ? 'Review clinical terms' : 'Find individual codes'}</strong>
         <button type="button" disabled={busy} onClick={cancel} aria-label="Close individual code review"><X size={18} /></button>
       </div>
-      <p>{review ? 'Choose the terms that fit your request. Check negation, history and context.' :
-        'Search by clinical term or exact code. Your selections carry over between searches. Keep patient details out.'}</p>
+      <p>{review ? 'All suggestions start selected. Untick terms that do not fit your request.' :
+        'Search by clinical term or exact code. New matches start selected. Earlier choices carry over. Keep patient details out.'}</p>
       <fieldset className="rm-review-fields" disabled={busy}>
         {choices.map((value, i) => (
-          <Choice key={i} item={review?.items[i]} manual={!review} value={value} onExpired={onExpired} onUsage={onUsage}
+          <Choice key={i} item={review?.items[i]} manual={!review} value={value} onExpired={onExpired}
+            searching={active => setPending(n => n + (active ? 1 : -1))}
             change={choice => setChoices(all => all.map((c, j) => i === j ? choice : c))} />
         ))}
         {!review && <label className="rm-list-option">Role in report
@@ -171,8 +206,8 @@ export default function IndividualTerms({ review, onExpired, onUsage, cancel, co
       </fieldset>
       <p>Historical <a href="https://biobank.ndph.ox.ac.uk/showcase/coding.cgi?id=7128" target="_blank" rel="noreferrer">CTV3</a> and <a href="https://biobank.ndph.ox.ac.uk/showcase/coding.cgi?id=8708" target="_blank" rel="noreferrer">TPP local</a> dictionaries from UK Biobank. Check local availability. Exact codes only.</p>
       {held && <p className="rm-attention">Incomplete draft. {needsHold
-        ? 'A safety hold excludes all GMS patients from the final report until you complete the placeholders and remove the hold.'
-        : 'Each unfinished exclusion matches all active GMS patients. Add the missing code in the placeholder in SystmOne. Keep the joins unchanged.'}</p>}
+        ? 'A safety hold excludes everyone in the selected registration statuses from the final report until you complete the placeholders and remove the hold.'
+        : 'Each unfinished exclusion matches everyone in the selected registration statuses. Add the missing code in the placeholder in SystmOne. Keep the joins unchanged.'}</p>}
       <div className="rm-term-buttons">
         <button type="button" className="rm-action" disabled={!complete || busy} onClick={submit}>
           <Check size={16} /> {review ? held ? 'Build incomplete draft' : 'Build with selected codes'

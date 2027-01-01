@@ -111,6 +111,9 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
       }
     }
     const parsed = requestSchema.safeParse(body);
+    if (!parsed.success && parsed.error.issues.some(issue => issue.path[0] === 'statuses')) {
+      return error(400, 'Choose at least one valid registration status. Each status can be selected once.');
+    }
     if (!parsed.success || parsed.data.turns[0].answerTo !== null) return error(400, 'Send 1–8 report messages of up to 1,500 characters each.');
     for (const turn of parsed.data.turns) {
       const warning = inputWarning(turn.text);
@@ -204,7 +207,7 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
       }
       const { plan, filename, completion } = makePlan(decision, request, attached, selections);
       stage = 'build';
-      const result = await build(plan, source);
+      const result = await build(plan, source, request.statuses);
       if (plan.unit === 'practice' && (!result.rpt || result.manifest.definition_check !== 'matched' || result.manifest.gaps.length)) {
         return error(502, tooComplex, usage);
       }

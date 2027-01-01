@@ -463,3 +463,74 @@ test('a chosen symptom and two missing terms remain distinct in a mixed draft', 
   assert.match(data.report.criteria, /IN "DEM PH01 - PLACEHOLDER/);
   assert.equal((data.report.criteria.match(/NOT IN "[^"]+HOLD01/g) || []).length, 2);
 });
+
+test('registration status is validated, passed separately to the planner and locked into code review', async () => {
+  for (const statuses of [[], ['unknown'], ['active', 'active'], ['all'], 'deducted']) {
+    const invalid = await run({ body: { ...dementiaRequest, statuses } });
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.requests.length, 0);
+  }
+  const body = { ...dementiaRequest, statuses: ['deducted', 'active', 'deceased'] };
+  const { confirm, first, ticket } = await reviewTerms(dementiaPlan, body);
+  const input = JSON.parse(JSON.parse(first.requests[0].body).input);
+  assert.deepEqual(input.registrationStatuses, ['active', 'deducted', 'deceased']);
+  const changed = await run({ dictionary, body: { ...body, statuses: ['active'], confirm: { ticket, picks: [exactCodes] } } });
+  assert.equal(changed.status, 422);
+  assert.equal(changed.data.report, undefined);
+  for (const selection of [exactCodes, placeholder]) {
+    const result = await confirm([selection]);
+    assert.equal(result.status, 200, result.data.error);
+    const { criteria, manifest, purpose, filename } = result.data.report;
+    assert.equal(manifest.definition_check, 'matched');
+    assert.match(filename, /Active-Deducted-Deceased/);
+    assert.match(purpose, /Retrospective review only/);
+    assert.doesNotMatch(criteria, /active GMS patients/);
+    assert.equal((criteria.match(/status: active, deceased, deducted/g) || []).length, manifest.reports);
+  }
+});
+
+test('all seven status combinations preserve registration and every nested report of a complex register', async () => {
+  const choice = { ...decision, allOf: [[{ register: 'COPD_REG' }]] };
+  const names = ['active', 'deceased', 'deducted'];
+  for (let flag = 1; flag <= 7; flag++) {
+    const statuses = names.filter((_, i) => flag & (1 << i));
+    const body = { ...request('COPD register'), statuses };
+    const result = await run({ choice, body });
+    assert.equal(result.status, 200, result.data.error);
+    const { criteria, manifest } = result.data.report;
+    assert.equal(manifest.definition_check, 'matched');
+    assert.equal(manifest.reports, registers.COPD_REG.reports.length);
+    if (flag === 1) {
+      assert.match(criteria, /Active GMS registrations only/);
+      assert.doesNotMatch(criteria, /Retrospective review/);
+    } else {
+      const statusLines = criteria.split('\n').filter(line => line.includes('status: '));
+      assert.equal(statusLines.length, manifest.reports, String(flag));
+      assert.ok(statusLines.every(line => line.trim().endsWith('status: ' + statuses.join(', '))));
+      assert.doesNotMatch(criteria, /Active GMS registrations only/);
+    }
+  }
+});
+
+test('deducted and deceased scope works with missing exclusions, hubs and population-only reports', async () => {
+  const statuses = ['deducted', 'deceased'];
+  const body = { ...dementiaRequest, statuses };
+  const choice = { ...decision, allOf: [[dementia]], excludeAny: [symptom] };
+  for (const unit of ['practice', 'hub']) {
+    const review = await reviewTerms(choice, { ...body, unit });
+    const result = await review.confirm([placeholder]);
+    assert.equal(result.status, 200, result.data.error);
+    const { manifest, criteria, completion, rpt } = result.data.report;
+    assert.ok(manifest.incomplete);
+    assert.equal(!!rpt, unit === 'practice');
+    assert.equal(manifest.reports, 3);
+    assert.equal(manifest.joins, 2);
+    assert.equal((criteria.match(/status: deceased, deducted/g) || []).length, 3);
+    assert.match(completion[0], /Deducted \+ Deceased/);
+    assert.doesNotMatch(criteria, /active GMS patients/);
+  }
+  const onlyStatus = await run({ body: { ...request('All deducted patients'), statuses: ['deducted'] },
+    choice: { ...decision, allOf: [] } });
+  assert.equal(onlyStatus.status, 200);
+  assert.match(onlyStatus.data.report.criteria, /status: deducted/);
+});

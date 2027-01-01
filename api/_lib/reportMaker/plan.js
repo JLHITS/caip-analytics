@@ -105,7 +105,10 @@ function demographics({ minAge, maxAge, sex }) {
 
 // Only identifiers from the versioned catalogue and checked scalars reach the skill.
 // Derive every filename, title, condition and join here, never from model prose.
-export function makePlan(decision, { unit, turns }, attached, selections = new Map()) {
+export function makePlan(decision, { unit, turns, statuses = ['active'] }, attached, selections = new Map()) {
+  const retrospective = statuses.some(status => status !== 'active');
+  const scope = statuses.map(s => s[0].toUpperCase() + s.slice(1)).join(' + ');
+  const patients = retrospective ? `GMS patients (${scope})` : 'active GMS patients';
   const input = turns.map(turn => turn.text).join('\n');
   const { where, labels } = demographics(decision);
   const { allOf, excludeAny, purpose } = decision;
@@ -121,7 +124,7 @@ export function makePlan(decision, { unit, turns }, attached, selections = new M
   }
   const finding = purpose === 'case finding';
   check(!finding || (positive.length && excludeAny.length), 'finding');
-  check(terms.length || where.length, 'population');
+  check(terms.length || where.length || retrospective, 'population');
   check(terms.length <= 14 && new Set(terms.map(t => JSON.stringify(t))).size === terms.length, 'logic');
 
   const chosen = [attached, ...selections.values()].filter(Boolean);
@@ -134,7 +137,7 @@ export function makePlan(decision, { unit, turns }, attached, selections = new M
   const counts = {};
   const title = (role, text) => {
     counts[role] = (counts[role] || 0) + 1;
-    return short(`${area} ${role}${numbered(counts[role])} - ${text}`);
+    return short(`${area} ${role}${numbered(counts[role])} - ${retrospective ? scope + ' - ' : ''}${text}`);
   };
   const registerLabel = key => key === 'CURRENT_SMOKER' ? 'current smoker' :
     registers[key].reports.find(r => r.key === 'main').title.replace(/^.*?_REG /, '').replace(/^COPD REG01 - QOF v51 - /, '');
@@ -161,7 +164,7 @@ export function makePlan(decision, { unit, turns }, attached, selections = new M
   const pending = chosen.filter(s => s.placeholder);
   const incomplete = pending.length > 0;
   const hold = pending.some(s => s.role === 'include')
-    ? add('HOLD', 'All active GMS - safety hold only - do not use', []) : null;
+    ? add('HOLD', `All ${patients} - safety hold only - do not use`, []) : null;
   function leaf(term, excluded) {
     if (term.register) return { key: term.register, label: registerLabel(term.register) };
     const entry = term.lookup ? selections.get(term) : term.list ? attached : null;
@@ -174,7 +177,7 @@ export function makePlan(decision, { unit, turns }, attached, selections = new M
       const key = add('PH', `PLACEHOLDER - Complete in SystmOne Code Browser - ${name} (${excluded ? 'exclude' : 'include'}, ${term.which}${describeWindow(term.window, input)})`, [], excluded ? undefined : { 'not in': hold });
       const title = reports.at(-1).title;
       const action = excluded
-        ? 'Until edited this exclusion matches all active GMS patients. Keep the exclusion join in place.'
+        ? `Until edited this exclusion matches all ${patients}. Keep the exclusion join in place.`
         : 'Remove its NOT IN safety hold only after checking the code and dates.';
       completion.push(`${title} | ${excluded ? 'Exclusion' : 'Inclusion'} | ${intent}. Edit this report in place in Clinical Reporting. Add the coded entry using Code Browser and apply the period. ${action}`);
       return { key, label };
@@ -194,7 +197,7 @@ export function makePlan(decision, { unit, turns }, attached, selections = new M
   const groups = allOf.map(items => group(items.map(t => leaf(t, false)), 'in any', 'BASE'));
   const exclusions = excludeAny.map(t => leaf(t, true));
   const includeLabels = [...groups.map(g => g.label), ...labels];
-  let description = includeLabels.join(' AND ') || 'All GMS patients';
+  let description = includeLabels.join(' AND ') || (retrospective ? `All ${patients}` : 'All GMS patients');
   const join = {};
   if (exclusions.length) {
     const excluded = group(exclusions, 'in any', 'EX');
@@ -228,19 +231,21 @@ export function makePlan(decision, { unit, turns }, attached, selections = new M
   }
   const holdNotice = 'INCOMPLETE - DO NOT USE. Complete every placeholder in SystmOne. ' +
     (hold
-      ? 'The final report excludes all active GMS patients as a safety hold. Keep the final hold until all missing definitions and joins are verified. Remove only the NOT IN link to HOLD01 last. '
-      : 'Until completed, each placeholder excludes all active GMS patients. Add the missing code to the placeholder report in place. Keep all joins unchanged. ') +
+      ? `The final report excludes all ${patients} as a safety hold. Keep the final hold until all missing definitions and joins are verified. Remove only the NOT IN link to HOLD01 last. `
+      : `Until completed, each placeholder excludes all ${patients}. Add the missing code to the placeholder report in place. Keep all joins unchanged. `) +
     'Retain real exclusions. Rename the completed reports and validate locally before use.';
   const plan = {
-    question: (includeLabels.length ? 'GMS patients matching ' : '') + description + '.',
-    purpose: incomplete ? holdNotice : finding ? 'Local case finder for clinical review only. No diagnosis is established.' : 'Local review at the run date.',
+    question: (includeLabels.length ? (retrospective ? patients : 'GMS patients') + ' matching ' : '') + description + '.',
+    purpose: (retrospective ? 'Retrospective review only. Do not use for recall or patient contact. ' : '') +
+      (incomplete ? holdNotice : finding ? 'Local case finder for clinical review only. No diagnosis is established.' : 'Local review at the run date.'),
     unit, include, titles, reports,
-    folder: [`${incomplete ? 'INCOMPLETE - ' : ''}CAIP - ${area}${primary ? ' - QOF 2026-27' : ''}`, finding ? '02 Case finding' : '01 Clinical review'],
+    folder: [`${incomplete ? 'INCOMPLETE - ' : ''}CAIP - ${area}${primary ? ' - QOF 2026-27' : ''}${retrospective ? ' - ' + scope : ''}`, finding ? '02 Case finding' : '01 Clinical review'],
     basis: 'Local draft. ' + (primary ? 'QOF v51 (2026/27) library, assessed at the run date. ' : '') + 'Unsuitable for payment claims.',
     sources: ['SystmOne Report Builder v1.5 https://github.com/JLHITS/systmone-report-builder/tree/68e61cc499ff3b45d02b15ca355efc0dd715b9d7',
       source, ...verified.map(s => s.source), ...(primary ? [rules] : []), 'Cluster catalogue checked December 2026. Verify local membership and units.'],
     assumptions: [
-      'Active GMS registrations only. Verify ages, time limits, missing results and exclusions locally.',
+      (retrospective ? `GMS registration status on every definition is ${scope}. This is a local cohort outside current QOF register counts. ` : 'Active GMS registrations only. ') +
+        'Verify ages, time limits, missing results and exclusions locally.',
       'Rolling windows include both end dates. Latest means the latest matching entry across the record before applying its date filter.',
       ...completion,
       ...verified.map(s => s.caution),
@@ -250,5 +255,5 @@ export function makePlan(decision, { unit, turns }, attached, selections = new M
       ...(include.includes('COPD_REG') ? ['An eligible administrative code can qualify without a diagnosis. Check same-day resolutions.'] : []),
     ],
   };
-  return { plan, completion, filename: `CAIP-${incomplete ? 'INCOMPLETE-' : ''}${area}-${finding ? 'Case-Finding' : standalone && primary ? 'Register' : 'Clinical-Review'}` };
+  return { plan, completion, filename: `CAIP-${incomplete ? 'INCOMPLETE-' : ''}${area}-${retrospective ? scope.split(' + ').join('-') + '-' : ''}${finding ? 'Case-Finding' : standalone && primary ? 'Register' : 'Clinical-Review'}` };
 }

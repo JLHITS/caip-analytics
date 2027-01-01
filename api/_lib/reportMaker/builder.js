@@ -25,8 +25,10 @@ async function callSkill(action, payload, extra) {
   return JSON.parse(dispatch(action, payload, extra));
 }
 
-export function buildHandover(plan, address = '') {
-  return callSkill('generate', JSON.stringify(plan), plan.unit === 'practice' ? address : '');
+export function buildHandover(plan, address = '', statuses = ['active']) {
+  return callSkill('generate', JSON.stringify(plan), JSON.stringify({
+    address: plan.unit === 'practice' ? address : '', statuses,
+  }));
 }
 
 export const parseCatalogue = text => callSkill('catalogue', text, '');

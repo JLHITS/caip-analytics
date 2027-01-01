@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, Library, LoaderCircle, Plus, X } from 'lucide-react';
 import { adminFetch } from '../../firebase/adminAuth';
+import SelectionActions from './SelectionActions';
 
 const batch = 50;
 const codesText = n => `${n} exact ${n === 1 ? 'code' : 'codes'}`;
@@ -14,9 +15,12 @@ function Review({ list, attach, back }) {
   const rows = list.rows.filter(([code, label]) =>
     code.includes(term.trim()) || label.toLowerCase().includes(term.toLowerCase().trim()));
   const selected = only?.length ?? count;
+  const checkedCodes = only && new Set(only);
+  const tooMany = only !== null && selected > 500;
 
   function choose(code, checked) {
-    setOnly(current => checked ? [...current, code] : current.filter(id => id !== code));
+    const next = checked ? [...only, code] : (only ?? list.rows.map(row => row[0])).filter(id => id !== code);
+    setOnly(next.length === count ? null : next);
   }
 
   return (
@@ -27,24 +31,23 @@ function Review({ list, attach, back }) {
         <p>{owner} · {version} · {codesText(count)}</p>
         <a href={url} target="_blank" rel="noopener noreferrer">Check source and purpose <ArrowUpRight size={14} /></a>
       </div>
-      <label className="rm-list-option">
-        <input type="checkbox" checked={only !== null} onChange={e => setOnly(e.target.checked ? [] : null)} />
-        Select individual codes instead of the whole list
-      </label>
+      <SelectionActions count={selected} label="Codelist selection" allSelected={only === null}
+        select={() => setOnly(null)} clear={() => setOnly([])} />
       <input type="search" aria-label="Filter reviewed codes" autoComplete="off" value={term}
         placeholder="Find a code or term" onChange={e => { setTerm(e.target.value); setLimit(batch); }} />
       <div className="rm-code-table" role="group" aria-label="Reviewed CTV3 codes" tabIndex={0}>
         {rows.slice(0, limit).map(([code, label]) => (
           <label key={code}>
-            {only && <input type="checkbox" checked={only.includes(code)}
-              disabled={only.length >= 500 && !only.includes(code)} onChange={e => choose(code, e.target.checked)} />}
+            <input type="checkbox" checked={!checkedCodes || checkedCodes.has(code)}
+              onChange={e => choose(code, e.target.checked)} />
             <code>{code}</code><span>{label}</span>
           </label>
         ))}
         {rows.length === 0 && <p>No matching codes.</p>}
         {rows.length > limit && <button type="button" className="rm-reset" onClick={() => setLimit(limit + batch)}>Show more codes</button>}
       </div>
-      <p aria-live="polite">{selected} of {count} selected. Filtering only changes what you see.{only && ' Select up to 500 individual codes.'}</p>
+      <p>{count} codes in this list. Select all and Deselect all apply to the whole list, including filtered codes.</p>
+      {tooMany && <p role="alert">Select the whole list or choose up to 500 individual codes.</p>}
       <label className="rm-list-option">Role in report
         <select value={role} onChange={e => setRole(e.target.value)}>
           <option value="include">Require a match</option>
@@ -52,7 +55,7 @@ function Review({ list, attach, back }) {
         </select>
       </label>
       <p>Check that the codes fit your question. Only exact matches count. Verify them in your unit before acting.</p>
-      <button type="button" className="rm-action" disabled={!selected}
+      <button type="button" className="rm-action" disabled={!selected || tooMany}
         onClick={() => attach({ name, selected, url, request: { role, version, sha256, ...(only ? { only } : {}) } })}>
         <Plus size={16} /> Attach {codesText(selected)}
       </button>

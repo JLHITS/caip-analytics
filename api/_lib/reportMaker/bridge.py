@@ -17,7 +17,20 @@ def encoded(data):
     return base64.b64encode(data).decode("ascii")
 
 
-def generate(plan_json, address):
+def generate(plan_json, options_json):
+    settings = json.loads(options_json)
+    address = settings["address"]
+    statuses = settings["statuses"]
+    plan = json.loads(plan_json)
+    if statuses != ["active"]:
+        # Expand library registers with the skill's own join substitution. Persist
+        # explicit status criteria in plan.json so a standalone rebuild is identical.
+        reports = s1build.expand(plan)
+        plan["include"] = []
+        plan["reports"] = reports
+        for spec in reports:
+            spec.setdefault("where", []).append({"ask": "status", "is": statuses})
+        plan_json = json.dumps(plan, ensure_ascii=False)
     # Never evaluate a model response as Python. Only a fixed CAIP plan is passed here.
     with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
         source = Path(tmp) / "request.json"
@@ -29,7 +42,6 @@ def generate(plan_json, address):
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         criteria = (bundle / "criteria.txt").read_text(encoding="utf-8-sig")
         rpt = bundle / "report.rpt"
-        plan = json.loads(plan_json)
         if "NOT READ" in criteria or rpt.exists() != (plan["unit"] == "practice"):
             raise ValueError("Unexpected report scope or unread settings")
         if rpt.exists() and s1build.main(["--check", str(bundle / "plan.json"), str(rpt)]):
