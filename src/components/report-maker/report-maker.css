@@ -104,6 +104,8 @@
 .rm-result summary { cursor: pointer; font-weight: 700; color: #076c63; }
 .rm-result pre { margin-top: 10px; font: inherit; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 380px; overflow-y: auto; }
 .rm-downloads { flex-wrap: wrap; margin: 20px 0 10px; }
+.rm-information { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--edge); }
+.rm-information .rm-note { margin-top: 8px; }
 .rm-check { margin-top: 18px; background: #fff7e5; color: #6d501d; padding: 16px; border-radius: 14px; font-size: 13px; }
 .rm-check strong { color: inherit; display: block; margin-bottom: 5px; }
 @media (max-width: 910px) {
@@ -119,7 +121,7 @@
   .rm-top h2 { font-size: 18px; }
   .rm-bot { max-width: 100%; }
   .rm-action, .rm-secondary { padding: 10px 13px; }
-  .rm-downloads button { width: 100%; }
+  .rm-downloads button, .rm-information button { width: 100%; }
   .rm-send { flex-wrap: wrap; }
 }
 

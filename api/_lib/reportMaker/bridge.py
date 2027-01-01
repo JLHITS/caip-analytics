@@ -8,13 +8,24 @@ import zipfile
 from contextlib import redirect_stdout
 from pathlib import Path
 
-sys.path.insert(0, "/builder/scripts")
+sys.path[:0] = ["/builder/scripts", "/bridge"]
+import diagram
+import rptfile
 import s1build
 import s1codelist
 
 
 def encoded(data):
     return base64.b64encode(data).decode("ascii")
+
+
+def report_information(plan, rpt, terms):
+    """Draw from the finished file itself. A hub has no file, so use the same definitions as its manual steps."""
+    file = rptfile.loads(rpt.read_bytes()) if rpt.exists() else s1build.build(plan)
+    try:
+        return diagram.structure(file, terms)
+    except (KeyError, IndexError, ValueError):
+        return None  # The checked file still goes out. The page says there is no diagram.
 
 
 def generate(plan_json, options_json):
@@ -66,6 +77,7 @@ def generate(plan_json, options_json):
         return json.dumps({
             "manifest": manifest,
             "criteria": criteria,
+            "structure": report_information(plan, rpt, settings.get("terms")),
             "rpt": encoded(rpt.read_bytes()) if rpt.exists() else None,
             "zip": encoded(archive.getvalue()),
         })

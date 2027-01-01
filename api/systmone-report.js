@@ -207,7 +207,9 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
       }
       const { plan, filename, completion } = makePlan(decision, request, attached, selections);
       stage = 'build';
-      const result = await build(plan, source, request.statuses);
+      // Names for the chosen codes, shown only in the Report Information diagram.
+      const terms = Object.fromEntries([attached, ...selections.values()].flatMap(s => s?.terms ?? []));
+      const result = await build(plan, source, request.statuses, terms);
       if (plan.unit === 'practice' && (!result.rpt || result.manifest.definition_check !== 'matched' || result.manifest.gaps.length)) {
         return error(502, tooComplex, usage);
       }

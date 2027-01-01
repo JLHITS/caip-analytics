@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ReportMakerPage from '../src/components/report-maker/ReportMakerPage';
@@ -23,7 +23,11 @@ describe('Report Maker access', () => {
     const { rerender } = render(<HomeTiles disclaimerAccepted />);
     expect(screen.queryByText('SystmOne Report Maker')).toBeNull();
     rerender(<HomeTiles disclaimerAccepted reportAdmin />);
-    expect(screen.getByRole('link', { name: /SystmOne Report Maker/ }).getAttribute('href')).toBe('/systmone-report-maker');
+    const link = screen.getByRole('link', { name: /SystmOne Report Maker/ });
+    expect(link.getAttribute('href')).toBe('/systmone-report-maker');
+    // It sits in the same grid as the other practice tools, not under a heading of its own.
+    expect(link.parentElement).toBe(screen.getByRole('button', { name: /QOF Compass/ }).parentElement);
+    expect(screen.queryByRole('heading', { name: 'Other tools' })).toBeNull();
   });
 
   it('keeps the chat off screen until the Google admin check completes and drops it on sign-out', async () => {
@@ -306,5 +310,68 @@ describe('Registration status', () => {
     expect(choice('Active').checked).toBe(true);
     expect(choice('Deceased').checked).toBe(false);
     expect(choice('Deducted').checked).toBe(false);
+  });
+});
+
+describe('Report Information', () => {
+  const structure = {
+    blocks: [
+      { title: 'DM REG01', folder: 'CAIP / Review', glue: 'AND', joins: [], lines: [{ text: 'Has a Read code in...', codes: [['C10..', 'Diabetes mellitus'], ['C10E.', '']] }] },
+      { title: 'AST EX01', folder: 'CAIP / Review', glue: 'AND', joins: [], lines: [{ text: 'Has a Read code in the AST (Asthma) QOF cluster' }] },
+      { title: 'DM LIST01', folder: 'CAIP / Review', glue: 'AND', lines: [{ text: 'Current age > 65 years', note: 'SystmOne counts people who are already 65.' }],
+        joins: [{ to: 0, label: 'IN Report 1', tone: 'in' }, { to: 1, label: 'NOT IN Report 2', tone: 'out' }] },
+    ],
+    roots: [2],
+  };
+  const blocks = () => screen.getAllByRole('region').filter(el => el.dataset.place).map(el => [el.getAttribute('aria-label'), el.dataset.tone]);
+
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
+    HTMLDialogElement.prototype.close = function close() { this.open = false; };
+  });
+
+  async function build(result) {
+    const user = userEvent.setup();
+    adminFetch.mockResolvedValueOnce(Response.json({ report: { ...report, ...result } }));
+    render(<ReportChat />);
+    await user.type(text(), 'Diabetes without asthma{Enter}');
+    await screen.findByText('Download .rpt');
+    return user;
+  }
+
+  it('opens the whole diagram from the finished report, coloured by join, and closes again', async () => {
+    const user = await build({ structure });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(button('Generate Report Information'));
+    const dialog = screen.getByRole('dialog', { name: 'Report Information: DM REG01 - Diabetes' });
+    expect(blocks()).toEqual([['DM LIST01', 'root'], ['DM REG01', 'in'], ['AST EX01', 'out']]);
+    expect(within(dialog).getByText('SystmOne counts people who are already 65.')).toBeTruthy();
+    await user.click(button('Show 2 codes'));
+    expect(within(dialog).getByText('Diabetes mellitus (C10..)')).toBeTruthy();
+    expect(within(dialog).getByText('C10E.')).toBeTruthy();
+    await user.click(button('Close'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(adminFetch).toHaveBeenCalledOnce();
+  });
+
+  it('folds one join, all joins and all information', async () => {
+    const user = await build({ structure });
+    await user.click(button('Generate Report Information'));
+    await user.click(button('Hide joined report AST EX01'));
+    expect(blocks().map(([name]) => name)).toEqual(['DM LIST01', 'DM REG01']);
+    await user.click(button('Expand All Joins'));
+    expect(blocks()).toHaveLength(3);
+    await user.click(button('Collapse All Joins'));
+    expect(blocks()).toEqual([['DM LIST01', 'root']]);
+    await user.click(button('Toggle All Information'));
+    expect(screen.queryByText('Current age > 65 years')).toBeNull();
+    await user.click(button('Show information for DM LIST01'));
+    expect(screen.getByText('Current age > 65 years')).toBeTruthy();
+  });
+
+  it('says so when a finished report has no diagram', async () => {
+    await build({ structure: null });
+    expect(screen.getByText(/diagram isn’t available/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Generate Report Information' })).toBeNull();
   });
 });

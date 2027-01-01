@@ -116,7 +116,7 @@ export function resolvePick(index, choice, name, role) {
     `${s.name} ${origin}coding.cgi?id=${s.id} SHA-256 ${s.sha}`).join(' | ');
   const source = `Individual codes | ${name} | UK Biobank published terminology | ${evidence}`;
   return {
-    role, name, codes: choice.codes, source,
+    role, name, codes: choice.codes, source, terms: rows.map(r => [r.code, r.term]),
     because: source + ' | ' + rows.map(r => r.code + ' ' + r.term).join(' | '),
     caution: 'Review exact entries for ' + name + ' in your unit. No descendant expansion. ' +
       'Source dictionaries are historical. ' + rows.map(r => r.code + ' ' + r.term).join(' | '),

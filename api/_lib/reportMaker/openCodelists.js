@@ -67,7 +67,7 @@ export function createLists(fetchImpl = fetch) {
       if (choice.sha256 !== list.sha256) throw new ListError('The source file has changed. Start a new report and review it again.');
       try {
         const members = await selectCodes(list, choice);
-        return { ...members, version: list.version, name: list.name, role: choice.role };
+        return { ...members, version: list.version, name: list.name, role: choice.role, terms: list.rows };
       } catch {
         throw new ListError('Choose distinct codes from this version or attach the entire list.');
       }

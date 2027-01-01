@@ -534,3 +534,65 @@ test('deducted and deceased scope works with missing exclusions, hubs and popula
   assert.equal(onlyStatus.status, 200);
   assert.match(onlyStatus.data.report.criteria, /status: deducted/);
 });
+
+const draw = async (choice, body = request(), overrides) => (await run({ choice, body, ...overrides })).data.report.structure;
+const lines = block => block.lines.map(line => line.text);
+
+test('Report Information is drawn from the finished file with SystmOne wording and no address or IDs', async () => {
+  const diagram = await draw({ ...decision, minAge: 65, allOf: [[{ register: 'COPD_REG' }], [{ register: 'CURRENT_SMOKER' }]] },
+    request('current smokers aged 65 or over on COPD register'));
+  assert.equal(diagram.blocks.length, 10);
+  assert.deepEqual(diagram.roots, [9]);
+  const [final] = diagram.roots.map(i => diagram.blocks[i]);
+  assert.deepEqual(final.joins.map(j => [j.label, j.tone]), [['IN Report 1', 'in'], ['IN Report 2', 'in']]);
+  assert.deepEqual(lines(final).slice(0, 2), ['Current age > 65 years', 'Matching to GMS patients']);
+  assert.match(final.lines[0].note, /already 65/);
+  const register = diagram.blocks[final.joins[0].to];
+  assert.equal(register.glue, 'OR');
+  assert.deepEqual(register.joins.map(j => j.tone), ['any', 'any']);
+  const disorder = diagram.blocks[register.joins[0].to];
+  assert.deepEqual(disorder.joins.map(j => [j.label, j.tone]), [['IN Report 1', 'in'], ['NOT IN Report 2', 'out']]);
+  const resolved = diagram.blocks[disorder.joins[1].to];
+  assert.equal(resolved.joins[0].label, 'IN');
+  assert.ok(lines(resolved).includes('Date of Read code on or after date of Report 1'));
+  assert.doesNotMatch(JSON.stringify(diagram), /192\.0\.2\.10|report_id|NOT READ/);
+});
+
+test('every register draws one complete diagram with its exclusions in red', async () => {
+  for (const register of Object.keys(registers)) {
+    const { blocks, roots } = await draw({ ...decision, allOf: [[{ register }]] });
+    assert.equal(blocks.length, registers[register].reports.length, register);
+    assert.equal(roots.length, 1, register);
+    for (const { joins, lines: shown } of blocks) {
+      assert.ok(shown.length && shown.every(line => line.text && !/NOT READ|described in SystmOne/.test(line.text)), register);
+      for (const join of joins) assert.equal(join.tone === 'out', join.label.startsWith('NOT IN'), register);
+    }
+  }
+});
+
+test('readings, BP, sex, dates and wider statuses read as they do in SystmOne', async () => {
+  const bp = { pressure: 'over', systolic: 140, diastolic: 90, which: 'latest', window: { start: '2026-04-01', end: 'today' } };
+  const bmi = { reading: 'bmi', which: 'latest', test: { operator: 'over', value: 30 }, window: 'this financial year' };
+  const hba1c = { reading: 'IFCCHBAM', which: 'latest', test: { operator: 'at least', value: 48 }, window: { months: 12 } };
+  const body = { ...request('women 80 BP 140 90 since 2026-04-01 bmi 30 IFCCHBAM 48 mmol/mol 12 months'), statuses: ['active', 'deducted'] };
+  const { blocks } = await draw({ ...decision, sex: 'female', maxAge: 80, allOf: [[bp], [bmi], [hba1c]] }, body);
+  const all = blocks.flatMap(lines);
+  for (const text of ['Has a BP reading > 140 / 90', 'Matching on only the most recent BP reading',
+    'Date of BP reading between 01 Apr 2026 and today', 'Most recent BMI reading > 30.0 Kg/m²',
+    'Date of numeric reading between 1st of April, this year and 31st (or last) of March, next year',
+    'Date of numeric reading between 12 months ago and today', 'Matching only female patients',
+    'Current age < 81 years', 'Including active & deducted patients']) assert.ok(all.includes(text), text);
+  assert.ok(all.some(text => /^Most recent numeric reading in the IFCCHBAM \(.+\) nGMS cluster >= 48\.0$/.test(text)));
+});
+
+test('chosen codes carry their names, and a hub diagram asks for its organisation group', async () => {
+  const { lists } = library();
+  const body = { ...request('Any code in the attached list in the last 6 months'), attachment };
+  const choice = { ...decision, allOf: [[listTerm]] };
+  const [block] = (await draw(choice, body, { lists })).blocks;
+  assert.deepEqual(block.lines[0], { text: 'Has a Read code in...', codes: [['Aq0..', 'Term, one'], ['AQ0..', 'Two']] });
+  const one = await draw(choice, { ...body, attachment: { ...attachment, only: ['AQ0..'] } }, { lists });
+  assert.equal(one.blocks[0].lines[0].text, 'Has a code of Two (AQ0..)');
+  const hub = await draw(decision, request('QOF diabetes register', 'hub'));
+  assert.ok(hub.blocks.every(({ lines: shown }) => shown.some(line => line.todo && line.text === 'Patients in organisation group')));
+});

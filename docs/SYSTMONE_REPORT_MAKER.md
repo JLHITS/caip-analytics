@@ -1,6 +1,6 @@
 # SystmOne Report Maker
 
-The administrator pilot appears under **Other tools** on the homepage and under **Management → Testing** in the admin panel. Visit [/systmone-report-maker](https://caip.app/systmone-report-maker) directly to sign in with Google. The homepage checks an existing session without signing anyone out. The tool rechecks the claim on entry, and each POST requires the server's existing `requireAdmin` verification, including revocation, and a Google sign-in.
+The administrator pilot appears with the other practice tools on the homepage, for signed-in administrators only, and under **Management → Testing** in the admin panel. Visit [/systmone-report-maker](https://caip.app/systmone-report-maker) directly to sign in with Google. The homepage checks an existing session without signing anyone out. The tool rechecks the claim on entry, and each POST requires the server's existing `requireAdmin` verification, including revocation, and a Google sign-in.
 
 ## Production settings
 
@@ -41,6 +41,12 @@ CAIP uses the [public catalogue API](https://github.com/opensafely-core/opencode
 The model sees the role and user-entered chat, without the downloaded labels, selected codes, source URL or fingerprint. Its only reference to a list is `attached`. The server requires exactly one use, as a separate required group or an exclusion according to the chosen role. The list cannot replace a register rule. An unmatched role, a missing list or an unverified selection cannot release a file.
 
 Only exact matches count. No descendants, automatic mapping, synonyms or guessed codes are added. Check the original purpose, coding dates and local coverage. The [OpenCodelists release page](https://www.opencodelists.org/coding-systems/latest-releases) listed the 2018 CTV3 release with TPP extensions through November 2022 when checked. Individual studies may be older. Local application limits are 2 MB per download, 5,000 distinct codes in a whole list and 500 individually selected codes. These limits do not describe SystmOne capabilities. Review local permissions and source terms before reuse.
+
+## Report Information
+
+Once the files are ready, **Generate Report Information** opens a full-screen diagram laid out like SystmOne's Report Information window. Each report is a block holding its criteria, with its joined reports to the right. The colour follows the join. Green means patients must be in that report, red means they must not be and blue means any one of several reports is enough. Joins and details can be folded, the diagram can be zoomed and **Print Diagram** fits it to one landscape A4 page.
+
+`api/_lib/reportMaker/diagram.py` reads the finished .rpt back and words each setting as SystmOne does. A hub has no file, so its diagram uses the same definitions as the manual steps. The diagram carries no source address or SystmOne IDs. A setting without matched wording uses the builder's own read-back. An unknown join gives no diagram. The wording and layout were matched to SystmOne in December 2026. Cluster descriptions come from the published catalogue, so they can differ slightly. This is a preview and does not replace checking Report Information after import.
 
 ## Report boundaries
 

@@ -1,0 +1,104 @@
+/* A preview of SystmOne's Report Information window. Lengths inside the diagram
+   are in em so that zooming only changes the canvas font size. */
+.ri-window {
+  --line: #8b97a5;
+  --head: #dde5ee;
+  --body: #ffffff;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #f0f0f0;
+  color: #15202c;
+  font: 12px/1.4 Tahoma, Verdana, 'Segoe UI', Arial, sans-serif;
+  letter-spacing: normal;
+}
+body:has(> .ri-window[open]) { overflow: hidden; }
+.ri-window[open] { display: flex; flex-direction: column; }
+.ri-window [data-tone="in"] { --line: #2c8a43; --head: #c5e8cb; --body: #f2fbf3; }
+.ri-window [data-tone="out"] { --line: #c0392f; --head: #f8c9c4; --body: #fef4f3; }
+.ri-window [data-tone="any"] { --line: #5a55b8; --head: #d3d2f5; --body: #f5f5fe; }
+.ri-window > h2 { padding: 7px 12px; background: #fff; border-bottom: 1px solid #c9ced4; font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.ri-window button:focus-visible, .ri-view:focus-visible { outline: 2px solid #0a64ad; outline-offset: 1px; }
+.ri-view:focus-visible { outline-offset: -2px; }
+.ri-toolbar, .ri-zoom, .ri-key, .ri-key li, .ri-warning { display: flex; align-items: center; }
+.ri-toolbar { flex-wrap: wrap; gap: 8px; padding: 7px 10px; }
+.ri-toolbar button {
+  min-height: 26px;
+  padding: 3px 11px;
+  border: 1px solid #a5adb6;
+  border-radius: 3px;
+  background: linear-gradient(#fff, #e6e9ec);
+}
+.ri-toolbar button:hover { border-color: #3c7fb1; background: linear-gradient(#f4faff, #d5eafa); }
+.ri-zoom { gap: 5px; margin-left: auto; }
+.ri-zoom button { padding-inline: 7px; }
+.ri-zoom output { min-width: 3.4em; text-align: center; }
+.ri-window svg { width: 1.15em; height: 1.15em; }
+.ri-key { flex-wrap: wrap; gap: 5px 20px; padding: 6px 12px 8px; background: #fff; border-block: 1px solid #c9ced4; }
+.ri-key li { gap: 6px; }
+.ri-key li::before { content: ''; width: 15px; height: 12px; border: 1px solid var(--line); background: var(--head); flex: none; }
+.ri-key strong { font-weight: 700; }
+.ri-warning { gap: 7px; padding: 7px 12px; background: #fff3d6; color: #6b430a; border-bottom: 1px solid #e5c98f; }
+.ri-warning svg { flex: none; }
+.ri-view { display: flex; flex: 1; min-height: 0; overflow: auto; background: #fff; }
+.ri-canvas {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2.5em;
+  width: max-content;
+  margin-block: auto;
+  padding: 1.6em;
+  line-height: 1.5;
+}
+.ri-window .ri-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ri-links path { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.ri-node, .ri-children, .ri-joins { display: flex; }
+.ri-node { position: relative; align-items: center; }
+.ri-children { flex-direction: column; gap: 1.5em; margin-left: 4.6em; }
+.ri-block { width: max-content; max-width: 26em; border: 1px solid var(--line); background: var(--body); box-shadow: 0 1px 3px #1a2b3c26; }
+.ri-block header { display: flex; align-items: center; gap: .8em; padding: .35em .5em; background: var(--head); }
+.ri-block header div { min-width: 0; margin-right: auto; }
+.ri-block h3 { font-size: 1em; font-weight: 700; overflow-wrap: anywhere; }
+.ri-block header p { color: #38444f; }
+.ri-block header button, .ri-join button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 1px solid #7f8b97;
+  border-radius: 2px;
+  background: linear-gradient(#fff, #e3e7eb);
+}
+.ri-block header button { width: 1.9em; height: 1.9em; }
+.ri-block button:hover, .ri-join button:hover { border-color: #0a64ad; background: #e2f0fb; }
+.ri-lines { border-top: 1px solid var(--line); }
+.ri-lines > li { padding: .25em .5em; overflow-wrap: anywhere; }
+.ri-lines > li + li { border-top: 1px solid color-mix(in srgb, var(--line) 22%, transparent); }
+.ri-lines > [data-todo] { background: #fff3d6; }
+.ri-lines small { display: block; font-size: .9em; color: #4d5965; }
+.ri-more { margin-left: .5em; color: #0a5794; text-decoration: underline; }
+.ri-codes { max-height: 15em; overflow: auto; margin-top: .25em; padding: .25em .5em; background: #fff; border: 1px solid #c9ced4; }
+.ri-joins { flex-direction: column; align-items: center; margin-left: .6em; text-align: center; white-space: nowrap; }
+.ri-glue { display: block; padding-block: .25em; color: #38444f; }
+.ri-join { display: inline-flex; align-items: center; gap: .4em; padding: .1em .15em .1em .4em; border: 1px solid var(--line); background: var(--head); font-weight: 700; }
+.ri-join button { width: 1.6em; height: 1.6em; }
+.ri-foot { padding: 6px 12px; border-top: 1px solid #c9ced4; color: #45515d; }
+@media (max-width: 600px) {
+  .ri-zoom { margin-left: 0; }
+  .ri-toolbar button { min-height: 34px; }
+}
+
+@media print {
+  body:has(> .ri-window[open]) { overflow: visible; }
+  body:has(> .ri-window[open]) > :not(.ri-window) { display: none !important; }
+  .ri-window { position: static; width: auto; height: auto; overflow: visible; background: #fff; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .ri-toolbar { display: none; }
+  .ri-view { overflow: visible; }
+  .ri-canvas { margin-block: 0; }
+  .ri-block { box-shadow: none; }
+}

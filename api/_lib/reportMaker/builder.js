@@ -15,6 +15,8 @@ async function initialise() {
     python.FS.mkdirTree(dirname(path));
     python.FS.writeFile(path, await readFile(new URL('./builder/' + file, import.meta.url)));
   }
+  python.FS.mkdirTree('/bridge');
+  python.FS.writeFile('/bridge/diagram.py', await readFile(new URL('./diagram.py', import.meta.url)));
   return python.runPython(await readFile(new URL('./bridge.py', import.meta.url), 'utf8'));
 }
 
@@ -25,9 +27,9 @@ async function callSkill(action, payload, extra) {
   return JSON.parse(dispatch(action, payload, extra));
 }
 
-export function buildHandover(plan, address = '', statuses = ['active']) {
+export function buildHandover(plan, address = '', statuses = ['active'], terms = {}) {
   return callSkill('generate', JSON.stringify(plan), JSON.stringify({
-    address: plan.unit === 'practice' ? address : '', statuses,
+    address: plan.unit === 'practice' ? address : '', statuses, terms,
   }));
 }
 

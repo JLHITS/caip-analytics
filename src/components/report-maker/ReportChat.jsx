@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp, ArrowUpRight, CheckCircle2, CircleHelp, Download, FileArchive, FileSearch,
-  Library, ListChecks, ListFilter, LoaderCircle, RefreshCcw, ShieldCheck, Sparkles, Users,
+  Library, ListChecks, ListFilter, LoaderCircle, Network, RefreshCcw, ShieldCheck, Sparkles, Users,
 } from 'lucide-react';
 import IndividualTerms from './IndividualTerms';
 import OpenCodelists, { AttachedList } from './OpenCodelists';
+import ReportInformation from './ReportInformation';
 import { adminFetch } from '../../firebase/adminAuth';
 import { inputWarning, registrationStatuses } from '../../utils/reportRequest';
 
@@ -27,7 +28,8 @@ function download(report, type) {
 }
 
 function ReportResult({ report }) {
-  const { manifest, rpt } = report;
+  const [diagram, setDiagram] = useState(false);
+  const { manifest, rpt, structure } = report;
   const offline = manifest.report_file?.mode === 'offline';
   const incomplete = !!report.completion?.length;
   return (
@@ -56,6 +58,11 @@ function ReportResult({ report }) {
         </button>
       </div>
       <p className="rm-note">The ZIP includes the plan, criteria, build steps, checks{rpt ? ' and report file' : ''}.</p>
+      {structure ? <div className="rm-information">
+        <button className="rm-secondary" onClick={() => setDiagram(true)}><Network size={17} /> Generate Report Information</button>
+        <p className="rm-note">See every report, criterion and join as a diagram, laid out like Report Information in SystmOne.</p>
+      </div> : <p className="rm-note">A diagram isn’t available for this report. Read its criteria above.</p>}
+      {diagram && <ReportInformation title={manifest.final_reports[0]} structure={structure} incomplete={incomplete} onClose={() => setDiagram(false)} />}
       {!rpt && <p className="rm-note">For a hub or PCN, select the same organisation group on every definition, including exclusions.</p>}
     </section>
   );
