@@ -20,8 +20,8 @@ RULES_URL = "https://digital.nhs.uk/data-and-information/data-collections-and-da
 PORTAL_URL = "https://digital.nhs.uk/data-and-information/data-collections-and-data-sets/data-collections/primary-care-business-rules/quality-and-outcome-framework-qof-business-rules/primary-care-domain-reference-set-portal"
 PINNED_HASHES = {
     "qof-v51.zip": "f47db549c4c54db56ea98b541a0bd00ccef5dc547baf22a3d1ec3d0e0416ec19",
-    "refsets.zip": "fe3aaab86e5156d2435e0f0f9e36b6c7947acb1e3b1be754795baf6d5c935d7d",
-    "expanded.zip": "4d61f222e48673b4f002082a4fa76762f48860e1681d9be05b78d9a308089959",
+    "refsets.zip": "14c96a7d011c0c643276c0332bb0fd6c71c0f6145b0b02b898b4f5305cd36a3c",
+    "expanded.zip": "34edbf886af20acc06c5cb6f5652a32c0c3703767a37459604f3597c2186028a",
 }
 
 
@@ -89,7 +89,7 @@ def main(directory):
         raise ValueError("Source downloads changed. Audit versions/dates/schema, then update the pins before importing.")
     with zipfile.ZipFile(inputs["refsets.zip"]) as archive:
         def table(suffix):
-            name = "20260717_PCD_" + suffix + "_v2.txt"
+            name = "20261208_PCD_" + suffix + ".txt"
             return csv.DictReader(io.StringIO(archive.read(name).decode("utf-8-sig")), delimiter="\t")
         outputs = [r for r in table("Output_Descriptions") if r["Service_ID"] == "QOF"]
         output_clusters = {r["Output_ID"]: set() for r in outputs}
@@ -101,7 +101,7 @@ def main(directory):
     clusters = {}
     with zipfile.ZipFile(inputs["expanded.zip"]) as archive:
         for name in sorted(archive.namelist()):
-            match = re.fullmatch(r"QOF_(.+)_(51\.\d)_Expanded_cluster_list_20260717.xlsx", name)
+            match = re.fullmatch(r"QOF_(.+)_(51\.\d)_Expanded_cluster_list_20261208.xlsx", name)
             if not match:
                 continue
             area, version = match.groups()
@@ -152,7 +152,7 @@ def main(directory):
     for cluster in clusters.values():
         cluster["codes"] = sorted(cluster["codes"].values(), key=lambda row: row[0])
     data = {"nation": "England", "year": "2026/27", "release": "QOF v51", "rulesDate": "2026-07-17",
-            "codeSnapshotDate": "2026-09-24", "snomedReleaseDate": "2026-06-03", "outputMappingDate": "2026-07-17",
+            "codeSnapshotDate": "2026-12-11", "snomedReleaseDate": "2026-11-18", "outputMappingDate": "2026-12-08",
             "sourceUrls": [RULES_URL, PORTAL_URL], "inputSha256": sources,
             "rulesets": rulesets, "clusters": dict(sorted(clusters.items()))}
     target = Path(__file__).resolve().parents[1] / "api" / "_data" / "qof-v51.json"

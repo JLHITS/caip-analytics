@@ -25,10 +25,45 @@
      "where": [{"ask": "cluster", "name": "CAN", "which": "latest", "new episodes": true}, {"ask": "date", "after": "2003-03-31"}]}
    ]
   },
+  "CD_REG": {
+   "says": "Cardiovascular disease, meaning coronary heart disease, stroke or TIA ever recorded. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 CD_REG Cardiovascular disease register", "patients": "gms", "join": {"in any": ["chd", "stroke", "tia"]}},
+    {"key": "chd", "title": "QOF v51 CD_REG part - Coronary heart disease recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "CHD", "which": "any"}]},
+    {"key": "stroke", "title": "QOF v51 CD_REG part - Stroke recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "STRK", "which": "any"}]},
+    {"key": "tia", "title": "QOF v51 CD_REG part - TIA recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "TIA", "which": "any"}]}
+   ]
+  },
   "CHD_REG": {
    "says": "Coronary heart disease ever recorded. Registered for GMS",
    "reports": [
     {"key": "main", "title": "QOF v51 CHD_REG Coronary heart disease register", "patients": "gms", "where": [{"ask": "cluster", "name": "CHD", "which": "any"}]}
+   ]
+  },
+  "CHOL_REG": {
+   "says": "Cholesterol register, meaning coronary heart disease, peripheral arterial disease, stroke or TIA ever recorded at any age, or chronic kidney disease stage 3 to 5 (not resolved and not since recorded as stage 1 or 2) aged 18 or over. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 CHOL_REG Cholesterol register", "patients": "gms", "join": {"in any": ["chd", "pad", "stroke", "tia", "ckd"]}},
+    {"key": "chd", "title": "QOF v51 CHOL_REG part - Coronary heart disease recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "CHD", "which": "any"}]},
+    {"key": "pad", "title": "QOF v51 CHOL_REG part - Peripheral arterial disease recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "PAD", "which": "any"}]},
+    {"key": "stroke", "title": "QOF v51 CHOL_REG part - Stroke recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "STRK", "which": "any"}]},
+    {"key": "tia", "title": "QOF v51 CHOL_REG part - TIA recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "TIA", "which": "any"}]},
+    {"key": "ckd", "title": "QOF v51 CHOL_REG part - CKD 3 to 5, aged 18 or over", "patients": "gms",
+     "where": [{"ask": "age", "from": 18}], "join": {"in all": ["ckd unresolved", "ckd not milder"]}},
+    {"key": "ckd unresolved", "title": "QOF v51 CHOL_REG part - CKD 3 to 5 not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "CKD", "which": "latest"}, {"ask": "no later cluster", "name": "CKDRES"}]},
+    {"key": "ckd not milder", "title": "QOF v51 CHOL_REG part - CKD 3 to 5 not followed by CKD 1 or 2", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "CKD", "which": "latest"}, {"ask": "no later cluster", "name": "CKD2"}]}
+   ]
+  },
+  "CHOL2_REG": {
+   "says": "Cholesterol register without kidney disease, meaning coronary heart disease, peripheral arterial disease, stroke or TIA ever recorded. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 CHOL2_REG Cholesterol register without kidney disease", "patients": "gms", "join": {"in any": ["chd", "pad", "stroke", "tia"]}},
+    {"key": "chd", "title": "QOF v51 CHOL2_REG part - Coronary heart disease recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "CHD", "which": "any"}]},
+    {"key": "pad", "title": "QOF v51 CHOL2_REG part - Peripheral arterial disease recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "PAD", "which": "any"}]},
+    {"key": "stroke", "title": "QOF v51 CHOL2_REG part - Stroke recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "STRK", "which": "any"}]},
+    {"key": "tia", "title": "QOF v51 CHOL2_REG part - TIA recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "TIA", "which": "any"}]}
    ]
   },
   "CKD_REG": {
@@ -57,6 +92,13 @@
      "where": [{"ask": "cluster", "name": "COPDRES", "which": "any"}], "join": {"dated": {"on or after": "admin"}}},
     {"key": "admin valid", "title": "COPD BASE04 - Recent administrative code after any resolution", "patients": "gms",
      "join": {"in all": "admin", "not in": "admin resolved"}}
+   ]
+  },
+  "CS_REG": {
+   "says": "Cervical screening ages, sex recorded as female and aged 25 to 64. Says nothing about whether screening is due or needed. Registered for GMS",
+   "check": "Goes by recorded sex and age only, as the rule does. People with no cervix are still in it. Anyone who needs screening but isn't recorded as female is missed.",
+   "reports": [
+    {"key": "main", "title": "QOF v51 CS_REG Cervical screening register", "patients": "gms", "where": [{"ask": "sex", "is": "female"}, {"ask": "age", "between": [25, 64]}]}
    ]
   },
   "DEM_REG": {
@@ -129,6 +171,96 @@
     {"key": "main", "title": "QOF v51 MH1_REG Mental health register", "patients": "gms", "where": [{"ask": "cluster", "name": "MH", "which": "any"}]}
    ]
   },
+  "NDH_REG": {
+   "says": "Non-diabetic hyperglycaemia (pre-diabetes, impaired glucose tolerance) ever recorded aged 18 or over, or gestational diabetes ever recorded at any age, without unresolved diabetes. As the rules say, stays on if diabetes was first recorded after 1 April 2026 and after one of those codes. Registered for GMS",
+   "check": "Someone whose diabetes was resolved and has since come back is left out. The payment rules can keep a few of them until 31 March.",
+   "reports": [
+    {"key": "main", "title": "QOF v51 NDH_REG Non-diabetic hyperglycaemia register", "patients": "gms", "join": {"in all": "diagnosis", "not in": "taken off"}},
+    {"key": "diagnosis", "title": "QOF v51 NDH_REG part - Non-diabetic hyperglycaemia or gestational diabetes", "patients": "gms", "join": {"in any": ["ndh", "prediabetes", "igt", "gestational"]}},
+    {"key": "ndh", "title": "QOF v51 NDH_REG part - Non-diabetic hyperglycaemia recorded, aged 18 or over", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "NDH", "which": "any"}, {"ask": "age", "from": 18}]},
+    {"key": "prediabetes", "title": "QOF v51 NDH_REG part - Pre-diabetes recorded, aged 18 or over", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "PRD", "which": "any"}, {"ask": "age", "from": 18}]},
+    {"key": "igt", "title": "QOF v51 NDH_REG part - Impaired glucose tolerance recorded, aged 18 or over", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "IGT", "which": "any"}, {"ask": "age", "from": 18}]},
+    {"key": "gestational", "title": "QOF v51 NDH_REG part - Gestational diabetes recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "GESTDIAB", "which": "any"}]},
+    {"key": "taken off", "title": "QOF v51 NDH_REG part - Taken off because of diabetes", "patients": "gms", "join": {"in all": "diabetes", "not in": "kept"}},
+    {"key": "diabetes", "title": "QOF v51 NDH_REG part - Diabetes not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "DM", "which": "latest"}, {"ask": "no later cluster", "name": "DMRES"}]},
+    {"key": "kept", "title": "QOF v51 NDH_REG part - Recorded before diabetes that is new this year", "patients": "gms", "join": {"in any": ["ndh before", "prediabetes before", "igt before", "gestational before"]}},
+    {"key": "ndh before", "title": "QOF v51 NDH_REG part - Non-diabetic hyperglycaemia recorded before diabetes that is new this year", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "NDH", "which": "any"}], "join": {"dated": {"before": "new diabetes"}}},
+    {"key": "prediabetes before", "title": "QOF v51 NDH_REG part - Pre-diabetes recorded before diabetes that is new this year", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "PRD", "which": "any"}], "join": {"dated": {"before": "new diabetes"}}},
+    {"key": "igt before", "title": "QOF v51 NDH_REG part - Impaired glucose tolerance recorded before diabetes that is new this year", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "IGT", "which": "any"}], "join": {"dated": {"before": "new diabetes"}}},
+    {"key": "gestational before", "title": "QOF v51 NDH_REG part - Gestational diabetes recorded before diabetes that is new this year", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "GESTDIAB", "which": "any"}], "join": {"dated": {"before": "new diabetes"}}},
+    {"key": "new diabetes", "title": "QOF v51 NDH_REG part - Diabetes first recorded after 1 April 2026", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "DM", "which": "earliest"}, {"ask": "date", "after": "2026-04-01"}]}
+   ]
+  },
+  "OBES_REG": {
+   "says": "Obesity, aged 18 or over with a BMI of 30 or more in the last 12 months, or 27.5 or more if the latest ethnicity code is one of the groups with a lower limit. Registered for GMS",
+   "check": "The lower BMI limit goes by the latest coded ethnicity, using SystmOne's combined clusters ETHJOURLAT and ETHJOURBAMELAT. Open both in SystmOne and check they hold the groups the rules name. Ethnicity held only on the demographics page isn't seen, so those people are held to the higher limit.",
+   "reports": [
+    {"key": "main", "title": "QOF v51 OBES_REG Obesity register", "patients": "gms", "where": [{"ask": "age", "from": 18}], "join": {"in any": ["bmi 30", "bmi 30 code", "lower limit"]}},
+    {"key": "bmi 30", "title": "QOF v51 OBES_REG part - BMI of 30 or more in the last 12 months", "patients": "gms",
+     "where": [{"ask": "reading", "cluster": "BMIVAL", "which": "any", "is": "at least", "value": 30}, {"ask": "date", "after": {"months ago": 12}}]},
+    {"key": "bmi 30 code", "title": "QOF v51 OBES_REG part - Code for a BMI of 30 or more in the last 12 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "BMI30", "which": "any"}, {"ask": "date", "after": {"months ago": 12}}]},
+    {"key": "lower limit", "title": "QOF v51 OBES_REG part - BMI of 27.5 or more, in a group with a lower limit", "patients": "gms", "join": {"in all": ["bmi 27.5", "minority"]}},
+    {"key": "bmi 27.5", "title": "QOF v51 OBES_REG part - BMI of 27.5 or more in the last 12 months", "patients": "gms",
+     "where": [{"ask": "reading", "cluster": "BMIVAL", "which": "any", "is": "at least", "value": 27.5}, {"ask": "date", "after": {"months ago": 12}}]},
+    {"key": "minority", "title": "QOF v51 OBES_REG part - Latest ethnicity is one of the groups with a lower BMI limit", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "ETHJOURBAMELAT", "which": "latest"}], "join": {"dated": {"same day as": "ethnicity"}}},
+    {"key": "ethnicity", "title": "QOF v51 OBES_REG part - Latest ethnicity of any kind", "patients": "gms", "where": [{"ask": "cluster", "name": "ETHJOURLAT", "which": "latest"}]}
+   ]
+  },
+  "OBES2_REG": {
+   "says": "Obesity register 2, aged 18 or over with a BMI of 35 or more in the last 12 months (32.5 or more if the latest ethnicity code is one of the groups with a lower limit) and at least four of cardiovascular disease caused by atherosclerosis, unresolved hypertension, abnormal blood fats, obstructive sleep apnoea and unresolved type 2 diabetes. Registered for GMS",
+   "check": "The lower BMI limit goes by the latest coded ethnicity, using SystmOne's combined clusters ETHJOURLAT and ETHJOURBAMELAT. Open both in SystmOne and check they hold the groups the rules name. Ethnicity held only on the demographics page isn't seen, so those people are held to the higher limit.",
+   "reports": [
+    {"key": "main", "title": "QOF v51 OBES2_REG Obesity register 2", "patients": "gms", "where": [{"ask": "age", "from": 18}], "join": {"in all": ["bmi", "conditions"]}},
+    {"key": "bmi", "title": "QOF v51 OBES2_REG part - BMI high enough in the last 12 months", "patients": "gms", "join": {"in any": ["bmi 35", "bmi 35 code", "lower limit"]}},
+    {"key": "bmi 35", "title": "QOF v51 OBES2_REG part - BMI of 35 or more in the last 12 months", "patients": "gms",
+     "where": [{"ask": "reading", "cluster": "BMIVAL", "which": "any", "is": "at least", "value": 35}, {"ask": "date", "after": {"months ago": 12}}]},
+    {"key": "bmi 35 code", "title": "QOF v51 OBES2_REG part - Code for a BMI of 35 or more in the last 12 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "BMI35", "which": "any"}, {"ask": "date", "after": {"months ago": 12}}]},
+    {"key": "lower limit", "title": "QOF v51 OBES2_REG part - BMI of 32.5 or more, in a group with a lower limit", "patients": "gms", "join": {"in all": ["bmi 32.5", "minority"]}},
+    {"key": "bmi 32.5", "title": "QOF v51 OBES2_REG part - BMI of 32.5 or more in the last 12 months", "patients": "gms",
+     "where": [{"ask": "reading", "cluster": "BMIVAL", "which": "any", "is": "at least", "value": 32.5}, {"ask": "date", "after": {"months ago": 12}}]},
+    {"key": "minority", "title": "QOF v51 OBES2_REG part - Latest ethnicity is one of the groups with a lower BMI limit", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "ETHJOURBAMELAT", "which": "latest"}], "join": {"dated": {"same day as": "ethnicity"}}},
+    {"key": "ethnicity", "title": "QOF v51 OBES2_REG part - Latest ethnicity of any kind", "patients": "gms", "where": [{"ask": "cluster", "name": "ETHJOURLAT", "which": "latest"}]},
+    {"key": "conditions", "title": "QOF v51 OBES2_REG part - At least four of the five conditions", "patients": "gms", "join": {"in at least": ["ascvd", "hypertension", "blood fats", "sleep apnoea", "type 2"], "number": 4}},
+    {"key": "ascvd", "title": "QOF v51 OBES2_REG part - Atherosclerotic cardiovascular disease recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "ASCVD", "which": "any"}]},
+    {"key": "hypertension", "title": "QOF v51 OBES2_REG part - Hypertension not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "HYP", "which": "latest"}, {"ask": "no later cluster", "name": "HYPRES"}]},
+    {"key": "sleep apnoea", "title": "QOF v51 OBES2_REG part - Obstructive sleep apnoea recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "OBSLPAPNOEA", "which": "any"}]},
+    {"key": "type 2", "title": "QOF v51 OBES2_REG part - Type 2 diabetes not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "DMTYPE2", "which": "latest"}, {"ask": "no later cluster", "name": "DMRES"}]},
+    {"key": "blood fats", "title": "QOF v51 OBES2_REG part - Abnormal blood fats or treatment for them", "patients": "gms", "join": {"in any": ["statin", "bempedoic acid", "ezetimibe", "inclisiran", "pcsk9", "ldl", "triglycerides", "hdl men", "hdl women"]}},
+    {"key": "statin", "title": "QOF v51 OBES2_REG part - Statin in the last 6 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "STAT", "which": "any"}, {"ask": "date", "after": {"months ago": 6}}]},
+    {"key": "bempedoic acid", "title": "QOF v51 OBES2_REG part - Bempedoic acid in the last 6 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "BEMPACID", "which": "any"}, {"ask": "date", "after": {"months ago": 6}}]},
+    {"key": "ezetimibe", "title": "QOF v51 OBES2_REG part - Ezetimibe in the last 6 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "EZETIMIBE", "which": "any"}, {"ask": "date", "after": {"months ago": 6}}]},
+    {"key": "inclisiran", "title": "QOF v51 OBES2_REG part - Inclisiran in the last 6 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "INCLISIRAN", "which": "any"}, {"ask": "date", "after": {"months ago": 6}}]},
+    {"key": "pcsk9", "title": "QOF v51 OBES2_REG part - PCSK9 inhibitor in the last 6 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "PCSK9I", "which": "any"}, {"ask": "date", "after": {"months ago": 6}}]},
+    {"key": "ldl", "title": "QOF v51 OBES2_REG part - Latest LDL 4.1 or more, in the last 12 months", "patients": "gms",
+     "where": [{"ask": "reading", "cluster": "LDLCCHOL", "which": "latest", "is": "at least", "value": 4.1}, {"ask": "date", "after": {"months ago": 12}}]},
+    {"key": "triglycerides", "title": "QOF v51 OBES2_REG part - Latest triglycerides 1.7 or more, in the last 12 months", "patients": "gms",
+     "where": [{"ask": "reading", "cluster": "TRIGLYC", "which": "latest", "is": "at least", "value": 1.7}, {"ask": "date", "after": {"months ago": 12}}]},
+    {"key": "hdl men", "title": "QOF v51 OBES2_REG part - Latest HDL under 1.0 in the last 12 months, male", "patients": "gms",
+     "where": [{"ask": "reading", "cluster": "HDLCCHOL", "which": "latest", "is": "under", "value": 1.0}, {"ask": "date", "after": {"months ago": 12}}, {"ask": "sex", "is": "male"}]},
+    {"key": "hdl women", "title": "QOF v51 OBES2_REG part - Latest HDL under 1.3 in the last 12 months, female", "patients": "gms",
+     "where": [{"ask": "reading", "cluster": "HDLCCHOL", "which": "latest", "is": "under", "value": 1.3}, {"ask": "date", "after": {"months ago": 12}}, {"ask": "sex", "is": "female"}]}
+   ]
+  },
   "OSTEO1_REG": {
    "says": "Aged 50 to 74 with a fragility fracture since 1 April 2012 and osteoporosis confirmed on a DXA scan. Registered for GMS",
    "reports": [
@@ -176,12 +308,80 @@
      "where": [{"ask": "cluster", "name": "RARTH", "which": "any"}, {"ask": "age", "from": 16}]}
    ]
   },
+  "SMOK1_REG": {
+   "says": "Smoking register 1, meaning any of coronary heart disease, peripheral arterial disease, stroke, TIA, hypertension, diabetes (17 or over), COPD, asthma with treatment in the last 12 months (5 or over), chronic kidney disease stage 3 to 5 (18 or over), psychosis, schizophrenia or bipolar affective disorder. It doesn't say who smokes. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 SMOK1_REG Smoking register 1, long-term conditions", "patients": "gms", "join": {"in any": ["chd", "pad", "stroke", "tia", "hypertension", "diabetes", "copd", "copd admin", "asthma", "ckd", "mental health"]}},
+    {"key": "chd", "title": "QOF v51 SMOK1_REG part - Coronary heart disease recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "CHD", "which": "any"}]},
+    {"key": "pad", "title": "QOF v51 SMOK1_REG part - Peripheral arterial disease recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "PAD", "which": "any"}]},
+    {"key": "stroke", "title": "QOF v51 SMOK1_REG part - Stroke recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "STRK", "which": "any"}]},
+    {"key": "tia", "title": "QOF v51 SMOK1_REG part - TIA recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "TIA", "which": "any"}]},
+    {"key": "hypertension", "title": "QOF v51 SMOK1_REG part - Hypertension not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "HYP", "which": "latest"}, {"ask": "no later cluster", "name": "HYPRES"}]},
+    {"key": "diabetes", "title": "QOF v51 SMOK1_REG part - Diabetes not resolved, aged 17 or over", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "DM", "which": "latest"}, {"ask": "no later cluster", "name": "DMRES"}, {"ask": "age", "from": 17}]},
+    {"key": "copd", "title": "QOF v51 SMOK1_REG part - COPD disorder code not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "COPDDIAG", "which": "latest"}, {"ask": "no later cluster", "name": "COPDRES"}]},
+    {"key": "copd admin", "title": "QOF v51 SMOK1_REG part - COPD administrative code in the last 24 months, not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "COPDPROC", "which": "latest"}, {"ask": "no later cluster", "name": "COPDRES"}, {"ask": "date", "after": {"months ago": 24}}]},
+    {"key": "asthma", "title": "QOF v51 SMOK1_REG part - Asthma with treatment, aged 5 or over", "patients": "gms",
+     "where": [{"ask": "age", "from": 5}], "join": {"in all": ["asthma unresolved", "asthma treated"]}},
+    {"key": "asthma unresolved", "title": "QOF v51 SMOK1_REG part - Asthma not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "AST", "which": "latest"}, {"ask": "no later cluster", "name": "ASTRES"}]},
+    {"key": "asthma treated", "title": "QOF v51 SMOK1_REG part - Asthma treatment in the last 12 months", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "ASTTRT", "which": "any"}, {"ask": "date", "after": {"months ago": 12}}]},
+    {"key": "ckd", "title": "QOF v51 SMOK1_REG part - CKD 3 to 5, aged 18 or over", "patients": "gms",
+     "where": [{"ask": "age", "from": 18}], "join": {"in all": ["ckd unresolved", "ckd not milder"]}},
+    {"key": "ckd unresolved", "title": "QOF v51 SMOK1_REG part - CKD 3 to 5 not resolved", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "CKD", "which": "latest"}, {"ask": "no later cluster", "name": "CKDRES"}]},
+    {"key": "ckd not milder", "title": "QOF v51 SMOK1_REG part - CKD 3 to 5 not followed by CKD 1 or 2", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "CKD", "which": "latest"}, {"ask": "no later cluster", "name": "CKD2"}]},
+    {"key": "mental health", "title": "QOF v51 SMOK1_REG part - Psychosis, schizophrenia or bipolar affective disorder recorded", "patients": "gms",
+     "where": [{"ask": "cluster", "name": "MH", "which": "any"}]}
+   ]
+  },
+  "SMOK2_REG": {
+   "says": "Smoking register 2, everyone aged 15 or over. It doesn't say who smokes. Registered for GMS",
+   "reports": [
+    {"key": "main", "title": "QOF v51 SMOK2_REG Smoking register 2, aged 15 or over", "patients": "gms", "where": [{"ask": "age", "from": 15}]}
+   ]
+  },
   "STIA_REG": {
    "says": "Stroke or TIA ever recorded. Registered for GMS",
    "reports": [
     {"key": "main", "title": "QOF v51 STIA_REG Stroke and TIA register", "patients": "gms", "join": {"in any": ["stroke", "tia"]}},
     {"key": "stroke", "title": "QOF v51 STIA_REG part - Stroke recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "STRK", "which": "any"}]},
     {"key": "tia", "title": "QOF v51 STIA_REG part - TIA recorded", "patients": "gms", "where": [{"ask": "cluster", "name": "TIA", "which": "any"}]}
+   ]
+  },
+  "VICC001": {
+   "says": "Vaccination group by date of birth, babies who turn 8 months old between 1 April 2026 and 31 March 2027. Says nothing about vaccines given. Registered for GMS",
+   "check": "The dates of birth are fixed for 1 April 2026 to 31 March 2027. Don't use this for another year.",
+   "reports": [
+    {"key": "main", "title": "QOF v51 VICC001 Vaccination group, babies who turn 8 months old in 2026-27", "patients": "gms",
+     "where": [{"ask": "born", "between": ["2025-08-01", "2026-07-31"]}]}
+   ]
+  },
+  "VICC002": {
+   "says": "Vaccination group by date of birth, children who turn 18 months old between 1 April 2026 and 31 March 2027. Says nothing about vaccines given. Registered for GMS",
+   "check": "The dates of birth are fixed for 1 April 2026 to 31 March 2027. Don't use this for another year.",
+   "reports": [
+    {"key": "main", "title": "QOF v51 VICC002 Vaccination group, children who turn 18 months old in 2026-27", "patients": "gms",
+     "where": [{"ask": "born", "between": ["2024-10-01", "2025-09-30"]}]}
+   ]
+  },
+  "VICC003": {
+   "says": "Vaccination group by date of birth, children who turn 5 between 1 April 2026 and 31 March 2027. Says nothing about vaccines given. Registered for GMS",
+   "check": "The dates of birth are fixed for 1 April 2026 to 31 March 2027. Don't use this for another year.",
+   "reports": [
+    {"key": "main", "title": "QOF v51 VICC003 Vaccination group, children who turn 5 in 2026-27", "patients": "gms", "where": [{"ask": "born", "between": ["2021-04-01", "2022-03-31"]}]}
+   ]
+  },
+  "VICC004": {
+   "says": "Vaccination group by date of birth, people who turn 80 or 81 between 1 April 2026 and 31 March 2027. Says nothing about vaccines given. Registered for GMS",
+   "check": "The dates of birth are fixed for 1 April 2026 to 31 March 2027. Don't use this for another year.",
+   "reports": [
+    {"key": "main", "title": "QOF v51 VICC004 Vaccination group, people who turn 80 or 81 in 2026-27", "patients": "gms", "where": [{"ask": "born", "between": ["1945-04-01", "1947-03-31"]}]}
    ]
   },
   "CURRENT_SMOKER": {

@@ -29,7 +29,8 @@ function subject(term) {
   if (term.lookup) return term.lookup;
   if (term.list) return 'the attached list';
   if (term.pressure) return 'BP';
-  if (term.register) return registers[term.register].says.split(/[,.]/)[0];
+  if (term.register?.startsWith('VICC')) return registers[term.register].says.split(', ')[1].split('.')[0]; // the four differ only in the ages
+  if (term.register) return registers[term.register].says.split(/[,.]| \(/)[0];
   const name = term.reading || term.code;
   return readings[name] || clusters.get(name)?.description || name;
 }
@@ -168,7 +169,7 @@ export function makePlan(decision, { unit, turns, statuses = ['active'] }, attac
     return short(`${area} ${role}${numbered(counts[role])} - ${retrospective ? scope + ' - ' : ''}${text}`);
   };
   const registerLabel = key => key === 'CURRENT_SMOKER' ? 'current smoker' :
-    registers[key].reports.find(r => r.key === 'main').title.replace(/^.*?_REG /, '').replace(/^COPD REG01 - QOF v51 - /, '');
+    registers[key].reports.find(r => r.key === 'main').title.replace(/^QOF v51 \w+ /, '').replace(/^COPD REG01 - QOF v51 - /, '');
   for (const key of include) {
     for (const part of registers[key].reports) {
       const main = part.key === 'main';
@@ -269,8 +270,8 @@ export function makePlan(decision, { unit, turns, statuses = ['active'] }, attac
     unit, include, titles, reports,
     folder: [`${incomplete ? 'INCOMPLETE - ' : ''}CAIP - ${area}${primary ? ' - QOF 2026-27' : ''}${retrospective ? ' - ' + scope : ''}`, finding ? '02 Case finding' : '01 Clinical review'],
     basis: 'Local draft. ' + (primary ? 'QOF v51 (2026/27) library, assessed at the run date. ' : '') + 'Unsuitable for payment claims.',
-    sources: ['SystmOne Report Builder v1.5 https://github.com/JLHITS/systmone-report-builder/tree/68e61cc499ff3b45d02b15ca355efc0dd715b9d7',
-      source, ...new Set(verified.map(s => s.source)), ...(primary ? [rules] : []), 'Cluster catalogue checked December 2026. Verify local membership and units.'],
+    sources: ['SystmOne Report Builder v1.6 https://github.com/JLHITS/systmone-report-builder/tree/5258acb1b2374933f5063ebc08b400e77730df6d',
+      source, ...new Set(verified.map(s => s.source)), ...(primary ? [rules] : []), 'Cluster catalogue checked 1 January 2027 against QOF v51 and the 8 December 2026 code group release. Verify local membership and units.'],
     assumptions: [
       (retrospective ? `GMS registration status on every definition is ${scope}. This is a local cohort outside current QOF register counts. ` : 'Active GMS registrations only. ') +
         'Verify ages, time limits, missing results and exclusions locally.',
@@ -280,6 +281,7 @@ export function makePlan(decision, { unit, turns, statuses = ['active'] }, attac
       ...[...definitions].map(([name, meaning]) => name + ' — ' + meaning),
       ...(terms.some(t => t.pressure) ? ['BP over means either value exceeds the threshold. Under requires both below.'] : []),
       ...(include.includes('CURRENT_SMOKER') ? ['Same-day conflicting codes can count. A later pack-year entry can remove a smoker.'] : []),
+      ...new Set(include.map(key => registers[key].check).filter(Boolean)),
       ...(include.includes('COPD_REG') ? ['An eligible administrative code can qualify without a diagnosis. Check same-day resolutions.'] : []),
     ],
   };

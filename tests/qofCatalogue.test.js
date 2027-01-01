@@ -31,7 +31,9 @@ test('official snapshot covers every current QOF area, indicator and register wi
       assert.equal(typeof active, 'boolean');
     }
   }
-  assert.equal(QOF_CATALOGUE.codeSnapshotDate, '2026-09-24');
+  assert.equal(QOF_CATALOGUE.codeSnapshotDate, '2026-12-11');
+  assert.equal(QOF_CATALOGUE.snomedReleaseDate, '2026-11-18');
+  assert.equal(QOF_CATALOGUE.outputMappingDate, '2026-12-08');
 });
 
 test('diabetes retrieves all eight current indicators, their time windows and eight care processes without user-supplied codes', () => {

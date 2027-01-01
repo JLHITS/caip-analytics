@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createRequire } from 'node:module';
 
-// Use the original v1.5 compiler in the same protected Node function as the
+// Use the original v1.6 compiler in the same protected Node function as the
 // admin check. No client-side interpreter, subprocess, CDN or second endpoint.
 let ready;
 async function initialise() {

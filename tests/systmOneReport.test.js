@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createReportHandler, estimateUsage } from '../api/systmone-report.js';
 import { buildHandover } from '../api/_lib/reportMaker/builder.js';
 import { decisionSchema, registers } from '../api/_lib/reportMaker/planner.js';
@@ -112,7 +113,7 @@ test('multi-turn planning uses the main CAIP connection, no raw provider reply, 
   assert.doesNotMatch(JSON.stringify(logs), /diabetes|test-only|192\.0\.2\.10/);
   const { rpt, zip, manifest, criteria } = data.report;
   assert.equal(manifest.report_file.mode, 'configured');
-  assert.equal(manifest.made_by.version, '1.5');
+  assert.equal(manifest.made_by.version, '1.6');
   assert.equal(manifest.run, false);
   assert.doesNotMatch(JSON.stringify([manifest, criteria]), /192\.0\.2\.10/);
   assert.equal(Buffer.from(zip, 'base64').toString('ascii', 0, 2), 'PK');
@@ -576,6 +577,15 @@ test('every register draws one complete diagram with its exclusions in red', asy
   }
 });
 
+test('a register that needs so many of several conditions says how many', async () => {
+  const { blocks } = await draw({ ...decision, allOf: [[{ register: 'OBES2_REG' }]] });
+  const [conditions] = blocks.filter(block => block.glue.startsWith('at least'));
+  assert.equal(conditions.glue, 'at least 4 of 5');
+  assert.equal(conditions.joins.length, 5);
+  assert.ok(conditions.joins.every(join => join.tone === 'any'));
+  assert.ok(lines(conditions).includes('In at least 4 of these 5 reports'));
+});
+
 test('readings, BP, sex, dates and wider statuses read as they do in SystmOne', async () => {
   const bp = { pressure: 'over', systolic: 140, diastolic: 90, which: 'latest', window: { start: '2026-04-01', end: 'today' } };
   const bmi = { reading: 'bmi', which: 'latest', test: { operator: 'over', value: 30 }, window: 'this financial year' };
@@ -691,4 +701,38 @@ test('plain replies settle units, and dashed or comma numbers are read as writte
   assert.ok((await run({ choice: { ...decision, allOf: [[bp]] }, body: request('latest BP over 140-90') })).data.report);
   const invented = await run({ choice: { ...decision, allOf: [[bp]] }, body: request('high BP') });
   assert.match(invented.data.question, /^Which “BP” results should count/);
+});
+
+test('the report maker holds every register and code group in the Template Creator’s QOF release', () => {
+  const qof = JSON.parse(readFileSync(new URL('../api/_data/qof-v51.json', import.meta.url), 'utf8'));
+  const ids = Object.values(qof.rulesets).flatMap(area => area.registers.map(r => r.id));
+  assert.equal(ids.length, 34);
+  assert.deepEqual(ids.filter(id => !registers[id]), []);
+  const rows = new Map(readFileSync(new URL('../api/_lib/reportMaker/builder/references/clusters.tsv', import.meta.url), 'utf8')
+    .split('\n').map(line => line.split('\t')).filter(row => row[3]).map(row => [row[1], row[3]]));
+  for (const [id, { refsetId }] of Object.entries(qof.clusters)) assert.equal(rows.get(id), refsetId, id);
+});
+
+test('every library register compiles, reads back and carries its own caution', async () => {
+  for (const [register, { reports, check }] of Object.entries(registers)) {
+    const { plan } = makePlan({ ...decision, allOf: [[{ register }]] }, { unit: 'practice', turns: request('register').turns, statuses: ['active'] });
+    const { manifest, criteria } = await buildHandover(plan);
+    assert.equal(manifest.definition_check, 'matched', register);
+    assert.equal(manifest.reports, reports.length, register);
+    assert.doesNotMatch(criteria, /NOT READ/, register);
+    if (check) assert.ok(plan.assumptions.includes(check), register);
+  }
+});
+
+test('a question about a register names it clearly, and never cuts it off mid-bracket', () => {
+  const named = register => {
+    try {
+      makePlan({ ...decision, allOf: [[{ register }], [{ register }]] }, { unit: 'practice', turns: request('register').turns, statuses: ['active'] });
+    } catch (error) { return error.about; }
+  };
+  assert.equal(named('NDH_REG'), 'Non-diabetic hyperglycaemia');
+  assert.equal(named('VICC001'), 'babies who turn 8 months old between 1 April 2026 and 31 March 2027');
+  const names = Object.keys(registers).map(named);
+  for (const name of names) assert.equal(name.split('(').length, name.split(')').length, name);
+  assert.equal(new Set(['VICC001', 'VICC002', 'VICC003', 'VICC004'].map(named)).size, 4);
 });

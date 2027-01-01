@@ -65,7 +65,7 @@ describe('SystmOne template creator', () => {
 
   it('shows published SNOMED references, actual cluster bindings and unaddressed indicators without adding an editor', async () => {
     const qof = {
-      source: { nation: 'England', year: '2026/27', release: 'QOF v51', codeSnapshotDate: '2026-09-24', snomedReleaseDate: '2026-06-03', rulesDate: '2026-07-17', outputMappingDate: '2026-07-17', areas: [{ name: 'Diabetes', version: '51.1' }], sourceUrls: ['https://digital.nhs.uk/rules', 'https://digital.nhs.uk/codes'] },
+      source: { nation: 'England', year: '2026/27', release: 'QOF v51', codeSnapshotDate: '2026-12-11', snomedReleaseDate: '2026-11-18', rulesDate: '2026-07-17', outputMappingDate: '2026-07-17', areas: [{ name: 'Diabetes', version: '51.1' }], sourceUrls: ['https://digital.nhs.uk/rules', 'https://digital.nhs.uk/codes'] },
       codingReferences: [{ label: 'Urine ACR', snomedCode: '1023491000000104', snomedTerm: 'Urine albumin:creatinine ratio (observable entity)', clusterId: 'APCR_COD', activeConceptCount: 12, binding: 'cluster selector', controlType: 'qofReadCode', systmOneClusterId: 'APCR', qofIndicators: ['DM037'] }],
       clusters: { APCR_COD: { activeConcepts: [{ code: '1023491000000104', term: 'Urine albumin:creatinine ratio (observable entity)' }] } },
       indicators: [{ id: 'DM037', area: 'Diabetes', description: 'Eight care processes', fields: ['Urine ACR'] }, { id: 'DM006', area: 'Diabetes', description: 'ACE or ARB requirement', fields: [] }],
