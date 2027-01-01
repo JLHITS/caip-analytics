@@ -79,7 +79,7 @@ function Block({ index, path, tone = 'root', view }) {
             return (
               <li key={at}>
                 {i > 0 && <span className="ri-glue">{glue}</span>}
-                <span className="ri-join" data-tone={join.tone} data-join={at}>
+                <span className="ri-join" data-join={at}>
                   {join.label}
                   <button type="button" aria-expanded={expanded} onClick={() => toggleJoin(at)}
                     aria-label={`${expanded ? 'Hide' : 'Show'} joined report ${blocks[join.to].title}`}>
@@ -100,27 +100,21 @@ function Block({ index, path, tone = 'root', view }) {
   );
 }
 
-/** Lines from each join to the report it opens, measured from where the browser put the blocks. */
+/** An arrow from each join to the report it opens, measured from where the browser put the blocks. */
 function measure(canvas) {
   const origin = canvas.getBoundingClientRect();
-  const groups = new Map();
-  for (const join of canvas.querySelectorAll('[data-join]')) {
-    const block = canvas.querySelector(`[data-place="${join.dataset.join}"]`);
-    if (!block) continue;
+  const gap = parseFloat(canvas.style.fontSize) * 0.6;
+  return [...canvas.querySelectorAll('[data-join]')].flatMap(join => {
+    const key = join.dataset.join;
+    const block = canvas.querySelector(`[data-place="${key}"]`);
+    if (!block) return [];
     const from = join.getBoundingClientRect(), to = block.getBoundingClientRect();
-    const parent = join.dataset.join.replace(/\.\d+$/, '');
-    groups.set(parent, [...(groups.get(parent) || []), {
-      key: join.dataset.join, tone: join.dataset.tone,
-      x1: from.right - origin.left, y1: from.top + from.height / 2 - origin.top,
-      x2: to.left - origin.left, y2: to.top + to.height / 2 - origin.top,
-    }]);
-  }
-  // Stagger the upright parts so that the lines of one report never cross.
-  return [...groups.values()].flatMap(lines => lines.map(({ key, tone, x1, y1, x2, y2 }, i) => {
-    const rank = y2 < y1 ? i : lines.length - 1 - i;
-    const middle = x1 + (x2 - x1) * (rank + 1) / (lines.length + 1);
-    return { key, tone, d: `M${x1} ${y1}H${middle}V${y2}H${x2}` };
-  }));
+    return [{
+      key,
+      x1: from.right - origin.left + gap, y1: from.top + from.height / 2 - origin.top,
+      x2: to.left - origin.left - gap, y2: to.top + to.height / 2 - origin.top,
+    }];
+  });
 }
 
 export default function ReportInformation({ title, structure, incomplete, onClose }) {
@@ -146,7 +140,7 @@ export default function ReportInformation({ title, structure, incomplete, onClos
     window.showModal();
     // Open on the whole diagram where it stays readable, otherwise on the first report.
     const frame = requestAnimationFrame(async () => {
-      fit(view.clientWidth, view.clientHeight, 0.75);
+      fit(view.clientWidth, view.clientHeight, 0.85);
       await nextFrame();
       view.scrollTop = (view.scrollHeight - view.clientHeight) / 2;
     });
@@ -207,7 +201,10 @@ export default function ReportInformation({ title, structure, incomplete, onClos
       <div className="ri-view" ref={viewport} tabIndex={0} role="region" aria-label="Report diagram">
         <div className="ri-canvas" ref={canvas} style={{ fontSize: BASE * zoom }}>
           <svg className="ri-links" aria-hidden="true">
-            {links.map(({ key, tone, d }) => <path key={key} data-tone={tone} d={d} />)}
+            <marker id="ri-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" orient="auto">
+              <path d="M0 1 10 5 0 9Z" />
+            </marker>
+            {links.map(({ key, ...ends }) => <line key={key} {...ends} markerEnd="url(#ri-arrow)" />)}
           </svg>
           {structure.roots.map(root => <Block key={root} index={root} path={String(root)} view={view} />)}
         </div>
