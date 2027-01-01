@@ -1,24 +1,24 @@
 [
   {
     "time": 0,
-    "title": "From question to draft",
+    "title": "From free text to a draft",
     "transcript": [
-      "Which patients on your COPD register are 65 or over and still smoke?",
-      "SystmOne Report Maker turns that question into a draft clinical report. It uses your criteria, without accessing patient records."
+      "SystmOne Report Maker is a simple way to create clinical reports using free text.",
+      "Just describe who you want to include, in your own words. The tool builds a draft report without accessing patient records."
     ]
   },
   {
     "time": 18,
     "title": "Describe the group",
     "transcript": [
-      "Choose GP practice and leave Active ticked. Type your request, or choose Combined criteria to fill it in. Leave out names and identifying details. Then press send."
+      "Choose where to run the report and check the registration status. Type your request in plain English. Leave out names and identifying details. Then press send."
     ]
   },
   {
     "time": 31,
     "title": "Check the diagram",
     "transcript": [
-      "Open Generate Report Information to see how the rules fit together. Here, both green branches have to match. The COPD register and current smoking."
+      "Select Generate Report Information to see how the rules fit together. Follow the branches to check who the report includes, and who it leaves out."
     ]
   },
   {
@@ -32,7 +32,7 @@
     "time": 49,
     "title": "Test in SystmOne",
     "transcript": [
-      "Import the draft into a test category in SystmOne. Ask a clinician to check who’s included and who’s left out before you use it."
+      "Import the draft into a test category in SystmOne. Always check and test your reports before using them."
     ]
   }
 ]

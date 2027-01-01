@@ -14,7 +14,7 @@ import reportMaker from '../src/components/guides/reportMakerChapters.json';
 const films = [
   {
     key: 'reportMaker', Page: ReportMakerGuide, chapters: reportMaker, label: 'SystmOne Report Maker',
-    path: '/guides/systmone-report-maker', spoken: /Which patients on your COPD register/, pick: 'Check the diagram',
+    path: '/guides/systmone-report-maker', spoken: /create clinical reports using free text/, pick: 'Check the diagram',
   },
   {
     key: 'demandCapacity', Page: DemandCapacityGuide, chapters: demandCapacity, label: 'National Demand and Capacity',
