@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { requireAdmin } from './_lib/requireAdmin.js';
-import { decisionSchema, MODEL, modelRequest, questions, requestSchema, variantRequest } from './_lib/reportMaker/planner.js';
+import { decisionSchema, MODEL, modelRequest, requestSchema, variantRequest } from './_lib/reportMaker/planner.js';
+import { firstQuestion, fromRequest, question } from './_lib/reportMaker/questions.js';
 import {
   TermError, createDictionary, termLookup, phrase, searchTerms, resolvePick, signReview, readReview,
 } from './_lib/reportMaker/terms.js';
@@ -38,13 +39,20 @@ function admit(uid) {
   return ++bucket.requests <= 12;
 }
 
-function firstQuestion({ turns, unit }) {
-  const latest = turns.at(-1).text;
-  if (unit === 'practice' && /\b(hub|pcn|federation|multiple practices|across practices)\b/i.test(latest)) return 'scope';
-  if (/\b(?:aged?\s+over|older than|over)\s+\d{1,3}\b(?!\s*(?:\/|\.|\d|mm|kg|mg|%|months?|days?|weeks?))/i.test(latest)
-    && !/\b(?:value|result|bp|pressure|bmi|hba1c|egfr|cholesterol|strictly|inclusive|exclude|include)\b/i.test(latest)) return 'age';
-  if (/\blast year\b/i.test(latest) && !/\b(?:rolling|financial|calendar|12 months)\b/i.test(latest)) return 'period';
-  return null;
+// One code review per term and role. Periods for the same term share its codes.
+function reviewGroups(decision, lookups, input) {
+  const groups = new Map();
+  for (const term of lookups) {
+    const role = decision.excludeAny.includes(term) ? 'exclude' : 'include';
+    const key = role + ' ' + term.lookup.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { name: term.lookup, role, terms: [] });
+    groups.get(key).terms.push(term);
+  }
+  return [...groups.values()].map(group => {
+    const { role, terms } = group;
+    const either = role === 'exclude' || decision.allOf.some(any => terms.every(t => any.includes(t)));
+    return { ...group, detail: [...new Set(terms.map(t => t.which + ' matching code' + describeWindow(t, input)))].join(either ? ', or ' : ', and also ') };
+  });
 }
 
 export function createReportHandler({ authenticate = requireAdmin, fetchImpl = fetch, env = process.env,
@@ -116,15 +124,16 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
     }
     if (!parsed.success || parsed.data.turns[0].answerTo !== null) return error(400, 'Send 1–8 report messages of up to 1,500 characters each.');
     for (const turn of parsed.data.turns) {
-      const warning = inputWarning(turn.text);
+      const warning = inputWarning(turn.text) || inputWarning(turn.about || '');
       if (warning) return error(422, warning);
     }
-    const clarify = (key, usage) => {
-      logger.info?.('Report clarification', { question: key });
-      return res.status(200).json({ ask: key, question: questions[key], usage });
+    // Name what each question is about. Logs keep the kind of question only.
+    const clarify = (key, about, usage) => {
+      logger.info?.('Report clarification', { question: key, named: !!about });
+      return res.status(200).json({ ask: key, about: about || null, question: question(key, about, parsed.data.attachment?.role), usage });
     };
     const initial = firstQuestion(parsed.data);
-    if (initial) return clarify(initial);
+    if (initial) return clarify(initial.key, initial.about);
     const source = parsed.data.unit === 'practice' ? env.SYSTMONE_SOURCE_ADDRESS : undefined;
     if (parsed.data.unit === 'practice' && env.VERCEL_ENV === 'production' && !source?.trim()) {
       return error(503, 'The practice import environment is not configured. Please contact the CAIP administrator.');
@@ -177,33 +186,33 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
         logger.info?.('Report declined', { reason: decision.decline });
         return error(422, declines[decision.decline], usage);
       }
-      if (decision.ask) return clarify(decision.ask, usage);
-      const lookups = [...decision.allOf.flat(), ...decision.excludeAny].filter(t => t.lookup);
       const input = request.turns.map(t => t.text).join('\n');
-      if (lookups.some(t => !phrase.safeParse(t.lookup).success || !input.toLowerCase().includes(t.lookup.toLowerCase()))) {
-        return clarify('cluster', usage);
+      if (decision.ask) {
+        const about = decision.about?.trim();
+        return clarify(decision.ask, about && fromRequest(about, input) && !inputWarning(about) ? about : null, usage);
       }
+      const lookups = [...decision.allOf.flat(), ...decision.excludeAny].filter(t => t.lookup);
+      if (lookups.some(t => !phrase.safeParse(t.lookup).success || !fromRequest(t.lookup, input))) return clarify('cluster', null, usage);
+      const groups = reviewGroups(decision, lookups, input);
       if (lookups.length && !confirm) {
-        if (lookups.length > 14) return clarify('logic', usage);
+        if (lookups.length > 14) return clarify('limit', null, usage);
         let index;
         try { index = await dictionary(); } catch (err) {
           if (!(err instanceof TermError)) throw err;
         }
-        const items = lookups.map(t => ({
-          name: t.lookup, role: decision.excludeAny.includes(t) ? 'exclude' : 'include',
-          detail: t.which + ' matching code' + describeWindow(t.window, input),
-          results: index ? searchTerms(index, t.lookup, t.variants) : null,
+        const items = groups.map(({ name, role, detail, terms }) => ({
+          name, role, detail,
+          results: index ? searchTerms(index, name, [...new Set(terms.flatMap(t => t.variants))]) : null,
         }));
         // Search suggestions never need to travel in the confirmation ticket.
         for (const term of lookups) term.variants = [];
         logger.info?.('Report code review', { count: items.length, available: !!index });
         return res.status(200).json({ review: { ticket: signReview(signingKey, admin.uid, request, decision), items }, usage });
       }
-      if (confirm && lookups.length !== confirm.picks.length) return error(400, 'Review every code group before building.');
+      if (confirm && groups.length !== confirm.picks.length) return error(400, 'Review every code group before building.');
       const selections = new Map();
-      for (const [i, term] of lookups.entries()) {
-        const role = decision.excludeAny.includes(term) ? 'exclude' : 'include';
-        selections.set(term, await resolve(confirm.picks[i], term.lookup, role));
+      for (const [i, { name, role, terms }] of groups.entries()) {
+        for (const term of terms) selections.set(term, await resolve(confirm.picks[i], name, role));
       }
       const { plan, filename, completion } = makePlan(decision, request, attached, selections);
       stage = 'build';
@@ -222,7 +231,7 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
       return res.status(200).json({ report: { ...result, filename, summary: plan.question, purpose: plan.purpose, completion }, usage });
     } catch (err) {
       if (err instanceof TermError) return termFailure(err);
-      if (err instanceof Clarify) return clarify(err.message, usage);
+      if (err instanceof Clarify) return clarify(err.message, err.about, usage);
       logger.error('Report maker stopped', { stage, model: MODEL });
       const timedOut = ['TimeoutError', 'AbortError'].includes(err.name);
       return error(timedOut ? 504 : 502, stage === 'request' ? unavailable : tooComplex, usage);

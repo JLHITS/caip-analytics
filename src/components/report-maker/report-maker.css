@@ -81,6 +81,7 @@
 .rm-bot, .rm-user { width: fit-content; max-width: 92%; padding: 15px 17px; border-radius: 15px; white-space: pre-wrap; }
 .rm-bot { border-bottom-left-radius: 3px; background: #f2f6fb; }
 .rm-bot p { margin-top: 4px; }
+.rm-bot .rm-kept { margin-top: 10px; font-size: 13px; }
 .rm-bot svg { display: inline; vertical-align: -3px; margin-right: 6px; }
 .rm-user { border-bottom-right-radius: 3px; background: #10345b; color: white; margin: 15px 0 15px auto; }
 .rm-chat form { border-radius: 15px; border: 1px solid #becddd; padding: 15px; }

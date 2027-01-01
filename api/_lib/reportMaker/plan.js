@@ -1,4 +1,5 @@
 import { clusters, registers, source } from './planner.js';
+import { friendly, statedDates } from './dates.js';
 
 const rules = 'https://digital.nhs.uk/data-and-information/data-collections-and-data-sets/data-collections/primary-care-business-rules/business-rules/quality-and-outcomes-framework-qof-business-rules-v51-2026';
 const resolutions = {
@@ -12,34 +13,53 @@ const units = {
 const short = text => text.length <= 140 ? text : text.slice(0, 136).trimEnd() + '…';
 const numbered = i => String(i).padStart(2, '0');
 
-export class Clarify extends Error {}
-function check(condition, question) {
-  if (!condition) throw new Clarify(question);
+// Stops the build with a question, naming the criterion it is about.
+export class Clarify extends Error {
+  constructor(question, about = null) {
+    super(question);
+    this.about = about;
+  }
+}
+function check(condition, question, about) {
+  if (!condition) throw new Clarify(question, about);
 }
 
-function period(window, input) {
+const readings = { IFCCHBAM: 'HbA1c', IFCCHBAMD: 'HbA1c', bmi: 'BMI' };
+function subject(term) {
+  if (term.lookup) return term.lookup;
+  if (term.list) return 'the attached list';
+  if (term.pressure) return 'BP';
+  if (term.register) return registers[term.register].says.split(/[,.]/)[0];
+  const name = term.reading || term.code;
+  return readings[name] || clusters.get(name)?.description || name;
+}
+
+function period(term, input) {
+  const { window } = term;
   if (window === 'ever') return [null, ''];
   if (typeof window === 'string') return [{ ask: 'date', 'financial year': window.split(' ')[0] }, ', ' + window];
   if (window.start) {
     const { start, end } = window;
-    for (const date of [start, end]) {
-      if (date === 'today') continue;
-      check(input.includes(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date), 'period');
-    }
-    check(end === 'today' || start <= end, 'period');
-    return [{ ask: 'date', between: [start, end] }, `, ${start} to ${end}`];
+    const stated = statedDates(input);
+    check([start, end].every(date => date === 'today' || stated.has(date)) && (end === 'today' || start <= end), 'dates', subject(term));
+    return [{ ask: 'date', between: [start, end] }, `, ${friendly(start)} to ${end === 'today' ? end : friendly(end)}`];
   }
   const [kind, n] = Object.entries(window)[0];
   return [{ ask: 'date', between: [{ [kind + ' ago']: n }, 'today'] }, `, last ${n} ${n === 1 ? kind.slice(0, -1) : kind}`];
 }
 
-export function describeWindow(window, input) {
-  return window === 'ever' ? ', whole record' : period(window, input)[1];
+export function describeWindow(term, input) {
+  return term.window === 'ever' ? ', whole record' : period(term, input)[1];
 }
 
-function clinical(term, input, attached) {
+const spoken = turns => turns.map(turn => turn.text).join('\n');
+const unitsGiven = turns => /\bmmol\s*(?:\/|per)\s*mol\b/i.test(spoken(turns)) ||
+  turns.some(turn => turn.answerTo === 'units' && /^\W*(?:1|y|yes|yep|yeah|correct)\b/i.test(turn.text));
+
+function clinical(term, turns, attached) {
+  const input = spoken(turns);
   const { which, code, noLater, reading, test, pressure, systolic, diastolic } = term;
-  const [date, suffix] = period(term.window, input);
+  const [date, suffix] = period(term, input);
   const where = [];
   let label;
   if (term.list) {
@@ -50,13 +70,14 @@ function clinical(term, input, attached) {
     where.push({ ask: 'cluster', name: code, which });
     label = which + ' ' + code + ' code';
     if (noLater) {
-      check(which === 'latest' && resolutions[code] === noLater, 'cluster');
+      check(which === 'latest' && resolutions[code] === noLater, 'register', subject(term));
       where.push({ ask: 'no later cluster', name: noLater });
       label += ' with no later ' + noLater;
     }
   } else {
-    const numbers = input.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
-    const explicit = value => check(numbers.includes(value), 'result');
+    // A dash between numbers is a range or BP, as in 140-90. Thousands may have commas.
+    const numbers = input.replace(/(\d),(?=\d{3}\b)/g, '$1').match(/(?<![\d.]\s?)-?\d+(?:\.\d+)?|\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+    const explicit = value => check(numbers.includes(value), 'result', subject(term));
     if (pressure) {
       explicit(systolic);
       explicit(diastolic);
@@ -68,11 +89,11 @@ function clinical(term, input, attached) {
       item.is = test === 'any value' ? 'any' : test.between ? 'between' : test.operator;
       label = which + ' ' + reading + ' result';
       if (item.is !== 'any') {
-        if (test.between) check(test.between[0] <= test.between[1], 'result');
+        if (test.between) check(test.between[0] <= test.between[1], 'result', subject(term));
         item.value = test.between ?? test.value;
         const values = [item.value].flat();
         values.forEach(explicit);
-        if (reading.startsWith('IFCCHBAM')) check(/\bmmol\s*\/\s*mol\b/i.test(input), 'result');
+        if (reading.startsWith('IFCCHBAM')) check(unitsGiven(turns), 'units', subject(term));
         label += ` ${item.is} ${values.join(' and ')} ${units[reading] || '(check units)'}`;
       }
       where.push(item);
@@ -109,13 +130,13 @@ export function makePlan(decision, { unit, turns, statuses = ['active'] }, attac
   const retrospective = statuses.some(status => status !== 'active');
   const scope = statuses.map(s => s[0].toUpperCase() + s.slice(1)).join(' + ');
   const patients = retrospective ? `GMS patients (${scope})` : 'active GMS patients';
-  const input = turns.map(turn => turn.text).join('\n');
+  const input = spoken(turns);
   const { where, labels } = demographics(decision);
   const { allOf, excludeAny, purpose } = decision;
   const positive = allOf.flat();
   const terms = [...positive, ...excludeAny];
   const referenced = terms.filter(t => t.list);
-  check(referenced.length === (attached ? 1 : 0), attached ? 'codelist' : 'cluster');
+  check(referenced.length === (attached ? 1 : 0), attached ? 'codelist' : 'nolist');
   if (attached) {
     const valid = attached.role === 'include'
       ? allOf.some(items => items.length === 1 && items[0].list)
@@ -123,9 +144,16 @@ export function makePlan(decision, { unit, turns, statuses = ['active'] }, attac
     check(valid, 'codelist');
   }
   const finding = purpose === 'case finding';
-  check(!finding || (positive.length && excludeAny.length), 'finding');
+  check(!finding || positive.length, 'finding');
+  check(!finding || excludeAny.length, 'known');
   check(terms.length || where.length || retrospective, 'population');
-  check(terms.length <= 14 && new Set(terms.map(t => JSON.stringify(t))).size === terms.length, 'logic');
+  check(terms.length <= 14, 'limit');
+  const seen = new Set();
+  for (const term of terms) {
+    const key = JSON.stringify(term);
+    check(!seen.has(key), 'repeat', subject(term));
+    seen.add(key);
+  }
 
   const chosen = [attached, ...selections.values()].filter(Boolean);
   const verified = chosen.filter(s => !s.placeholder);
@@ -168,13 +196,13 @@ export function makePlan(decision, { unit, turns, statuses = ['active'] }, attac
   function leaf(term, excluded) {
     if (term.register) return { key: term.register, label: registerLabel(term.register) };
     const entry = term.lookup ? selections.get(term) : term.list ? attached : null;
-    if (term.lookup) check(entry, 'cluster');
+    if (term.lookup) check(entry, 'cluster', subject(term));
     if (entry?.placeholder) {
       check(entry.role === (excluded ? 'exclude' : 'include'), 'logic');
       const name = entry.name;
       const label = `PLACEHOLDER - ${name}`;
-      const intent = term.which + ' matching code' + describeWindow(term.window, input);
-      const key = add('PH', `PLACEHOLDER - Complete in SystmOne Code Browser - ${name} (${excluded ? 'exclude' : 'include'}, ${term.which}${describeWindow(term.window, input)})`, [], excluded ? undefined : { 'not in': hold });
+      const intent = term.which + ' matching code' + describeWindow(term, input);
+      const key = add('PH', `PLACEHOLDER - Complete in SystmOne Code Browser - ${name} (${excluded ? 'exclude' : 'include'}, ${term.which}${describeWindow(term, input)})`, [], excluded ? undefined : { 'not in': hold });
       const title = reports.at(-1).title;
       const action = excluded
         ? `Until edited this exclusion matches all ${patients}. Keep the exclusion join in place.`
@@ -182,7 +210,7 @@ export function makePlan(decision, { unit, turns, statuses = ['active'] }, attac
       completion.push(`${title} | ${excluded ? 'Exclusion' : 'Inclusion'} | ${intent}. Edit this report in place in Clinical Reporting. Add the coded entry using Code Browser and apply the period. ${action}`);
       return { key, label };
     }
-    const { label, where } = clinical(term.lookup ? { ...term, list: 'attached' } : term, input, entry);
+    const { label, where } = clinical(term.lookup ? { ...term, list: 'attached' } : term, turns, entry);
     for (const key of [term.code, term.reading, term.noLater]) {
       if (clusters.has(key)) definitions.set(key, clusters.get(key).description);
     }
@@ -242,13 +270,13 @@ export function makePlan(decision, { unit, turns, statuses = ['active'] }, attac
     folder: [`${incomplete ? 'INCOMPLETE - ' : ''}CAIP - ${area}${primary ? ' - QOF 2026-27' : ''}${retrospective ? ' - ' + scope : ''}`, finding ? '02 Case finding' : '01 Clinical review'],
     basis: 'Local draft. ' + (primary ? 'QOF v51 (2026/27) library, assessed at the run date. ' : '') + 'Unsuitable for payment claims.',
     sources: ['SystmOne Report Builder v1.5 https://github.com/JLHITS/systmone-report-builder/tree/68e61cc499ff3b45d02b15ca355efc0dd715b9d7',
-      source, ...verified.map(s => s.source), ...(primary ? [rules] : []), 'Cluster catalogue checked December 2026. Verify local membership and units.'],
+      source, ...new Set(verified.map(s => s.source)), ...(primary ? [rules] : []), 'Cluster catalogue checked December 2026. Verify local membership and units.'],
     assumptions: [
       (retrospective ? `GMS registration status on every definition is ${scope}. This is a local cohort outside current QOF register counts. ` : 'Active GMS registrations only. ') +
         'Verify ages, time limits, missing results and exclusions locally.',
       'Rolling windows include both end dates. Latest means the latest matching entry across the record before applying its date filter.',
       ...completion,
-      ...verified.map(s => s.caution),
+      ...new Set(verified.map(s => s.caution)),
       ...[...definitions].map(([name, meaning]) => name + ' — ' + meaning),
       ...(terms.some(t => t.pressure) ? ['BP over means either value exceeds the threshold. Under requires both below.'] : []),
       ...(include.includes('CURRENT_SMOKER') ? ['Same-day conflicting codes can count. A later pack-year entry can remove a smoker.'] : []),

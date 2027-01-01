@@ -8,6 +8,8 @@ import { decisionSchema, registers } from '../api/_lib/reportMaker/planner.js';
 import { createLists } from '../api/_lib/reportMaker/openCodelists.js';
 import { indexTable, edition, searchTerms, createDictionary, TermError } from '../api/_lib/reportMaker/terms.js';
 import { makePlan } from '../api/_lib/reportMaker/plan.js';
+import { asks, question, questionKeys } from '../api/_lib/reportMaker/questions.js';
+import { statedDates } from '../api/_lib/reportMaker/dates.js';
 
 const admin = { admin: true, uid: 'example', firebase: { sign_in_provider: 'google.com' } };
 const env = { OPENAI_KEY: 'test-only', SYSTMONE_SOURCE_ADDRESS: '192.0.2.10', VERCEL_ENV: 'production' };
@@ -69,7 +71,7 @@ test('invalid requests, common identifiers, injection attempts and config errors
 
 test('only structured criteria and static questions can leave the planner, even with adversarial output', async () => {
   for (const provider of [
-    result({ ...decision, freeText: 'untrusted payload' }), result({ ask: 'untrusted payload' }),
+    result({ ...decision, freeText: 'untrusted payload' }), result({ ask: 'untrusted payload', about: null }),
     result({ ...decision, allOf: [[{ register: 'untrusted payload' }]] }),
     { ...result(decision), status: 'incomplete' }, { status: 'completed', output: [{ content: [{ type: 'refusal' }] }] },
     result({ decline: 'unrelated' }), result({ decline: 'unsupported' }),
@@ -82,9 +84,13 @@ test('only structured criteria and static questions can leave the planner, even 
   assert.equal((await run({ body: request('Patients over 65 on the diabetes register') })).data.ask, 'age');
   assert.equal((await run({ body: request('Diabetes register across a PCN') })).data.ask, 'scope');
   assert.equal((await run({ body: request('BP last year') })).data.ask, 'period');
-  const clarify = await run({ choice: { ask: 'register' } });
+  const clarify = await run({ choice: { ask: 'register', about: 'diabetes' } });
   assert.equal(clarify.data.ask, 'register');
-  assert.match(clarify.data.question, /QOF register/);
+  assert.match(clarify.data.question, /^Who should count for “diabetes”\?[^]*QOF register/);
+  // A subject the user never wrote is dropped, never shown.
+  const invented = await run({ choice: { ask: 'period', about: 'untrusted payload' } });
+  assert.equal(invented.data.about, null);
+  assert.doesNotMatch(JSON.stringify(invented.data), /untrusted payload/);
 });
 
 test('multi-turn planning uses the main CAIP connection, no raw provider reply, configuration or chat logs', async () => {
@@ -145,8 +151,8 @@ test('case finding needs explicit numeric values, units and exclusions and prese
   const choice = { ...decision, purpose: 'case finding', minAge: 18, allOf: [[hba1c]], excludeAny: [diabetes] };
   const body = request('Review age 18+ latest IFCCHBAM at least 48 mmol/mol over 12 months, excluding DM register');
   assert.equal((await run({ choice })).data.ask, 'result');
-  assert.equal((await run({ choice, body: request('latest HbA1c 48') })).data.ask, 'result');
-  assert.equal((await run({ choice: { ...choice, excludeAny: [] }, body })).data.ask, 'finding');
+  assert.equal((await run({ choice, body: request('latest HbA1c 48') })).data.ask, 'units');
+  assert.equal((await run({ choice: { ...choice, excludeAny: [] }, body })).data.ask, 'known');
   const { plan } = makePlan(decisionSchema.parse({ decision: choice }).decision, body);
   assert.deepEqual(plan.reports[0].where[1], { ask: 'date', between: [{ 'months ago': 12 }, 'today'] });
   assert.equal(plan.reports.at(-1).join['not in'], 'DM_REG');
@@ -253,7 +259,7 @@ test('missing, repeated, reversed and broadened attachment filters cannot releas
     assert.equal(response.data.report, undefined);
   }
   const unattached = await run({ lists, choice: { ...decision, allOf: [[listTerm]] } });
-  assert.equal(unattached.data.ask, 'cluster');
+  assert.equal(unattached.data.ask, 'nolist');
 });
 
 test('changed, withdrawn, oversized or invalid downloads and unverified subsets stop before any AI call', async () => {
@@ -595,4 +601,94 @@ test('chosen codes carry their names, and a hub diagram asks for its organisatio
   assert.equal(one.blocks[0].lines[0].text, 'Has a code of Two (AQ0..)');
   const hub = await draw(decision, request('QOF diabetes register', 'hub'));
   assert.ok(hub.blocks.every(({ lines: shown }) => shown.some(line => line.todo && line.text === 'Patients in organisation group')));
+});
+
+test('every question names its subject and can stand alone', () => {
+  for (const key of questionKeys) {
+    const plain = question(key), named = question(key, 'stomach pain');
+    for (const text of [plain, named]) {
+      assert.match(text, /[?]|Please give|down more than once/, key);
+      assert.doesNotMatch(text, /undefined|null|cluster|that criteria|“”/i, key);
+      assert.ok(text.length < 420, key);
+    }
+    // These concern the whole report or the attached list, so they name that instead.
+    if (!['known', 'codelist', 'nolist', 'limit'].includes(key)) assert.match(named, /“stomach pain”/, key);
+  }
+  assert.ok(Object.keys(asks).every(key => questionKeys.includes(key)));
+  assert.match(question('codelist', null, 'exclude'), /Exclude matches[^]*leave out/);
+  assert.match(question('codelist', null, 'include'), /Require a match[^]*find patients/);
+});
+
+test('dementia with two periods for stomach ache needs no question and one code review', async () => {
+  const body = request('Dementia patients with a code of stomach ache or pain in the last 2 weeks or between 01/01/2023 and 01/03/2023');
+  const ache = { lookup: 'stomach pain', variants: ['abdominal pain', 'epigastric pain'], which: 'any' };
+  const choice = { ...decision, allOf: [[dementia], [{ ...ache, window: { days: 14 } }, { ...ache, window: { start: '2023-01-01', end: '2023-03-01' } }]] };
+  const { items, confirm } = await reviewTerms(choice, body);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].detail, 'any matching code, last 14 days, or any matching code, 1 Jan 2023 to 1 Mar 2023');
+  const { status, data } = await confirm([exactCodes]);
+  assert.equal(status, 200, data.error);
+  const { manifest, criteria, summary } = data.report;
+  assert.equal(manifest.definition_check, 'matched');
+  assert.match(summary, /Dementia register AND \(.*last 14 days OR .*1 Jan 2023 to 1 Mar 2023\)/);
+  assert.match(criteria, /DEM REG01/);
+  const unfinished = await confirm([placeholder]);
+  assert.equal(unfinished.data.report.completion.length, 2);
+  // Day and month the wrong way round are caught, and the question says which dates.
+  choice.allOf[1][1] = { ...ache, window: { start: '2023-01-01', end: '2023-01-03' } };
+  const swapped = await run({ choice, body, dictionary });
+  assert.equal(swapped.data.ask, 'dates');
+  assert.match(swapped.data.question, /dates for “stomach pain”/);
+});
+
+test('UK dates are read day first, and only stated dates count', () => {
+  const read = text => [...statedDates(text, '2027-01-01')];
+  assert.deepEqual(read('01/01/2023 and 1.3.23'), ['2023-01-01', '2023-03-01']);
+  assert.deepEqual(read('1st January to 1 March 2023'), ['2023-01-01', '2023-03-01']);
+  assert.deepEqual(read('March 1st, 2023'), ['2023-03-01']);
+  assert.deepEqual(read('February 2024'), ['2024-02-01', '2024-02-29']);
+  assert.deepEqual(read('QOF 2025/26'), ['2025-04-01', '2026-03-31']);
+  assert.deepEqual(read('since 2026-04-01'), ['2026-04-01']);
+  assert.deepEqual(read('31/02/2023, BP 140/90, last 2 weeks'), []);
+});
+
+test('an answered question is not asked again and carries its subject to the planner', async () => {
+  const ask = async (...turns) => (await run({ body: { unit: 'practice', turns } })).data;
+  const first = { text: 'Diabetes patients over 65s clinic list with BP recorded last year', answerTo: null };
+  const aged = await ask({ text: 'Diabetes register aged over 65 and a foot check last year', answerTo: null });
+  assert.equal(aged.ask, 'age');
+  assert.equal(aged.question, 'Should “aged over 65” include people aged 65?\n1. Yes, aged 65 and over\n2. No, aged 66 and over');
+  const turns = [{ text: 'Diabetes register aged over 65 and a foot check last year', answerTo: null },
+    { text: 'over 65, so not 65', answerTo: 'age', about: aged.about }];
+  const dated = await ask(...turns);
+  assert.equal(dated.ask, 'period');
+  assert.match(dated.question, /^Which dates do you mean by “a foot check last year”\?\n1\. /);
+  const { data, requests } = await run({ body: { unit: 'practice', turns: [...turns, { text: '2', answerTo: 'period', about: dated.about }] } });
+  assert.ok(data.report);
+  const sent = JSON.parse(JSON.parse(requests[0].body).input);
+  assert.match(sent.turns[1].question, /include people aged 65/);
+  assert.match(sent.turns[2].question, /a foot check last year/);
+  assert.match(sent.today, /^\d{4}-\d\d-\d\d$/);
+  assert.equal((await ask(first)).ask, 'period');
+  const warned = await run({ body: { unit: 'practice', turns: [request().turns[0], { text: 'yes', answerTo: 'period', about: 'NHS number 9999999999' }] } });
+  assert.equal(warned.status, 422);
+  assert.equal(warned.requests.length, 0);
+});
+
+test('plain replies settle units, and dashed or comma numbers are read as written', async () => {
+  const hba1c = { reading: 'IFCCHBAM', which: 'latest', test: { operator: 'over', value: 48 }, window: 'ever' };
+  const choice = { ...decision, allOf: [[hba1c]] };
+  const body = request('latest HbA1c over 48');
+  const asked = await run({ choice, body });
+  assert.match(asked.data.question, /^Is your “HbA1c” limit in mmol\/mol\?/);
+  for (const text of ['yes', '1', 'mmol per mol']) {
+    const settled = await run({ choice, body: { ...body, turns: [...body.turns, { text, answerTo: 'units', about: 'HbA1c' }] } });
+    assert.ok(settled.data.report, text);
+  }
+  const percent = await run({ choice, body: { ...body, turns: [...body.turns, { text: 'no, percent', answerTo: 'units', about: 'HbA1c' }] } });
+  assert.equal(percent.data.ask, 'units');
+  const bp = { pressure: 'over', systolic: 140, diastolic: 90, which: 'latest', window: 'ever' };
+  assert.ok((await run({ choice: { ...decision, allOf: [[bp]] }, body: request('latest BP over 140-90') })).data.report);
+  const invented = await run({ choice: { ...decision, allOf: [[bp]] }, body: request('high BP') });
+  assert.match(invented.data.question, /^Which “BP” results should count/);
 });

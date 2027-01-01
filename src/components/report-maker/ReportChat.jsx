@@ -151,7 +151,7 @@ export default function ReportChat({ onExpired }) {
     if (!text || !statuses.length || full || browsing || active.current || (review && !confirmation)) return;
     const warning = inputWarning(text);
     if (warning) { setError(warning); return; }
-    const turn = { text, answerTo: last?.ask || null };
+    const turn = { text, answerTo: last?.ask || null, about: last?.about || undefined };
     const turns = [...history.map(entry => entry.turn), turn];
     const controller = new AbortController();
     active.current = controller;
@@ -173,7 +173,7 @@ export default function ReportChat({ onExpired }) {
       if (data.review) { setReview(data.review); return; }
       if (!data.ask && !data.report) throw new Error();
       setReview(null);
-      setHistory([...history, { turn, ask: data.ask, reply: data.question || data.report.summary }]);
+      setHistory([...history, { turn, ask: data.ask, about: data.about, reply: data.question || data.report.summary }]);
       setReport(data.report || null);
       setDraft('');
     } catch (err) {
@@ -241,7 +241,7 @@ export default function ReportChat({ onExpired }) {
         <div className="rm-messages" ref={messages} role="log" aria-label="Report conversation" aria-live="polite">
           <div className="rm-bot">
             <strong>Who should the report find?</strong>
-            <p>Include the group, dates and exclusions. Describe symptoms in your own words. I’ll suggest coding variants for you to review.</p>
+            <p>Include the group, dates and exclusions. Put each date next to what it applies to, for example “dementia patients with stomach pain in the last 2 weeks”. Describe symptoms in your own words. I’ll suggest coding variants for you to review.</p>
           </div>
           {history.map(({ turn, reply, ask }, i) => (
             <div key={i}>
@@ -250,6 +250,7 @@ export default function ReportChat({ onExpired }) {
                 {ask ? <CircleHelp size={17} /> : <CheckCircle2 size={17} />}
                 <strong>{ask ? 'One detail to check' : 'Review your draft'}</strong>
                 <p>{reply}</p>
+                {ask && i === history.length - 1 && <p className="rm-kept">Just answer this question. The rest of your request is kept.</p>}
               </div>
             </div>
           ))}
@@ -274,7 +275,7 @@ export default function ReportChat({ onExpired }) {
                 event.currentTarget.form.requestSubmit();
               }
             }}
-            placeholder={full ? 'Start a new report to continue.' : last?.ask ? 'Reply with the missing detail…' : history.length ? 'Describe a change to this report…' : 'Describe your SystmOne report…'} />
+            placeholder={full ? 'Start a new report to continue.' : last?.ask ? /\n1\. /.test(last.reply) ? 'Reply with a number or in your own words…' : 'Reply in your own words…' : history.length ? 'Describe a change to this report…' : 'Describe your SystmOne report…'} />
           <div className="rm-send">
             <span>{draft.length.toLocaleString('en-GB')} / 1,500</span>
             <button className="rm-action" disabled={busy || browsing || full || !statuses.length || !draft.trim()}>

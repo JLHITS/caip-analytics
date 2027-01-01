@@ -52,7 +52,7 @@ describe('Report Maker access', () => {
 describe('Report chat', () => {
   it('keeps examples editable, sends bounded user turns with clarification keys and resets downloads', async () => {
     const user = userEvent.setup();
-    adminFetch.mockResolvedValueOnce(Response.json({ ask: 'period', question: 'Which period?', usage: { gbp: 0.01 } }))
+    adminFetch.mockResolvedValueOnce(Response.json({ ask: 'period', about: 'diabetes', question: 'Which period?', usage: { gbp: 0.01 } }))
       .mockResolvedValueOnce(Response.json({ report, usage: { gbp: 0.012 } }));
     render(<ReportChat />);
     await user.click(button(/QOF register/));
@@ -61,12 +61,14 @@ describe('Report chat', () => {
     expect(adminFetch).not.toHaveBeenCalled();
     await user.click(button('Send request'));
     await screen.findByText('Which period?');
+    expect(screen.getByText(/rest of your request is kept/)).toBeTruthy();
     await user.type(text(), 'This financial year{Enter}');
     await screen.findByText('DM REG01 - Diabetes');
+    expect(screen.queryByText(/rest of your request is kept/)).toBeNull();
     const [url, options] = adminFetch.mock.calls[1];
     expect(url).toBe('/api/systmone-report');
     expect(JSON.parse(options.body)).toEqual({ unit: 'practice', turns: [
-      { text: first, answerTo: null }, { text: 'This financial year', answerTo: 'period' },
+      { text: first, answerTo: null }, { text: 'This financial year', answerTo: 'period', about: 'diabetes' },
     ] });
     expect(button('Download .rpt')).toBeTruthy();
     expect(button('Download full pack')).toBeTruthy();
