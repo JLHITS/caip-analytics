@@ -238,7 +238,7 @@ export function decodeAppointmentTrendRecord(odsCode, packedRecord) {
   };
 }
 
-const summariseBookingWait = (raw) => {
+export const summariseBookingWait = (raw) => {
   if (!raw) return null;
   const sameDay = count(raw.sameDay);
   const oneDay = count(raw.oneDay);
@@ -272,7 +272,7 @@ const summariseBookingWait = (raw) => {
   };
 };
 
-const summariseUrgencyWait = (raw) => {
+export const summariseUrgencyWait = (raw) => {
   if (!raw) return null;
   const counts = Object.fromEntries(
     APPOINTMENT_TREND_LAYOUTS.wait.map((key) => [key, count(raw[key])]),
@@ -298,7 +298,7 @@ const summariseUrgencyWait = (raw) => {
   };
 };
 
-const summariseModes = (raw) => {
+export const summariseModes = (raw) => {
   if (!raw) return null;
   const values = Object.fromEntries(
     APPOINTMENT_TREND_LAYOUTS.appointmentModes.map((key) => [key, count(raw[key])]),
@@ -315,7 +315,7 @@ const summariseModes = (raw) => {
   };
 };
 
-const summariseStaff = (raw) => {
+export const summariseStaff = (raw) => {
   if (!raw) return null;
   const gpAppointments = count(raw.gpAppointments);
   const otherStaffAppointments = count(raw.otherStaffAppointments);
@@ -332,7 +332,7 @@ const summariseStaff = (raw) => {
   };
 };
 
-const summariseStatus = (raw) => {
+export const summariseStatus = (raw) => {
   if (!raw) return null;
   const attended = count(raw.attended);
   const dna = count(raw.dna);
