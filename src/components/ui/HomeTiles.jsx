@@ -137,12 +137,13 @@ export default function HomeTiles({
             );
           })}
           {reportAdmin && (
-            <a className="home-tool" data-tone={reportMaker.tone} href={reportMaker.href}>
+            <div className="home-tool" data-tone={reportMaker.tone}>
               <span className="home-icon"><reportMaker.icon /></span>
               <ArrowUpRight className="home-tool-arrow" size={20} />
-              <span className="home-tool-name">{reportMaker.title}</span>
-              <span className="home-tool-summary">{reportMaker.description} Administrators only.</span>
-            </a>
+              <a className="home-tool-name" href={reportMaker.href} aria-describedby="report-maker-summary">{reportMaker.title}</a>
+              <span id="report-maker-summary" className="home-tool-summary">{reportMaker.description} Administrators only.</span>
+              <GuideLink guide="reportMaker" variant="tool" />
+            </div>
           )}
         </div>
       </section>

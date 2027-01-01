@@ -23,10 +23,13 @@ describe('Report Maker access', () => {
     const { rerender } = render(<HomeTiles disclaimerAccepted />);
     expect(screen.queryByText('SystmOne Report Maker')).toBeNull();
     rerender(<HomeTiles disclaimerAccepted reportAdmin />);
-    const link = screen.getByRole('link', { name: /SystmOne Report Maker/ });
+    const link = screen.getByRole('link', { name: 'SystmOne Report Maker' });
     expect(link.getAttribute('href')).toBe('/systmone-report-maker');
+    const guide = within(link.parentElement).getByRole('link', { name: /SystmOne Report Maker video guide/ });
+    expect(guide.getAttribute('href')).toBe('/guides/systmone-report-maker');
+    expect(link.contains(guide)).toBe(false);
     // It sits in the same grid as the other practice tools, not under a heading of its own.
-    expect(link.parentElement).toBe(screen.getByRole('button', { name: /QOF Compass/ }).parentElement);
+    expect(link.parentElement.parentElement).toBe(screen.getByRole('button', { name: /QOF Compass/ }).parentElement);
     expect(screen.queryByRole('heading', { name: 'Other tools' })).toBeNull();
   });
 

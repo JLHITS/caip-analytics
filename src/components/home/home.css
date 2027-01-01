@@ -389,6 +389,22 @@
 .home-tool-arrow { position: absolute; top: 23px; right: 20px; color: #75859c; transition: transform .25s, color .25s; }
 .home-tool-name { font-size: clamp(17px, 1.35vw, 20px); line-height: 1.22; font-weight: 720; letter-spacing: -.035em; text-wrap: balance; }
 .home-tool-summary { color: var(--muted); font-size: 14px; line-height: 1.5; margin-top: 9px; text-wrap: pretty; }
+/* Keep the whole tile clickable, with a separate link above it for the film. */
+a.home-tool-name::after { content: ''; position: absolute; inset: 0; border-radius: 18px; }
+.home-tool-video {
+  position: relative;
+  grid-column: 2 / 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  width: fit-content;
+  margin-top: 6px;
+  color: #00695f;
+  font-size: 14px;
+  font-weight: 700;
+}
+.home-tool-video:hover span { text-decoration: underline; }
 .home-tool:hover, .home-tool:focus-visible {
   transform: translateY(-4px);
   border-color: color-mix(in srgb, var(--accent) 45%, white);

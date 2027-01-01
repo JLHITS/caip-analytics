@@ -21,6 +21,29 @@
 .guide-intro h1 { font-size: clamp(32px, 4vw, 54px); letter-spacing: -.047em; font-weight: 700; line-height: 1.1; margin: 11px 0; }
 .guide-intro h1 span, .guide-chapters h2 svg, .guide-transcript summary svg:first-child { color: var(--aqua); }
 .guide-intro p:last-child { max-width: 800px; color: #c9daf1; font-size: clamp(16px, 1.6vw, 18px); line-height: 1.5; }
+.guide-formats {
+  display: inline-flex;
+  padding: 4px;
+  margin-top: 18px;
+  border-radius: 12px;
+  background: #142744;
+}
+.guide-formats button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding-inline: 14px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 650;
+  color: #c9daf1;
+}
+.guide-formats button[aria-pressed="true"] { background: var(--aqua); color: var(--night); }
+.guide-formats button[aria-pressed="false"]:hover { color: white; }
+.guide-formats + .guide-layout { margin-top: 16px; }
+.guide-formats + .guide-layout .guide-player { container-type: inline-size; }
 .guide-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(304px, 26%);
@@ -40,7 +63,15 @@
 .guide-player [role="status"] { margin-top: 16px; }
 .guide-actions { gap: 4px 22px; margin-top: 12px; flex-wrap: wrap; }
 .guide-actions :is(a, button) { min-height: 44px; font-size: 14px; font-weight: 600; color: #d5e4f9; }
-.guide-actions a:first-child { color: var(--aqua); }
+.guide-actions a[href$=".mp4"] { color: var(--aqua); }
+@container (max-width: 560px) {
+  .guide-actions {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    justify-items: start;
+  }
+  .guide-actions a[href$=".mp4"] { grid-column: 1 / -1; }
+}
 .guide-actions input { min-width: 0; color: var(--night); border-radius: 5px; padding: 6px; }
 .guide-chapters h2, .guide-transcript summary { font-size: 19px; font-weight: 650; }
 .guide-chapters h2 { padding: 0 12px 13px; }
@@ -94,4 +125,15 @@
   .guide-intro p:last-child { max-width: none; font-size: 16px; }
   .guide-layout { margin-top: 20px; }
   .guide-player video { max-height: calc(100vh - 242px); min-height: 360px; }
+}
+.guide-vertical video:not(:fullscreen) {
+  aspect-ratio: 9/16;
+  width: min(100%, 42svh);
+  margin-inline: auto;
+  min-height: 0;
+  max-height: none;
+}
+@media (min-width: 1061px) {
+  .guide-vertical { grid-template-columns: minmax(320px, 42svh) minmax(304px, 1fr); }
+  .guide-vertical .guide-chapters { max-width: 380px; }
 }

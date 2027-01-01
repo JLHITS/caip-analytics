@@ -12,6 +12,7 @@ const isAdminPage = path === '/admin' || path.startsWith('/admin/')
 const guidePages = {
   [guides.demandCapacity.path]: lazy(() => import('./components/guides/DemandCapacityGuide.jsx')),
   [guides.qofCompass.path]: lazy(() => import('./components/guides/QofCompassGuide.jsx')),
+  [guides.reportMaker.path]: lazy(() => import('./components/guides/ReportMakerGuide.jsx')),
 }
 const guide = Object.values(guides).find(item => item.path === path)
 if (guide) document.title = guide.documentTitle

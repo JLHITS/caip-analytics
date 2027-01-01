@@ -190,6 +190,10 @@
   ],
   "rewrites": [
     {
+      "source": "/guides/systmone-report-maker",
+      "destination": "/guides/systmone-report-maker/index.html"
+    },
+    {
       "source": "/shared/:shareId",
       "destination": "/index.html"
     },

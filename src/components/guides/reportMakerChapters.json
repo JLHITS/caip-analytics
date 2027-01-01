@@ -1,0 +1,38 @@
+[
+  {
+    "time": 0,
+    "title": "From question to draft",
+    "transcript": [
+      "Which patients on your COPD register are 65 or over and still smoke?",
+      "SystmOne Report Maker turns that question into a draft clinical report. It uses your criteria, without accessing patient records."
+    ]
+  },
+  {
+    "time": 18,
+    "title": "Describe the group",
+    "transcript": [
+      "Choose GP practice and leave Active ticked. Type your request, or choose Combined criteria to fill it in. Leave out names and identifying details. Then press send."
+    ]
+  },
+  {
+    "time": 31,
+    "title": "Check the diagram",
+    "transcript": [
+      "Open Generate Report Information to see how the rules fit together. Here, both green branches have to match. The COPD register and current smoking."
+    ]
+  },
+  {
+    "time": 43,
+    "title": "Download the draft",
+    "transcript": [
+      "Download the report file, or get the full pack with the build steps and checks."
+    ]
+  },
+  {
+    "time": 49,
+    "title": "Test in SystmOne",
+    "transcript": [
+      "Import the draft into a test category in SystmOne. Ask a clinician to check who’s included and who’s left out before you use it."
+    ]
+  }
+]

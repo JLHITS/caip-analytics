@@ -1,5 +1,7 @@
 # SystmOne Report Maker
 
+The [64-second video guide](https://caip.app/guides/systmone-report-maker) is public. It demonstrates the Combined criteria example using anonymous data. The guide offers horizontal and vertical MP4 downloads, UK English captions and a transcript. Its link on the administrator’s homepage tile opens in a new tab.
+
 The administrator pilot appears with the other practice tools on the homepage, for signed-in administrators only, and under **Management → Testing** in the admin panel. Visit [/systmone-report-maker](https://caip.app/systmone-report-maker) directly to sign in with Google. The homepage checks an existing session without signing anyone out. The tool rechecks the claim on entry, and each POST requires the server's existing `requireAdmin` verification, including revocation, and a Google sign-in.
 
 ## Production settings

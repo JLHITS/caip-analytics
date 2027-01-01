@@ -12,4 +12,11 @@ export const guides = Object.freeze({
     media: '/videos/qof-compass',
     documentTitle: 'QOF Compass video guide | CAIP Analytics',
   },
+  reportMaker: {
+    name: 'SystmOne Report Maker',
+    path: '/guides/systmone-report-maker',
+    media: '/videos/systmone-report-maker',
+    verticalMedia: '/videos/systmone-report-maker-vertical',
+    documentTitle: 'SystmOne Report Maker video guide | CAIP Analytics',
+  },
 });

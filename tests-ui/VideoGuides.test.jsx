@@ -4,12 +4,18 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import DemandCapacityGuide from '../src/components/guides/DemandCapacityGuide';
 import QofCompassGuide from '../src/components/guides/QofCompassGuide';
+import ReportMakerGuide from '../src/components/guides/ReportMakerGuide';
 import GuideLink from '../src/components/guides/GuideLink';
 import { guides } from '../src/components/guides/paths';
 import demandCapacity from '../src/components/guides/demandCapacityChapters.json';
 import qofCompass from '../src/components/guides/qofCompassChapters.json';
+import reportMaker from '../src/components/guides/reportMakerChapters.json';
 
 const films = [
+  {
+    key: 'reportMaker', Page: ReportMakerGuide, chapters: reportMaker, label: 'SystmOne Report Maker',
+    path: '/guides/systmone-report-maker', spoken: /Which patients on your COPD register/, pick: 'Check the diagram',
+  },
   {
     key: 'demandCapacity', Page: DemandCapacityGuide, chapters: demandCapacity, label: 'National Demand and Capacity',
     path: '/guides/demand-and-capacity', spoken: /Here's an illustrative report/, pick: 'Use CAIP AI Analysis',
@@ -42,7 +48,7 @@ describe.each(films)('$label video guide', film => {
     expect(video.controls).toBe(true);
     expect(video.autoplay).toBe(false);
     const captions = video.querySelector('track[kind="captions"][srclang="en-GB"]');
-    for (const [name, file] of [[/Download MP4/, video], [/Captions/, captions]]) {
+    for (const [name, file] of [[/^Download MP4( · Horizontal)?$/, video], [/Captions/, captions]]) {
       const link = screen.getByRole('link', { name });
       expect(link.hasAttribute('download')).toBe(true);
       expect(link.href).toBe(file.src);
@@ -88,4 +94,28 @@ describe.each(films)('$label video guide', film => {
 it('turns the subtitles on from the start in the QOF Compass film', () => {
   render(<QofCompassGuide />);
   expect(screen.getByLabelText('QOF Compass video guide').querySelector('track').default).toBe(true);
+});
+
+it('keeps both downloads available and resumes the same scene when changing format', async () => {
+  const user = userEvent.setup();
+  render(<ReportMakerGuide />);
+  const video = screen.getByLabelText('SystmOne Report Maker video guide');
+  const { media, verticalMedia } = guides.reportMaker;
+  video.currentTime = 33;
+  video.play = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(video, 'paused', { value: false });
+  await user.click(screen.getByRole('button', { name: 'Vertical' }));
+  video.currentTime = 0;
+  fireEvent.loadedMetadata(video);
+  expect(video.currentTime).toBe(33);
+  expect(video.play).toHaveBeenCalledOnce();
+  expect(video.getAttribute('src')).toBe(verticalMedia + '.mp4');
+  expect(video.getAttribute('poster')).toBe(verticalMedia + '.jpg');
+  expect(video.querySelector('track').getAttribute('src')).toBe(media + '.en-GB.vtt');
+  for (const [format, base] of [['Horizontal', media], ['Vertical', verticalMedia]]) {
+    const link = screen.getByRole('link', { name: new RegExp(format) });
+    expect(link.hasAttribute('download')).toBe(true);
+    expect(link.getAttribute('href')).toBe(base + '.mp4');
+    for (const ext of ['.jpg', '.mp4']) expect(fs.statSync('public' + base + ext).size).toBeGreaterThan(1000);
+  }
 });

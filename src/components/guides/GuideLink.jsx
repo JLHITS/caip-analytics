@@ -1,7 +1,7 @@
 import { CirclePlay } from 'lucide-react';
 import { guides } from './paths';
 
-const CLASSES = { header: 'dc-video', home: 'home-video' };
+const CLASSES = { header: 'dc-video', home: 'home-video', tool: 'home-tool-video' };
 
 /** Opens in a new tab, so the figures someone is looking at stay where they are. */
 export default function GuideLink({ guide, variant = 'header' }) {
