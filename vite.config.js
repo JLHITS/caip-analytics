@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { execSync } from 'child_process';
 import process from 'node:process';
 import packageJson from './package.json';
+import { localApi } from './scripts/lib/localApi.js';
 
 // 1. Get the version from package.json
 const version = packageJson.version;
@@ -32,7 +33,7 @@ const buildDate = new Date().toLocaleDateString('en-GB', {
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), ...(process.env.VITEST ? [] : [localApi()])],
   // Give link previews a title and cover even when the crawler doesn't run JS.
   build: {
     rollupOptions: { input: ['index.html', 'guides/systmone-report-maker/index.html'] },

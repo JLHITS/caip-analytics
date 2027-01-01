@@ -8,6 +8,8 @@
   },
   "scripts": {
     "dev": "vite",
+    "db:migrate": "node scripts/migrate-database.js",
+    "national": "node scripts/national-data.js",
     "preprocess": "node scripts/preprocess-data.js --datasets=all --verify",
     "preprocess:appointments": "node scripts/preprocess-data.js --datasets=appointments --verify",
     "verify:data": "node scripts/verify-data-artifacts.js --datasets=all",

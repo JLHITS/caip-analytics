@@ -36,7 +36,7 @@ CREATE TABLE national.dataset_months (
   source_bytes bigint NOT NULL,
   index_entry json,
   imported_at timestamptz NOT NULL DEFAULT now(),
-  published_at timestamptz,
+  imported_by text NOT NULL,
   PRIMARY KEY (dataset, month),
   CONSTRAINT dataset_months_dataset_known CHECK (
     dataset IN ('appointments', 'telephony', 'online-consultations', 'workforce', 'population')
@@ -45,7 +45,7 @@ CREATE TABLE national.dataset_months (
 );
 COMMENT ON COLUMN national.dataset_months.national_totals IS 'The England figures as published. json, not jsonb, because field order is part of the published file.';
 COMMENT ON COLUMN national.dataset_months.index_entry IS 'This month as it appears in the published index: its files, sizes and hashes.';
-COMMENT ON COLUMN national.dataset_months.published_at IS 'Null while a month is imported but not yet on the dashboards.';
+COMMENT ON TABLE national.dataset_months IS 'Every month held. The dashboards show those up to the latest month of the current release.';
 
 -- Appointments in General Practice: counts from Tables 1, 2a, 2d, 2e, 3a, 4, 5, 6.
 -- Percentages are worked out from the counts and are not stored. A practice missing
@@ -120,7 +120,7 @@ CREATE TABLE national.appointments (
   non_urgent_published_within_14_days_pct double precision,
   PRIMARY KEY (ods_code, month)
 );
-COMMENT ON COLUMN national.appointments.position IS 'Row order in the NHS England file.';
+COMMENT ON COLUMN national.appointments.position IS 'Order of practices in the published file.';
 COMMENT ON COLUMN national.appointments.urgent_same_day IS 'Table 2d, published from June 2026; null before then.';
 COMMENT ON COLUMN national.appointments.non_urgent_same_day IS 'Table 2e, published from June 2026; null before then.';
 CREATE INDEX appointments_by_month ON national.appointments (month, position);
@@ -267,6 +267,36 @@ CREATE TABLE national.population (
 );
 CREATE INDEX population_by_month ON national.population (month);
 
+-- Quality and Outcomes Framework: one release a year, so indicators come and go.
+-- They are kept as a document keyed by indicator code for that reason.
+CREATE TABLE national.qof_years (
+  year text PRIMARY KEY,
+  details json NOT NULL,
+  imported_at timestamptz NOT NULL DEFAULT now(),
+  imported_by text NOT NULL
+);
+COMMENT ON COLUMN national.qof_years.details IS 'Publisher, source file and the points available for each indicator.';
+
+CREATE TABLE national.qof_results (
+  ods_code text NOT NULL,
+  year text NOT NULL REFERENCES national.qof_years (year) ON DELETE CASCADE,
+  sub_icb_code text NOT NULL,
+  list_size integer NOT NULL,
+  registers jsonb NOT NULL,
+  cohorts jsonb NOT NULL,
+  indicators jsonb NOT NULL,
+  PRIMARY KEY (ods_code, year)
+);
+COMMENT ON COLUMN national.qof_results.registers IS 'Patients on each disease register.';
+COMMENT ON COLUMN national.qof_results.cohorts IS 'Patients in the age group each register is measured against.';
+COMMENT ON COLUMN national.qof_results.indicators IS 'Indicator code to [numerator, denominator, personalised care adjustments, points].';
+
+CREATE TABLE national.practice_deprivation (
+  ods_code text PRIMARY KEY,
+  imd_score double precision NOT NULL,
+  edition text NOT NULL
+);
+
 -- Published files --------------------------------------------------------------
 
 -- The JSON the dashboards download. A file never changes: its name carries the
@@ -287,22 +317,29 @@ COMMENT ON COLUMN national.files.content IS 'Brotli-compressed JSON.';
 ALTER TABLE national.files ALTER COLUMN content SET STORAGE EXTERNAL;
 CREATE INDEX files_by_dataset ON national.files (dataset, month);
 
--- Each publication of a dataset is one index listing its files. Going back to an
--- earlier release is a matter of making it the current one again.
+-- A release is what the dashboards show: one index for each dataset, listing its
+-- files. Every dataset changes over together, and going back is a matter of making
+-- an earlier release the current one again.
 CREATE TABLE national.releases (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  latest_month date NOT NULL,
+  note text NOT NULL DEFAULT '',
+  published_at timestamptz NOT NULL DEFAULT now(),
+  published_by text NOT NULL,
+  is_current boolean NOT NULL DEFAULT false
+);
+CREATE UNIQUE INDEX releases_one_current ON national.releases (is_current) WHERE is_current;
+
+CREATE TABLE national.release_indexes (
+  release_id bigint NOT NULL REFERENCES national.releases (id) ON DELETE CASCADE,
   dataset text NOT NULL,
   latest text NOT NULL,
   index_json text NOT NULL,
   index_sha256 text NOT NULL,
   manifest_entry json NOT NULL,
-  published_at timestamptz NOT NULL DEFAULT now(),
-  published_by text NOT NULL,
-  is_current boolean NOT NULL DEFAULT false
+  PRIMARY KEY (release_id, dataset)
 );
-COMMENT ON COLUMN national.releases.latest IS 'Newest period in the release: 2026-10 for months, 2025-26 for QOF years.';
-CREATE UNIQUE INDEX releases_one_current ON national.releases (dataset) WHERE is_current;
-CREATE INDEX releases_by_dataset ON national.releases (dataset, published_at DESC);
+COMMENT ON COLUMN national.release_indexes.latest IS 'Newest period: 2026-10 for monthly datasets, 2025-26 for QOF.';
 
 -- Fetching new months ------------------------------------------------------------
 

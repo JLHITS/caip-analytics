@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# The database `npm run dev` keeps on this computer
+.pglite
+
 # Environment variables
 .env
 .env.local

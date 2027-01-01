@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { insertRows } from '../api/_lib/db/bulkInsert.js';
+import { DatabaseNotConfiguredError, createNeonDatabase, databaseUrl } from '../api/_lib/db/client.js';
+import { appliedMigrations, migrate, prepareMigrations } from '../api/_lib/db/migrate.js';
+import { readMigrationFiles } from '../scripts/migrate-database.js';
+import { createPgliteDatabase } from '../scripts/lib/localDatabase.js';
+import { createTestDatabase } from './helpers/testDatabase.js';
+
+test('the migrations build the whole schema, once', async () => {
+  const db = await createPgliteDatabase();
+  const files = readMigrationFiles();
+  assert.deepEqual(await appliedMigrations(db), []);
+  assert.equal((await migrate(db, files)).length, files.length);
+  assert.deepEqual(await migrate(db, files), []);
+
+  const { rows } = await db.query(`
+    SELECT table_schema || '.' || table_name AS name FROM information_schema.tables
+    WHERE table_schema IN ('app', 'national') ORDER BY 1
+  `);
+  const names = rows.map((row) => row.name);
+  for (const expected of ['app.users', 'app.sessions', 'national.appointments', 'national.releases']) {
+    assert.ok(names.includes(expected), `${expected} is missing`);
+  }
+});
+
+test('a migration that has already run cannot be edited, skipped or misnumbered', async () => {
+  const db = await createPgliteDatabase();
+  const first = { fileName: '0001_first.sql', sql: 'CREATE TABLE one (id integer);' };
+  await migrate(db, [first]);
+  await assert.rejects(migrate(db, [{ ...first, sql: 'CREATE TABLE two (id integer);' }]), /has changed since it was applied/);
+  await assert.rejects(migrate(db, []), /which this code does not/);
+  assert.throws(() => prepareMigrations([first, { fileName: '0003_third.sql', sql: '' }]), /without gaps/);
+  assert.throws(() => prepareMigrations([{ fileName: 'first.sql', sql: '' }]), /must look like/);
+});
+
+test('a migration that fails leaves nothing behind', async () => {
+  const db = await createPgliteDatabase();
+  const broken = { fileName: '0001_broken.sql', sql: 'CREATE TABLE half (id integer); SELECT nothing FROM nowhere;' };
+  await assert.rejects(migrate(db, [broken]));
+  const { rows: [{ found }] } = await db.query("SELECT to_regclass('half') IS NOT NULL AS found");
+  assert.equal(found, false);
+  assert.deepEqual(await appliedMigrations(db), []);
+});
+
+test('values arrive as the types the code expects', async () => {
+  const db = await createPgliteDatabase();
+  const { rows: [row] } = await db.query(`
+    SELECT 9007199254740991::bigint AS count, 12.5::numeric AS amount, 0.1::double precision AS share,
+           DATE '2026-07-01' AS month, now() AS moment, ARRAY['a', 'b'] AS names, '{"b":1,"a":2}'::json AS document
+  `);
+  assert.equal(row.count, 9007199254740991);
+  assert.equal(row.amount, 12.5);
+  assert.equal(row.share, 0.1);
+  assert.equal(row.month, '2026-07-01');
+  assert.ok(row.moment instanceof Date);
+  assert.deepEqual(row.names, ['a', 'b']);
+  assert.equal(JSON.stringify(row.document), '{"b":1,"a":2}');
+});
+
+test('thousands of rows go in exactly, including blanks and lists', async () => {
+  const db = await createPgliteDatabase();
+  await db.exec('CREATE TABLE sample (id integer, share double precision, name text, tags text[]);');
+  const columns = [
+    { name: 'id', type: 'integer' }, { name: 'share', type: 'double precision' },
+    { name: 'name', type: 'text' }, { name: 'tags', type: 'text[]' },
+  ];
+  const rows = Array.from({ length: 6000 }, (_, index) => [
+    index, index % 5 === 0 ? null : index / 7, index % 3 === 0 ? null : `O'Brien, "${index}" {NULL}`, index % 2 ? [] : ['x, y', `"${index}"`],
+  ]);
+  assert.equal(await insertRows(db, 'sample', columns, rows), rows.length);
+  const { rows: saved } = await db.query('SELECT id, share, name, tags FROM sample ORDER BY id', [], { arrayMode: true });
+  assert.deepEqual(saved, rows);
+});
+
+test('the owner is the only owner, and only NHS.net addresses can have accounts', async () => {
+  const db = await createTestDatabase();
+  const { rows } = await db.query("SELECT email FROM app.users WHERE role = 'owner'");
+  assert.deepEqual(rows, [{ email: 'jason.gomez@nhs.net' }]);
+  const add = (email, role = 'user') => db.query('INSERT INTO app.users (email, role) VALUES ($1, $2)', [email, role]);
+  await assert.rejects(add('someone.else@nhs.net', 'owner'), /users_single_owner/);
+  await assert.rejects(add('someone@gmail.com'), /users_email_nhs_net/);
+  await assert.rejects(add('someone@nhs.net.example.com'), /users_email_nhs_net/);
+  await assert.rejects(add('Someone@nhs.net'), /users_email_nhs_net/);
+  await assert.rejects(db.query("UPDATE app.users SET blocked_at = now() WHERE role = 'owner'"), /users_owner_never_blocked/);
+  await add('someone@nhs.net');
+});
+
+test('the connection string comes from either name Vercel uses', () => {
+  assert.equal(databaseUrl({ DATABASE_URL: 'one', POSTGRES_URL: 'two' }), 'one');
+  assert.equal(databaseUrl({ POSTGRES_URL: 'two' }), 'two');
+  assert.equal(databaseUrl({}), '');
+  assert.throws(() => createNeonDatabase(''), DatabaseNotConfiguredError);
+});
