@@ -200,6 +200,32 @@ function unsubscribeFooter({ appUrl, unsubscribeToken, email }) {
 <a href="${appUrl}" style="color:${BRAND.slate500};text-decoration:underline;">Open the app</a>`;
 }
 
+/* ----------------------------- Sign-in code ----------------------------- */
+
+/** The code is the only thing to act on: no button or link to sign in with. */
+export function signInCodeEmail({ appUrl, code, minutes }) {
+  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
+  const body = `
+    <h1 style="margin:0 0 12px 0;font-size:24px;line-height:1.3;font-weight:700;color:${BRAND.slate900};">Your sign-in code</h1>
+    <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:${BRAND.slate700};">
+      Enter this code on caip.app to sign in. It works once and lasts ${minutes} minutes.
+    </p>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:${BRAND.slate50};border:1px solid ${BRAND.slate200};border-radius:10px;margin:0 0 24px 0;">
+      <tr>
+        <td align="center" style="padding:20px 18px;font-family:Consolas,Menlo,monospace;font-size:34px;font-weight:700;letter-spacing:6px;color:${BRAND.slate900};">${spaced}</td>
+      </tr>
+    </table>
+    <p style="margin:0;font-size:13px;line-height:1.6;color:${BRAND.slate500};">
+      Never share this code. We will never ask you for it. If you did not ask to sign in, you can ignore this email.
+    </p>
+  `;
+  return {
+    subject: `${spaced} is your CAIP sign-in code`,
+    html: layout({ previewText: `Your code is ${spaced}. It lasts ${minutes} minutes.`, bodyHtml: body, accentColor: BRAND.blue, appUrl }),
+    text: `Your CAIP sign-in code is ${spaced}\n\nEnter it on caip.app to sign in. It works once and lasts ${minutes} minutes.\n\nNever share this code. If you did not ask to sign in, you can ignore this email.`,
+  };
+}
+
 /* ----------------------------- Verification ----------------------------- */
 
 export function verificationEmail({ appUrl, verificationToken, summary }) {

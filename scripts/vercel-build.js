@@ -1,0 +1,25 @@
+// What Vercel runs for every deployment (see buildCommand in vercel.json).
+//
+// A production deployment first brings the database up to date, so new code
+// never meets an old schema. The site that is already live keeps running while
+// this happens, so a migration must not remove anything that version still uses.
+//
+// Preview deployments share the production database, so they leave it alone.
+
+import { spawnSync } from 'node:child_process';
+import process from 'node:process';
+import { databaseUrl } from '../api/_lib/db/client.js';
+
+const run = (command, args) => {
+  const { status } = spawnSync(command, args, { stdio: 'inherit' });
+  if (status !== 0) process.exit(status || 1);
+};
+
+if (process.env.VERCEL_ENV === 'production') {
+  if (!databaseUrl()) {
+    console.error('DATABASE_URL is missing. Connect the Neon database to this project in Vercel → Storage.');
+    process.exit(1);
+  }
+  run(process.execPath, ['scripts/migrate-database.js']);
+}
+run('npm', ['run', 'build']);

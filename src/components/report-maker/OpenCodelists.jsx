@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, Library, LoaderCircle, Plus, X } from 'lucide-react';
-import { adminFetch } from '../../firebase/adminAuth';
+import { adminFetch } from '../../utils/account.js';
 import SelectionActions from './SelectionActions';
 
 const batch = 50;
@@ -106,10 +106,9 @@ export default function OpenCodelists({ attach, close, onExpired }) {
       if (!response.ok) { setError(result.error || 'Unable to load this list.'); return; }
       if (version) setList(result.list);
       else setLists(result.lists);
-    } catch (err) {
+    } catch {
       if (controller.signal.aborted) return;
-      if (err.code?.startsWith('admin-auth/')) onExpired();
-      else setError('Cannot load OpenCodelists. Please try again.');
+      setError('Cannot load OpenCodelists. Please try again.');
     } finally {
       if (active.current === controller) {
         active.current = null;

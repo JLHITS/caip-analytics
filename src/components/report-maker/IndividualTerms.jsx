@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, CircleAlert, ListChecks, LoaderCircle, Search, X } from 'lucide-react';
-import { adminFetch } from '../../firebase/adminAuth';
+import { adminFetch } from '../../utils/account.js';
 import { inputWarning } from '../../utils/reportRequest';
 
 import SelectionActions from './SelectionActions';
@@ -75,10 +75,9 @@ function Choice({ item, value, change, onExpired, manual, searching }) {
         name: nextName, edition: data.edition });
       setResults(data);
       setQuery('');
-    } catch (err) {
+    } catch {
       if (controller.signal.aborted) return;
-      if (err.code?.startsWith('admin-auth/')) onExpired();
-      else setError('Search could not finish. Please try again.');
+      setError('Search could not finish. Please try again.');
     } finally {
       if (!controller.signal.aborted) {
         setBusy(false);

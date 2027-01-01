@@ -50,7 +50,7 @@ import AboutModal from './components/modals/AboutModal';
 import Toast from './components/ui/Toast';
 import ImportButton from './components/ui/ImportButton';
 import PracticeLookup from './components/ui/PracticeLookup';
-import { watchAdminSession } from './firebase/adminAuth';
+import { useAccount } from './components/account/useAccount.js';
 import HomePage from './components/home/HomePage';
 import Brand from './components/home/Brand';
 import { SiteHeader, SiteFooter } from './components/home/SiteChrome';
@@ -179,9 +179,7 @@ ChartJS.register(
 );
 
 export default function App() {
-  const [reportAdmin, setReportAdmin] = useState(false);
-  useEffect(() => watchAdminSession(({ user }) => setReportAdmin(Boolean(user)),
-    { passive: true, googleOnly: true }), []);
+  const reportAdmin = Boolean(useAccount()?.isAdmin);
 
   // Application state management
   const [config, setConfig] = useState({

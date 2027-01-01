@@ -3,7 +3,7 @@ import {
   Activity, CheckCircle2, Clock3, Download, Eye, MessageSquare,
   RefreshCw, ShieldAlert, ThumbsDown, ThumbsUp, UserCheck, Users, XCircle,
 } from 'lucide-react';
-import { adminFetch } from '../../firebase/adminAuth.js';
+import { adminFetch } from '../../utils/account.js';
 import { summarisePracticeAccessAnalytics } from '../../utils/practiceAccessAdminAnalytics.js';
 import { inAnalyticsRange, resolveAnalyticsRange } from '../../utils/adminDashboardAnalytics.js';
 

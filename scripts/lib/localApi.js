@@ -85,15 +85,15 @@ export function resolveFunction(url, rewrites) {
   return name ? { name, query: Object.fromEntries(target.searchParams) } : null;
 }
 
-async function openLocalDatabase(root) {
-  const [{ useDatabase }, { migrate }, { readMigrationFiles }, { openDatabase }] = await Promise.all([
-    import('../../api/_lib/db/client.js'),
-    import('../../api/_lib/db/migrate.js'),
-    import('../migrate-database.js'),
-    import('./localDatabase.js'),
+async function openLocalDatabase(root, load) {
+  const [{ setDatabase }, { migrate }, { readMigrationFiles }, { openDatabase }] = await Promise.all([
+    load('api/_lib/db/client.js'),
+    load('api/_lib/db/migrate.js'),
+    load('scripts/migrate-database.js'),
+    load('scripts/lib/localDatabase.js'),
   ]);
   const url = process.env.DATABASE_URL || `pglite:${join(root, '.pglite')}`;
-  const db = useDatabase(await openDatabase(url));
+  const db = setDatabase(await openDatabase(url));
   // A shared database is migrated by its own deployment, never from here.
   if (db.kind !== 'neon') await migrate(db, readMigrationFiles(), { log: console.log });
   console.log(db.kind === 'pglite' ? 'Using the database in .pglite' : `Using the ${db.kind} database in DATABASE_URL`);
@@ -102,6 +102,9 @@ async function openLocalDatabase(root) {
 function createMiddleware(root) {
   process.env.EMAIL_LOG_ONLY ||= '1';
   const rewrites = functionRewrites(JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')));
+  // By file address, because Vite bundles its own copy of anything this file
+  // names directly, and the functions would not share that copy's database.
+  const load = (file) => import(pathToFileURL(join(root, file)).href);
   let ready = null;
 
   return async (req, res, next) => {
@@ -111,14 +114,14 @@ function createMiddleware(root) {
 
     addResponseHelpers(res);
     try {
-      ready ||= openLocalDatabase(root);
+      ready ||= openLocalDatabase(root, load);
       await ready;
       const raw = await readBody(req);
       if (!raw) return res.status(413).json({ error: 'That is too large to send in one request.' });
       req.query = target.query;
       req.cookies = parseCookies(req.headers.cookie);
       req.body = parseBody(raw, String(req.headers['content-type'] || ''));
-      const { default: handler } = await import(pathToFileURL(file).href);
+      const { default: handler } = await load(`api/${target.name}.js`);
       await handler(req, res);
     } catch (error) {
       console.error(`/api/${target.name} failed:`, error);

@@ -1,4 +1,4 @@
-import { requireAdmin } from './_lib/requireAdmin.js';
+import { requireAdmin } from './_lib/auth/guards.js';
 import {
   listVerifiedSubscribers,
   logDispatch,
@@ -29,7 +29,7 @@ export default async function handler(req, res) {
   }
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const triggeredBy = admin.email || admin.uid;
+  const triggeredBy = admin.email;
 
   const { month, dryRun = false } = req.body || {};
 

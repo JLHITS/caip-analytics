@@ -16,7 +16,7 @@ vi.mock('../src/utils/caipAnalysisStorage', () => ({
   listPracticeUsage: mocks.practices,
   getLifetimeStats: mocks.lifetime,
 }));
-vi.mock('../src/firebase/adminAuth.js', () => ({ adminFetch: mocks.adminFetch }));
+vi.mock('../src/utils/account.js', () => ({ adminFetch: mocks.adminFetch }));
 vi.mock('react-chartjs-2', () => ({
   Bar: ({ data, 'aria-label': label }) => (
     <div role="img" aria-label={label} data-chart={JSON.stringify(data)} />

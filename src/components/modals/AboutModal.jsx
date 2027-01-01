@@ -1,6 +1,6 @@
 import SiteDialogHeading from './SiteDialogHeading';
 import React from 'react';
-import { Info, ExternalLink, Clock, Coffee, Shield, Sparkles, Mail } from 'lucide-react';
+import { Info, ExternalLink, Clock, Coffee, Sparkles, Mail } from 'lucide-react';
 import { trackCoffeeClick } from '../../firebase/config';
 import SubscribeButton from '../ui/SubscribeButton';
 
@@ -151,14 +151,7 @@ const AboutModal = ({ isOpen, onClose, onOpenFeedback, timesUsed = 0, caipAnalys
           </div>
         </div>
 
-        <div className="flex items-center justify-between mt-6">
-          <a
-            href="/admin"
-            className="text-xs text-slate-300 hover:text-slate-500 transition-colors flex items-center gap-1"
-          >
-            <Shield size={10} />
-            Admin
-          </a>
+        <div className="flex justify-end mt-6">
           <button
             onClick={onClose}
             className="px-5 py-2.5 bg-[#112748] hover:bg-[#1a4068] text-white font-bold rounded-full transition-colors shadow-sm"

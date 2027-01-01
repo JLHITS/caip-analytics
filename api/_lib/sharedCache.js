@@ -15,7 +15,7 @@ const DAY = 24 * 60 * 60;
 let override = null;
 
 /** Tests supply their own cache. */
-export function useSharedCache(cache) {
+export function setSharedCache(cache) {
   override = cache;
 }
 

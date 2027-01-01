@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowRight, Check, ChevronDown, Code2, Copy, Download, FileCode2, Layers, Loader2, MessageSquareText, Sparkles, X } from 'lucide-react';
-import { adminFetch } from '../../firebase/adminAuth.js';
+import { adminFetch } from '../../utils/account.js';
 import QofCodingDetails from './QofCodingDetails.jsx';
 
 const EXAMPLES = [

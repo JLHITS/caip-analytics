@@ -1,5 +1,5 @@
 import process from 'node:process';
-import { requireAdmin } from './_lib/requireAdmin.js';
+import { requireAdmin } from './_lib/auth/guards.js';
 import { getAdminDb } from './_lib/firebaseAdmin.js';
 import { cancelSubscription } from './_lib/caipScheduleStore.js';
 import { MAX_POPULAR_PRACTICES, SchedulerError, createCaipScheduler } from './_lib/caipScheduler.js';
@@ -35,7 +35,7 @@ export function createCaipAdminHandler({
     const admin = await authenticate(req, res);
     if (!admin) return;
     res.setHeader('Cache-Control', 'private, no-store');
-    const triggeredBy = admin.email || admin.uid || 'admin';
+    const triggeredBy = admin.email;
 
     try {
       if (req.method === 'GET') {

@@ -1,5 +1,5 @@
 import process from 'node:process';
-import { requireAdmin } from './_lib/requireAdmin.js';
+import { requireAdmin } from './_lib/auth/guards.js';
 import { decisionSchema, MODEL, modelRequest, requestSchema, variantRequest } from './_lib/reportMaker/planner.js';
 import { firstQuestion, fromRequest, question } from './_lib/reportMaker/questions.js';
 import {
@@ -66,7 +66,6 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
     }
     const admin = await authenticate(req, res);
     if (!admin) return;
-    if (admin.firebase?.sign_in_provider !== 'google.com') return error(403, 'Please use your approved Google administrator account.');
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return error(415, 'Send a JSON request.');
     if (Number(req.headers['content-length']) > 32000) return error(413, 'Please shorten the report request.');
     let body;
@@ -80,7 +79,7 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
     if (body?.lookup === 'terms') {
       const query = termLookup.safeParse(body);
       if (!query.success) return error(400, 'Use a short clinical term or code without personal details.');
-      if (!allow('terms:' + admin.uid)) return error(429, 'Please wait a minute before another code search.');
+      if (!allow('terms:' + admin.id)) return error(429, 'Please wait a minute before another code search.');
       try {
         const index = await dictionary();
         const { query: term, expand } = query.data;
@@ -111,7 +110,7 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
     if (body?.lookup !== undefined) {
       const lookup = lookupSchema.safeParse(body);
       if (!lookup.success) return error(400, 'Choose a published CTV3 version.');
-      if (!allow(admin.uid)) return error(429, 'Please wait a minute before looking up another list.');
+      if (!allow(admin.id)) return error(429, 'Please wait a minute before looking up another list.');
       try {
         return res.status(200).json(await lists.browse(lookup.data));
       } catch (err) {
@@ -139,7 +138,7 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
       return error(503, 'The practice import environment is not configured. Please contact the CAIP administrator.');
     }
     if (!key) return error(503, 'The CAIP OpenAI connection is unavailable.');
-    if (!allow(admin.uid)) return error(429, 'Please wait a minute before requesting another report.');
+    if (!allow(admin.id)) return error(429, 'Please wait a minute before requesting another report.');
 
     const { confirm, ...request } = parsed.data;
     const signingKey = env.REPORT_REVIEW_SECRET || key;
@@ -159,7 +158,7 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
     try {
       let decision;
       if (confirm) {
-        decision = decisionSchema.parse({ decision: readReview(signingKey, admin.uid, request, confirm.ticket) }).decision;
+        decision = decisionSchema.parse({ decision: readReview(signingKey, admin.id, request, confirm.ticket) }).decision;
       } else {
         const response = await fetchImpl('https://api.openai.com/v1/responses', {
           method: 'POST',
@@ -207,7 +206,7 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
         // Search suggestions never need to travel in the confirmation ticket.
         for (const term of lookups) term.variants = [];
         logger.info?.('Report code review', { count: items.length, available: !!index });
-        return res.status(200).json({ review: { ticket: signReview(signingKey, admin.uid, request, decision), items }, usage });
+        return res.status(200).json({ review: { ticket: signReview(signingKey, admin.id, request, decision), items }, usage });
       }
       if (confirm && groups.length !== confirm.picks.length) return error(400, 'Review every code group before building.');
       const selections = new Map();

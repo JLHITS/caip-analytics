@@ -83,7 +83,8 @@
 }
 #home-navigation :is(a, button) { padding-block: 12px; transition: color .2s; }
 #home-navigation :is(a, button):hover { color: var(--aqua); }
-.home-feedback { margin-left: auto; margin-right: 6px; gap: 8px; }
+.home-feedback { margin-left: auto; gap: 8px; }
+.home-account { display: flex; align-items: center; gap: 8px; margin-right: 6px; white-space: nowrap; }
 .home-nav-toggle { display: none; }
 .caip-shell .home-mail, .home-runner {
   display: inline-flex;

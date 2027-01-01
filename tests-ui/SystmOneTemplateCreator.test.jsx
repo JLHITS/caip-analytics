@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import SystmOneTemplateCreator from '../src/components/admin/SystmOneTemplateCreator.jsx';
 
 const mocks = vi.hoisted(() => ({ adminFetch: vi.fn() }));
-vi.mock('../src/firebase/adminAuth.js', () => ({ adminFetch: mocks.adminFetch }));
+vi.mock('../src/utils/account.js', () => ({ adminFetch: mocks.adminFetch }));
 const template = {
   name: 'Asthma review', summary: 'A structured draft for review', category: 'Respiratory',
   fieldCount: 1, width: 980, filename: 'SystmOneTemplates Asthma review.xml', xml: 'ID:123          \n<?xml version="1.0"?><SystmOneTemplates/>',

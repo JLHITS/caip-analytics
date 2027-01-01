@@ -1,8 +1,8 @@
 // A real Postgres in memory for each test file, with the real migrations.
 
-import { useDatabase } from '../../api/_lib/db/client.js';
+import { setDatabase } from '../../api/_lib/db/client.js';
 import { migrate } from '../../api/_lib/db/migrate.js';
-import { useSharedCache } from '../../api/_lib/sharedCache.js';
+import { setSharedCache } from '../../api/_lib/sharedCache.js';
 import { readMigrationFiles } from '../../scripts/migrate-database.js';
 import { createPgliteDatabase } from '../../scripts/lib/localDatabase.js';
 
@@ -21,8 +21,8 @@ export function createMemoryCache() {
 export async function createTestDatabase() {
   const db = await createPgliteDatabase();
   await migrate(db, readMigrationFiles());
-  useDatabase(db);
+  setDatabase(db);
   const cache = createMemoryCache();
-  useSharedCache(cache);
+  setSharedCache(cache);
   return Object.assign(db, { cache });
 }

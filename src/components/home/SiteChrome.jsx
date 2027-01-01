@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Gamepad2, Heart, Menu, MessageSquare, X } from 'lucide-react';
+import AccountButton from '../account/AccountButton';
 import SubscribeButton from '../ui/SubscribeButton';
 import rushcliffeLogo from '../../assets/rushcliffe.png';
 import nottsWestLogo from '../../assets/nottswest.png';
@@ -59,6 +60,7 @@ export function SiteHeader({ onLearnMore, onOpenFeedback, onPlay, onHome, chase 
           <button type="button" className="home-feedback" onClick={onOpenFeedback}>
             <MessageSquare size={16} /> Feedback
           </button>
+          <AccountButton className="home-account" />
         </nav>
         <button type="button" className="home-runner" ref={runner} onClick={() => { setExpanded(false); onPlay?.(); }}
           aria-label="Play Surgery Runner 3D" title="Play Surgery Runner 3D">

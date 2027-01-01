@@ -6,7 +6,7 @@ import {
 import IndividualTerms from './IndividualTerms';
 import OpenCodelists, { AttachedList } from './OpenCodelists';
 import ReportInformation from './ReportInformation';
-import { adminFetch } from '../../firebase/adminAuth';
+import { adminFetch } from '../../utils/account.js';
 import { inputWarning, registrationStatuses } from '../../utils/reportRequest';
 
 const examples = [
@@ -176,10 +176,9 @@ export default function ReportChat({ onExpired }) {
       setHistory([...history, { turn, ask: data.ask, about: data.about, reply: data.question || data.report.summary }]);
       setReport(data.report || null);
       setDraft('');
-    } catch (err) {
+    } catch {
       if (controller.signal.aborted) return;
-      if (err.code?.startsWith('admin-auth/')) onExpired();
-      else setError('The report service could not be reached. Your draft is still here. Please try again.');
+      setError('The report service could not be reached. Your draft is still here. Please try again.');
     } finally {
       if (active.current === controller) {
         active.current = null;

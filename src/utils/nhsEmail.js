@@ -58,6 +58,18 @@ export function isNhsNetOrUkEmail(value) {
   return NHS_NET_OR_UK_EMAIL_PATTERN.test(email);
 }
 
+// Accounts are for NHSmail only. Plus addressing is refused so that one mailbox
+// can only ever have one account.
+export const NHS_NET_EMAIL_PATTERN = /^[a-z0-9](?:[a-z0-9._'-]*[a-z0-9])?@nhs\.net$/i;
+
+export const NHS_NET_EMAIL_ERROR = 'Enter your NHS.net email address, such as name@nhs.net.';
+
+/** True when `value` is a single @nhs.net mailbox. */
+export function isNhsNetEmail(value) {
+  const email = String(value ?? '').trim();
+  return email.length <= MAX_EMAIL_LENGTH && NHS_NET_EMAIL_PATTERN.test(email);
+}
+
 export default {
   NHS_EMAIL_PATTERN,
   NHS_EMAIL_ERROR,
@@ -67,4 +79,7 @@ export default {
   NHS_NET_OR_UK_EMAIL_PATTERN,
   NHS_NET_OR_UK_EMAIL_ERROR,
   isNhsNetOrUkEmail,
+  NHS_NET_EMAIL_PATTERN,
+  NHS_NET_EMAIL_ERROR,
+  isNhsNetEmail,
 };

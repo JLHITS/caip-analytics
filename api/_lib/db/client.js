@@ -106,7 +106,7 @@ export function getDb() {
 }
 
 /** Point the process at another database: tests, the dev server and scripts. */
-export function useDatabase(database) {
+export function setDatabase(database) {
   current = database;
   return database;
 }

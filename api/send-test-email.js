@@ -1,4 +1,4 @@
-import { requireAdmin } from './_lib/requireAdmin.js';
+import { requireAdmin } from './_lib/auth/guards.js';
 import { getAppUrl, sendEmail } from './_lib/sendEmail.js';
 import {
   verificationEmail,

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import CachedAnalysisMonths from '../src/components/admin/CachedAnalysisMonths.jsx';
 
 const mocks = vi.hoisted(() => ({ adminFetch: vi.fn() }));
-vi.mock('../src/firebase/adminAuth.js', () => ({ adminFetch: mocks.adminFetch }));
+vi.mock('../src/utils/account.js', () => ({ adminFetch: mocks.adminFetch }));
 
 const reply = (data, ok = true) => Promise.resolve({ ok, status: ok ? 200 : 400, json: async () => data });
 

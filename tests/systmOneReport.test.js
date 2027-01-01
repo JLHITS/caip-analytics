@@ -12,14 +12,14 @@ import { makePlan } from '../api/_lib/reportMaker/plan.js';
 import { asks, question, questionKeys } from '../api/_lib/reportMaker/questions.js';
 import { statedDates } from '../api/_lib/reportMaker/dates.js';
 
-const admin = { admin: true, uid: 'example', firebase: { sign_in_provider: 'google.com' } };
+const admin = { id: 'example', email: 'admin@nhs.net', isAdmin: true };
 const env = { OPENAI_KEY: 'test-only', SYSTMONE_SOURCE_ADDRESS: '192.0.2.10', VERCEL_ENV: 'production' };
 const request = (text = 'QOF diabetes register', unit = 'practice') => ({ unit, turns: [{ text, answerTo: null }] });
 const diabetes = { register: 'DM_REG' };
 const decision = { minAge: null, maxAge: null, sex: null, allOf: [[diabetes]], excludeAny: [], purpose: 'review' };
 const result = choice => ({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify({ decision: choice }) }] }] });
 
-async function run({ body = request(), choice = decision, provider = result(choice), method = 'POST', ...overrides } = {}) {
+async function run({ body = request(), choice = decision, provider = result(choice), method = 'POST', from = 'same-origin', ...overrides } = {}) {
   const state = { headers: {}, requests: [], logs: [] };
   const record = (...args) => state.logs.push(args);
   const handle = createReportHandler({
@@ -30,7 +30,7 @@ async function run({ body = request(), choice = decision, provider = result(choi
     },
     ...overrides,
   });
-  await handle({ method, headers: { 'content-type': 'application/json' }, body }, {
+  await handle({ method, headers: { 'content-type': 'application/json', 'sec-fetch-site': from }, body }, {
     status(n) { state.status = n; return this; },
     setHeader(key, val) { state.headers[key] = val; },
     json(data) { state.data = data; },
@@ -38,15 +38,15 @@ async function run({ body = request(), choice = decision, provider = result(choi
   return state;
 }
 
-test('server rejects unauthenticated, denied and non-Google requests before planning', async () => {
+test('server rejects signed-out, denied and cross-site requests before planning', async () => {
   const anonymous = await run({ authenticate: undefined });
   assert.equal(anonymous.status, 401);
   assert.equal(anonymous.headers['Cache-Control'], 'private, no-store');
   const denied = await run({ authenticate: (req, res) => { res.status(403).json({}); return null; } });
-  const password = await run({ authenticate: () => ({ ...admin, firebase: { sign_in_provider: 'password' } }) });
+  const elsewhere = await run({ authenticate: undefined, from: 'cross-site' });
   const get = await run({ method: 'GET' });
-  assert.deepEqual([denied.status, password.status, get.status], [403, 403, 405]);
-  for (const response of [anonymous, denied, password, get]) assert.equal(response.requests.length, 0);
+  assert.deepEqual([denied.status, elsewhere.status, get.status], [403, 403, 405]);
+  for (const response of [anonymous, denied, elsewhere, get]) assert.equal(response.requests.length, 0);
 });
 
 test('invalid requests, common identifiers, injection attempts and config errors never reach OpenAI', async () => {
@@ -200,11 +200,11 @@ function library(content = csv, status = 'published') {
   return { lists, calls };
 }
 
-test('lookup stays Google admin-only and accepts no free text, arbitrary URL or credentials', async () => {
+test('lookup stays admin-only and accepts no free text, arbitrary URL or credentials', async () => {
   const { lists, calls } = library();
   const body = { lookup: 'catalogue' };
   assert.equal((await run({ lists, body, authenticate: undefined })).status, 401);
-  assert.equal((await run({ lists, body, authenticate: () => ({ firebase: {} }) })).status, 403);
+  assert.equal((await run({ lists, body, authenticate: (req, res) => { res.status(403).json({}); return null; } })).status, 403);
   assert.equal((await run({ lists, body, allow: () => false })).status, 429);
   for (const invalid of [{ ...body, query: 'free text' }, { lookup: 'review', version: 'https://example.org' },
     { lookup: 'review', version: '../other' }, { ...request(), attachment: { ...attachment, codes: ['XXXXX'] } }]) {
@@ -371,7 +371,7 @@ test('review cannot change administrator, criteria, edition, decision or supply 
     { body: { ...body, unit: 'hub' } },
     { body: { ...body, turns: request('change the plan').turns } },
     { body: { ...body, confirm: { ...body.confirm, ticket: 'x' + ticket } } },
-    { authenticate: () => ({ ...admin, uid: 'someone-else' }) },
+    { authenticate: () => ({ ...admin, id: 'someone-else' }) },
   ]) assert.equal((await confirm([exactCodes], invalid)).status, 422);
 });
 

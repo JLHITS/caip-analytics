@@ -1,4 +1,4 @@
-import { requireAdmin } from './_lib/requireAdmin.js';
+import { requireAdmin } from './_lib/auth/guards.js';
 import { createEmailLibrary } from './_lib/emailLibraryStore.js';
 
 // Pictures and saved emails for the admin email editor. Administrators only.
@@ -15,7 +15,7 @@ export function createEmailLibraryHandler({ authenticate = requireAdmin, library
     const admin = await authenticate(req, res);
     if (!admin) return undefined;
     res.setHeader('Cache-Control', 'private, no-store');
-    const by = admin.email || admin.uid;
+    const by = admin.email;
 
     try {
       if (req.method === 'GET') {

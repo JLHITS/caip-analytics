@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Archive, CheckCircle, Loader2, RefreshCw, Trash2 } from 'lucide-react';
-import { adminFetch } from '../../firebase/adminAuth.js';
+import { adminFetch } from '../../utils/account.js';
 
 /**
  * The cached CAIP analyses month by month, for administrators. One month can be

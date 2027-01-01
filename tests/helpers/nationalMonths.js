@@ -106,7 +106,11 @@ export function telephonyMonth(label, { codes = SAMPLE_CODES, timeOfDay = true, 
           ),
         } : {}),
       };
-    }).map(({ inboundCallsPct: _, ...practice }) => practice),
+    }).map((practice) => {
+      // Every other count is a share of these calls.
+      delete practice.inboundCallsPct;
+      return practice;
+    }),
     national: {
       inboundCalls: 6000, answered: 4200, answeredPct: 0.7, endedDuringIVR: 600, endedDuringIVRPct: 0.1,
       callbackRequested: 300, callbackRequestedPct: 0.05, missed: 900, missedPct: 0.15, callbackMade: 240, callbackMadePct: 0.04,

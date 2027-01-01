@@ -4,7 +4,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAdminDb } from './_lib/firebaseAdmin.js';
 import { SELF_VERIFICATION } from './_lib/practiceAccess/constants.js';
 import { listMemorySelfVerifications } from './_lib/practiceAccess/store.js';
-import { requireAdmin } from './_lib/requireAdmin.js';
+import { requireAdmin } from './_lib/auth/guards.js';
 import { sendEmail } from './_lib/sendEmail.js';
 
 const EVENTS_COLLECTION = 'practiceAccessEvents';

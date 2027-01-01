@@ -1,12 +1,10 @@
 import SiteDialogHeading from './SiteDialogHeading';
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { AlertCircle, CalendarClock, CheckCircle2, History, Loader2, Mail, Megaphone, Users } from 'lucide-react';
 import { NHS_NET_OR_UK_EMAIL_ERROR, isNhsNetOrUkEmail } from '../../utils/nhsEmail';
 import { loadRememberedAnalysisEmail, rememberAnalysisEmail } from '../../utils/caipAnalysisEmail';
 import { FIRST_ANALYSIS_MESSAGES, confirmScheduleCode, requestScheduleCode } from '../../utils/caipSchedule';
-import { getAppointmentSnapshot, loadAppointmentIndex } from '../../data/nationalDataRepository.js';
-import { searchAppointmentPractices } from '../../utils/parseNationalAppointments';
-import { getPracticeByODS } from '../../utils/pracPopUtils';
+import { searchPracticesByName } from '../../utils/practiceSearch.js';
 import PracticeLookup from '../ui/PracticeLookup';
 
 const RESEND_SECONDS = 60;
@@ -23,37 +21,10 @@ const RESEND_SECONDS = 60;
  */
 const CaipScheduleModal = ({ isOpen, ...props }) => (isOpen ? <CaipScheduleDialog {...props} /> : null);
 
-// Practice search for the unlocked dialog, over the latest published month.
-function usePracticeSearch() {
-  const latestRef = useRef(null);
-  const pendingRef = useRef(null);
-  return useCallback(async (query, limit = 20) => {
-    if (!latestRef.current) {
-      pendingRef.current ||= loadAppointmentIndex()
-        .then(index => (index?.latest ? getAppointmentSnapshot(index.latest) : null))
-        .finally(() => { pendingRef.current = null; });
-      latestRef.current = await pendingRef.current;
-    }
-    if (!latestRef.current?.practices?.length) return [];
-    return searchAppointmentPractices(latestRef.current, query, limit).map((practice) => {
-      const population = getPracticeByODS(practice.odsCode);
-      return {
-        odsCode: practice.odsCode,
-        practiceName: practice.gpName,
-        pcnName: practice.pcnName || '',
-        icbName: practice.subICBName || practice.icbName || '',
-        postcode: population?.postcode || '',
-        population: population?.population ?? practice.listSize ?? null,
-      };
-    });
-  }, []);
-}
-
 const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alreadyScheduled = false }) => {
   const id = useId();
   const emailRef = useRef(null);
   const codeRef = useRef(null);
-  const searchPractices = usePracticeSearch();
   const locked = Boolean(odsCode);
   const [chosen, setChosen] = useState(() => (odsCode ? { odsCode, practiceName: practiceName || odsCode } : null));
   const entity = String(chosen?.odsCode || '').startsWith('PCN-') ? 'PCN' : 'practice';
@@ -235,7 +206,7 @@ const CaipScheduleDialog = ({ onClose, onConfirmed, practiceName, odsCode, alrea
                             setChosen({ odsCode: practice.odsCode, practiceName: practice.practiceName || practice.gpName || practice.odsCode });
                             setError(null);
                           }}
-                          searchFn={searchPractices}
+                          searchFn={searchPracticesByName}
                           showLabel={false}
                           searchDescription={null}
                           helperText={null}

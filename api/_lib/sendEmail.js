@@ -8,6 +8,8 @@
 // Docs: https://resend.com/docs/api-reference/emails/send-email
 //       https://developers.brevo.com/reference/sendtransacemail
 
+import process from 'node:process';
+
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
 
@@ -205,7 +207,17 @@ export function getProviderNames() {
 
 /** True when at least one provider API key is present. */
 export function isEmailConfigured() {
-  return getProviders().length > 0;
+  return isPrintingEmails() || getProviders().length > 0;
+}
+
+// `npm run dev` sets EMAIL_LOG_ONLY, so nothing sent from a developer's computer
+// reaches a real inbox.
+const isPrintingEmails = () => process.env.EMAIL_LOG_ONLY === '1';
+
+function printEmail(message) {
+  const to = toAddressList(message.to).map(formatAddress).join(', ');
+  console.log(`\n--- Email to ${to}\nSubject: ${message.subject}\n\n${message.text || '(HTML only)'}\n---\n`);
+  return { id: null, provider: 'printed' };
 }
 
 /**
@@ -240,6 +252,7 @@ function aggregateError(errors) {
  * preferable to a silently dropped alert.
  */
 export async function sendEmail(message) {
+  if (isPrintingEmails()) return printEmail(message);
   const providers = getProviders();
   if (!providers.length) {
     throw new Error('No email provider configured. Set RESEND_API_KEY (preferred) or BREVO_API_KEY.');

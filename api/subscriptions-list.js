@@ -1,4 +1,4 @@
-import { requireAdmin } from './_lib/requireAdmin.js';
+import { requireAdmin } from './_lib/auth/guards.js';
 import { countSubscribers, listAllSubscribers, listDispatches } from './_lib/subscriptionStore.js';
 
 export default async function handler(req, res) {

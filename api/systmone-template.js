@@ -1,5 +1,5 @@
 import process from 'node:process';
-import { requireAdmin } from './_lib/requireAdmin.js';
+import { requireAdmin } from './_lib/auth/guards.js';
 import { compileTemplate, expandTemplatePlan, templateInstructions } from './_lib/systmOneTemplate.js';
 import { getQofContext, qofInstructions } from './_lib/qofCatalogue.js';
 import { blueprintInstructions, getQofBlueprint, resolveBlueprintPlan, structuredTemplateSchema } from './_lib/qofTemplateBlueprint.js';

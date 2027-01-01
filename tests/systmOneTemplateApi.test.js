@@ -5,7 +5,7 @@ import { validateExport } from '../api/_lib/systmOneTemplate.js';
 
 const plan = { name: 'Asthma review', description: 'Review', category: 'Respiratory', summary: 'Asthma review draft', assumptions: ['England'], reviewNotes: ['Verify applicable QOF specification'], pages: [{ name: 'Review', sections: [{ title: 'Review', fields: [{ type: 'catalogueField', fieldId: 'qof.REV_COD' }] }] }] };
 function response() { return { statusCode: 200, headers: {}, setHeader(name, value) { this.headers[name] = value; }, status(code) { this.statusCode = code; return this; }, json(data) { this.body = data; return this; } }; }
-const req = (body = { prompt: 'Create an asthma review template' }) => ({ method: 'POST', body, headers: {} });
+const req = (body = { prompt: 'Create an asthma review template' }) => ({ method: 'POST', body, headers: { 'sec-fetch-site': 'same-origin' } });
 const completed = () => ({ ok: true, json: async () => ({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify(plan) }] }] }) });
 const logger = { error() {} };
 

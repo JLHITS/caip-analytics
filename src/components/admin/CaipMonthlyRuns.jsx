@@ -3,7 +3,7 @@ import {
   AlertCircle, AlertTriangle, Archive, CalendarClock, CheckCircle, Loader2, Mail, Play,
   RefreshCw, XCircle,
 } from 'lucide-react';
-import { adminFetch } from '../../firebase/adminAuth.js';
+import { adminFetch } from '../../utils/account.js';
 import AiModelCard from './AiModelCard.jsx';
 import { COMPLETION_WINDOW_LABELS as WINDOW_LABELS } from '../../utils/caipSchedule';
 

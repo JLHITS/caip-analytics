@@ -1,4 +1,4 @@
-import { requireAdmin } from './_lib/requireAdmin.js';
+import { requireAdmin } from './_lib/auth/guards.js';
 import {
   listVerifiedSubscribers,
   logDispatch,
@@ -44,7 +44,7 @@ export function createSendBroadcastHandler({
     }
     const admin = await authenticate(req, res);
     if (!admin) return undefined;
-    const by = admin.email || admin.uid;
+    const by = admin.email;
     const { dryRun = false, testEmail = '', id } = req.body || {};
     let claimed = false;
     let delivered = false;

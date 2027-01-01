@@ -177,6 +177,8 @@ const PracticeLookup = ({
         )}
         {query && (
           <button
+            type="button"
+            aria-label="Clear search"
             onClick={handleClear}
             className={`absolute top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 ${
               isSearching ? 'right-9' : 'right-3'
@@ -196,6 +198,7 @@ const PracticeLookup = ({
           {results.map((practice, index) => (
             <button
               key={practice.odsCode}
+              type="button"
               onClick={() => handleSelect(practice)}
               className={`w-full px-3 py-2 text-left flex items-center gap-3 hover:bg-emerald-50 transition-colors ${
                 index === highlightedIndex ? 'bg-emerald-50' : ''

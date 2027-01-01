@@ -1,4 +1,4 @@
-import { adminFetch } from '../../../firebase/adminAuth.js';
+import { adminFetch } from '../../../utils/account.js';
 
 async function request(path, body) {
   let response;

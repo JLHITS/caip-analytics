@@ -4,11 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ReportMakerPage from '../src/components/report-maker/ReportMakerPage';
 import ReportChat from '../src/components/report-maker/ReportChat';
 import HomeTiles from '../src/components/ui/HomeTiles';
-import { adminFetch, signInAsAdmin, watchAdminSession } from '../src/firebase/adminAuth';
+import { adminFetch } from '../src/utils/account.js';
+import { accountServer } from './accountServer';
 
-vi.mock('../src/firebase/adminAuth', () => ({
-  adminFetch: vi.fn(), signInAsAdmin: vi.fn(), signOutAdmin: vi.fn(), watchAdminSession: vi.fn(),
-}));
+vi.mock('../src/utils/account.js', async (original) => ({ ...await original(), adminFetch: vi.fn() }));
 
 const report = {
   manifest: { final_reports: ['DM REG01 - Diabetes'], reports: 1, joins: 0, criteria: 4, report_file: { mode: 'configured' } },
@@ -33,21 +32,15 @@ describe('Report Maker access', () => {
     expect(screen.queryByRole('heading', { name: 'Other tools' })).toBeNull();
   });
 
-  it('keeps the chat off screen until the Google admin check completes and drops it on sign-out', async () => {
-    let update;
-    watchAdminSession.mockImplementation(callback => { update = callback; return () => {}; });
+  it('keeps the chat off screen until an administrator signs in, and drops it on sign-out', async () => {
+    const server = accountServer({ 'admin@nhs.net': { isAdmin: true } });
     const user = userEvent.setup();
     render(<ReportMakerPage />);
-    expect(watchAdminSession).toHaveBeenCalledWith(expect.any(Function), { googleOnly: true });
-    expect(screen.queryByRole('textbox')).toBeNull();
-    act(() => update({ user: null }));
-    await user.click(button('Continue with Google'));
-    expect(signInAsAdmin).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('textbox')).toBeNull();
-    act(() => update({ user: { uid: 'test' } }));
-    await screen.findByRole('textbox');
-    act(() => update({ user: null }));
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(await screen.findByRole('heading', { name: 'Administrator sign-in' })).toBeTruthy();
+    await server.signIn(user, 'admin@nhs.net');
+    expect(await screen.findByRole('textbox', { name: /report/i })).toBeTruthy();
+    await user.click(button('Sign out'));
+    expect(await screen.findByRole('heading', { name: 'Administrator sign-in' })).toBeTruthy();
     expect(adminFetch).not.toHaveBeenCalled();
   });
 });
