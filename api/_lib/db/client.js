@@ -42,13 +42,14 @@ const isUnreachable = (error) => (
 
 export function createNeonDatabase(connectionString, { retryDelays = [150, 600] } = {}) {
   if (!connectionString) throw new DatabaseNotConfiguredError();
-  const http = neon(connectionString, { fullResults: true, types: driverTypes });
+  const http = neon(connectionString, { fullResults: true });
 
   const query = async (text, params = [], { arrayMode = false } = {}) => {
     const retries = READ_ONLY.test(text) ? retryDelays : [];
     for (let attempt = 0; ; attempt += 1) {
       try {
-        const result = await http.query(text, params, { arrayMode });
+        // The driver ignores `types` unless it comes with the statement.
+        const result = await http.query(text, params, { arrayMode, types: driverTypes });
         return { rows: result.rows, rowCount: result.rowCount ?? result.rows.length };
       } catch (error) {
         if (attempt >= retries.length || !isUnreachable(error)) throw error;

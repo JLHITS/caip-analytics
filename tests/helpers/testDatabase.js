@@ -5,6 +5,7 @@ import { migrate } from '../../api/_lib/db/migrate.js';
 import { setSharedCache } from '../../api/_lib/sharedCache.js';
 import { readMigrationFiles } from '../../scripts/migrate-database.js';
 import { createPgliteDatabase } from '../../scripts/lib/localDatabase.js';
+import { neonOver } from './neonStandIn.js';
 
 export function createMemoryCache() {
   const values = new Map();
@@ -17,10 +18,14 @@ export function createMemoryCache() {
   };
 }
 
-/** Open a fresh database, and make it the one the code under test uses. */
+/**
+ * Open a fresh database, and make it the one the code under test uses. Single
+ * statements go through the Neon driver, as they do in production.
+ */
 export async function createTestDatabase() {
-  const db = await createPgliteDatabase();
-  await migrate(db, readMigrationFiles());
+  const local = await createPgliteDatabase();
+  await migrate(local, readMigrationFiles());
+  const db = { ...local, query: neonOver(local.pglite).query };
   setDatabase(db);
   const cache = createMemoryCache();
   setSharedCache(cache);
