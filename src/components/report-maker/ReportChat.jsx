@@ -293,7 +293,7 @@ export default function ReportChat({ onExpired }) {
           ? <QuickStart choose={prompt => { setDraft(prompt); setError(''); input.current.focus(); }} />
           : <aside className="rm-card rm-await"><FileSearch size={25} /><h2>Your report</h2>
             <p>{review ? 'Check each group below your request. Only ticked codes go into the report. You can keep a placeholder for a missing code.' : selection || browsing ? 'Attach your chosen codes or a published list and describe other criteria in chat. Use New report to change an attachment after sending.' : unit === 'hub' ? 'Manual build steps will appear here once the criteria are clear.' : 'Once the criteria are clear, the builder creates the file and checks it against the plan.'}</p></aside>}
-        <p className="rm-note rm-version">SystmOne Report Builder v1.5 · QOF v51 (2026/27) · Run-date drafts for local clinical review. Use official reports for payment figures.</p>
+        <p className="rm-note rm-version">SystmOne Report Builder v1.6 · QOF v51 (2026/27) · Run-date drafts for local clinical review. Use official reports for payment figures.</p>
       </div>
     </div>
   );

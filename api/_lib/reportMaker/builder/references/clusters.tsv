@@ -1,4 +1,4 @@
-# Clusters named in the NHS England QOF business rules, version 51 (2026/27), and the ones SystmOne's own QOF reports use. Contains information from NHS England, licenced under the current version of the Open Government Licence.
+# Clusters named in the NHS England QOF business rules, version 51 (2026/27), and the ones SystmOne's own QOF reports use. Contains information from NHS England, licenced under the current version of the Open Government Licence. National names, descriptions and reference sets compared with the Primary Care Domain release of 8 December 2026 on 1 January 2027.
 # "name" is how SystmOne shows it, checked against the list in SystmOne's report builder in December 2026. It is usually the national name without _COD. "refset" is the national SNOMED CT reference set. No national name means SystmOne combines or splits clusters its own way. SystmOne has about 2,000 more, for other schemes.
 # "SystmOne list" under "used in" marks everyday clusters from other schemes, described here in our own words. The first letters say which: Tests everyday test results, SF seasonal flu, C19 COVID-19, PN pneumococcal, SH shingles, NCD network contract, CVDP heart disease audit, NDA diabetes audit. Each scheme updates its own, so open the cluster in SystmOne and check its codes before you rely on one.
 # "reading" is yes when the cluster is also on the Numerics page, so a value can be asked for. The rest can only be asked for as codes.
@@ -154,7 +154,7 @@ DEPR	DEPR_COD	Depression diagnosis codes	999004611000230102	Disease registers
 DEPRES	DEPRES_COD	Depression resolved codes	999004651000230103	Disease registers	
 DIPY	DIPY_COD	Dipyridamole prescription codes	12463901000001101	Stroke	
 DIPYDEC	DIPYDEC_COD	Codes indicating the patient has chosen not to receive dipyridamole	999010571000230104	Stroke	
-DIRECTORANTICOAGDRUG	DIRECTORANTICOAGDRUG_COD	Direct Oral anticoagulant drug codes	92161000001100	Atrial Fibrillation	
+DIRECTORANTICOAGDRUG	DIRECTORANTICOAGDRUG_COD	Direct oral anticoagulant drug codes	92161000001100	Atrial Fibrillation	
 DM	DM_COD	Diabetes mellitus codes	999004691000230108	Cholesterol, Diabetes, Mental health, Non diabetic Hyperglycaemia, Smoking	
 DMINVITE	DMINVITE_COD	Invite for diabetes care review codes	999012371000230109	Diabetes	
 DMMAX	DMMAX_COD	Codes for maximum tolerated diabetes treatment	999010651000230109	Diabetes	
@@ -455,8 +455,8 @@ WTMGPU	WTMGPU_COD	Codes for weight management programme unsuitable for the patie
 WTMGREF	WTMGREF_COD	Weight management programme referral codes	999037041000230107	Obesity	
 WTMGREFDEC	WTMGREFDEC_COD	Codes indicating the patient has chosen not to be referred to a weight management programme	999037051000230105	Obesity	
 WTMGSU	WTMGSU_COD	Weight management service unavailable codes	999037061000230108	Obesity	
-XACE	XACE_COD	Angiotensin-converting enzyme (ACE) inhibitor contraindications (persisting)	999004371000230104	Diabetes, HF	
-XAII	XAII_COD	Angiotensin II receptor blockers (ARB) contraindications (persisting)	999004331000230101	Diabetes, HF	
+XACE	XACE_COD	Angiotensin-converting enzyme (ACE) inhibitor contraindications (persisting) codes	999004371000230104	Diabetes, HF	
+XAII	XAII_COD	Angiotensin II receptor blockers (ARB) contraindications (persisting) codes	999004331000230101	Diabetes, HF	
 XARNIDRUG	XARNIDRUG_COD	Angiotensin receptor-neprilysin inhibitor contraindications (persisting) codes	999036911000230107	HF	
 XCLO	XCLO_COD	Clopidogrel contraindications codes (persisting)	999007371000230105	CHD, Stroke	
 XDIPY	XDIPY_COD	Dipyridamole contraindications codes (persisting)	999008451000230107	Stroke	

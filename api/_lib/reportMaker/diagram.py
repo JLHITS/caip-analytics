@@ -16,8 +16,8 @@ STATUSES = ((1, "active"), (2, "deceased"), (4, "deducted"))
 SEXES = {"F": "female", "M": "male", "I": "indeterminate", "U": "unknown sex"}
 DATES = {0: "on", 6: "before", 7: "after"}
 AGAINST = {0: "on", 6: "after", 7: "before", 8: "on or after", 9: "on or before"}
-# What the block to the right means for the one on its left: in it, not in it, or in any one of several.
-JOINS = {0: ("IN", "in"), 1: ("NOT IN", "out"), 2: ("IN", "any"), 3: ("EARLIEST IN", "in"), 4: ("LATEST IN", "in"), 17: ("IN", "any")}
+# What the block to the right means for the one on its left: in it, not in it, or in any one (2, 17) or so many (7) of several.
+JOINS = {0: ("IN", "in"), 1: ("NOT IN", "out"), 2: ("IN", "any"), 3: ("EARLIEST IN", "in"), 4: ("LATEST IN", "in"), 7: ("IN", "any"), 17: ("IN", "any")}
 
 
 def _clusters():
@@ -129,6 +129,8 @@ def _joined(report, number, titles):
         lines.append({"text": f"Date of {_thing(report)} {AGAINST[dated[0].date_operator]} date of Report 1"})
     elif dated:
         lines += [{"text": said} for said in s1build.say_joins(report, titles)]
+    if several and report.joins[0].kind == 7:
+        lines.append({"text": f"In at least {report.joins[0].minimum_matches} of these {len(report.joins)} reports"})
     joins = []
     for n, j in enumerate(report.joins, 1):
         label, tone = JOINS[j.kind]
@@ -147,7 +149,7 @@ def structure(file, terms=None):
         criteria = sorted(r.criteria, key=lambda c: place.get(c.type_code, c.type_code))
         lines = [line for c in criteria for line in _lines(r, c, clusters, terms or {})]
         named, joins = _joined(r, number, titles)
-        blocks.append({"title": r.title, "folder": r.category.replace(";", " / "), "lines": lines + named, "joins": joins,
-                       "glue": "OR" if joins and joins[0]["tone"] == "any" else "AND"})
+        glue = f"at least {r.joins[0].minimum_matches} of {len(joins)}" if joins and r.joins[0].kind == 7 else "OR" if joins and joins[0]["tone"] == "any" else "AND"
+        blocks.append({"title": r.title, "folder": r.category.replace(";", " / "), "lines": lines + named, "joins": joins, "glue": glue})
     used = {j["to"] for block in blocks for j in block["joins"]}
     return {"blocks": blocks, "roots": [n for n in range(len(blocks)) if n not in used]}

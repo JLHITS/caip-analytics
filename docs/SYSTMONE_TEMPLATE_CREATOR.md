@@ -27,10 +27,10 @@ To add direct SNOMED binding support, obtain a SystmOne export containing a nume
 
 ## Official QOF catalogue and maintenance
 
-`api/_data/qof-v51.json` stores all 19 published v51 rulesets, 43 indicators, 34 populations/registers, 347 clusters and 28,176 code memberships (including inactive members for auditing). It combines:
+`api/_data/qof-v51.json` stores all 19 published v51 rulesets, 43 indicators, 34 populations/registers, 347 clusters and 28,489 code memberships (including inactive members for auditing). It combines:
 
 - [NHS England QOF v51 business rules](https://digital.nhs.uk/data-and-information/data-collections-and-data-sets/data-collections/primary-care-business-rules/business-rules/quality-and-outcomes-framework-qof-business-rules-v51-2026): July 2026 release, including Diabetes 51.1, Heart failure 51.2 and Obesity 51.3. Tracked deletions and deleted rows are removed on import.
-- [Primary Care Domain portal downloads](https://digital.nhs.uk/data-and-information/data-collections-and-data-sets/data-collections/primary-care-business-rules/quality-and-outcome-framework-qof-business-rules/primary-care-domain-reference-set-portal): output descriptions and output-to-cluster associations dated 17 July 2026; static workbooks with code contents dated 24 September 2026 and SNOMED releases dated 3 June 2026. The workbook filenames retain July dates; the contents date is recorded separately. Static workbooks include drug refsets, which the portal text files omit.
+- [Primary Care Domain portal downloads](https://digital.nhs.uk/data-and-information/data-collections-and-data-sets/data-collections/primary-care-business-rules/quality-and-outcome-framework-qof-business-rules/primary-care-domain-reference-set-portal): output descriptions and output-to-cluster associations dated 8 December 2026; static workbooks with code contents dated 11 December 2026 and SNOMED and drug releases dated 18 November 2026. The workbook filenames carry 8 December; the contents date is recorded separately. Static workbooks include drug refsets, which the portal text files omit.
 
 Condition matching also works for plain requests such as “create a diabetes template”. Diabetes retrieval includes DM006, DM014, DM020, DM021, DM034, DM035, DM036 and DM037, including all eight care processes and the population/time/threshold rules. Requests explicitly naming other nations or financial years do not automatically apply England 2026/27 bindings. The reporting year is checked and a notice is added outside it. Generation does not fetch live updates. Supplier implementation can lag the published refsets.
 
@@ -38,7 +38,7 @@ To reproduce the catalogue, download these official files into an ignored local 
 
 1. `qof-v51.zip`: [business rules ZIP](https://digital.nhs.uk/binaries/content/assets/website-assets/data-and-information/data-collections/qof/business-rules-2025-26/quality_and_outcome_framework_v51_business_rules.zip).
 2. `refsets.zip`: [portal data ZIP](https://digital.nhs.uk/binaries/content/assets/website-assets/data-and-information/data-collections/qof/primary-care-domain-reference-set-portal/pcd_refset_content_text_files.zip).
-3. `expanded.zip`: [static expanded cluster ZIP](https://digital.nhs.uk/binaries/content/assets/website-assets/data-and-information/data-collections/qof/primary-care-domain-reference-set-portal/static_expanded_cluster_lists_ruleset-level_adhoc_20260924_15.37.zip).
+3. `expanded.zip`: [static expanded cluster ZIP](https://digital.nhs.uk/binaries/content/assets/website-assets/data-and-information/data-collections/qof/primary-care-domain-reference-set-portal/static_expanded_cluster_lists_ruleset-level_adhoc_20261211_15.07.zip).
 
 Run `python scripts/import-qof-catalogue.py qof-research.local`. The importer uses Python's standard library, never runs macros, preserves identifiers as exact strings and verifies SHA-256 pins. For an update, audit the release, dates, file names, schema, indicator changes and active status before changing the pins/importer and rerunning the catalogue tests. Do not overwrite a release while retaining its old dates. Data and rules are attributed to NHS England; they are extraction/payment specifications, not standalone clinical guidance.
 

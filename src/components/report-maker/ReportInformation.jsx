@@ -6,7 +6,7 @@ import './report-information.css';
 const tones = [
   ['in', 'Green', 'Patients must be in this report'],
   ['out', 'Red', 'Patients must not be in this report'],
-  ['any', 'Blue', 'Patients can be in any one of these reports'],
+  ['any', 'Blue', 'Patients can be in any of these reports. One is enough unless a number is shown'],
 ];
 const BASE = 12; // px at 100%. Every length in the diagram is in em, so zooming changes this alone.
 const zoomLimits = [0.3, 1.6];

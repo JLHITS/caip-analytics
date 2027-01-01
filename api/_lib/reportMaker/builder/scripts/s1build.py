@@ -45,7 +45,7 @@ LIBRARY = Path(__file__).resolve().parent.parent / "references" / "registers.jso
 CLUSTERS = Path(__file__).resolve().parent.parent / "references" / "clusters.tsv"
 LOCAL_SETTINGS = Path(__file__).resolve().parent.parent / "systmone.local.json"      # one operator's own setting. Git ignores it
 SOURCE_VARIABLE = "SYSTMONE_SOURCE_ADDRESS"
-VERSION = "1.5"
+VERSION = "1.6"
 
 
 class PlanError(ValueError):
@@ -1081,6 +1081,8 @@ def _description(plan, file, source=None):
         lines.append("The COPD register uses explicit resolution exclusions. Verify same-day cases locally.")
     if "CURRENT_SMOKER" in plan.get("include", []):
         lines.append("Conflicting smoking codes on the latest day may count. A later pack-year entry can remove someone.")
+    known = library()["registers"]
+    lines += [f"{name}: {known[name]['check']}" for name in plan.get("include", []) if "check" in known[name]]
     return "\n".join(lines), outputs
 
 
