@@ -1,0 +1,34 @@
+// Choices administrators make about how CAIP runs. A setting nobody has changed
+// has no row, and uses the default given here.
+
+import { recordAction } from './auditLog.js';
+
+const yesOrNo = (value) => typeof value === 'boolean';
+
+export const SETTINGS = Object.freeze({
+  signInRequired: { initial: false, accepts: yesOrNo },
+  fetchAutomatically: { initial: true, accepts: yesOrNo },
+  publishAutomatically: { initial: true, accepts: yesOrNo },
+  neonPlan: { initial: 'free', accepts: (value) => ['free', 'launch'].includes(value) },
+});
+
+/** Every setting, by name. */
+export async function readSettings(db) {
+  const { rows } = await db.query('SELECT key, value FROM app.settings');
+  const changed = new Map(rows.map((row) => [row.key, row.value]));
+  return Object.fromEntries(Object.entries(SETTINGS).map(([name, { initial }]) => [
+    name, changed.has(name) ? changed.get(name) : initial,
+  ]));
+}
+
+export async function saveSetting(db, admin, name, value) {
+  if (!Object.hasOwn(SETTINGS, name) || !SETTINGS[name].accepts(value)) {
+    throw new TypeError(`${name} cannot be set to ${JSON.stringify(value)}.`);
+  }
+  await db.query(
+    `INSERT INTO app.settings (key, value, updated_by) VALUES ($1, $2::jsonb, $3)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`,
+    [name, JSON.stringify(value), admin.id],
+  );
+  await recordAction(db, admin, 'setting changed', name, { value });
+}

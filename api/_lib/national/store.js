@@ -41,8 +41,9 @@ export async function saveFiles(db, dataset, month, files, { compress = compress
   );
   const held = new Set(rows.map((row) => row.path));
   const added = files.filter((file) => !held.has(file.path));
-  for (const file of added) {
-    const content = await compress(file.text, file);
+  const compressed = await Promise.all(added.map((file) => compress(file.text, file)));
+  for (const [index, file] of added.entries()) {
+    const content = compressed[index];
     await db.query(
       `INSERT INTO national.files (path, dataset, kind, month, sha256, bytes, brotli_bytes, content)
        VALUES ($1, $2, $3, $4, $5, $6, $7, decode($8, 'base64'))
@@ -97,7 +98,11 @@ async function saveDetails(tx, practices) {
     tx,
     'national.practice_details',
     [{ name: 'fingerprint', type: 'uuid' }, ...DETAIL_COLUMNS.map((name) => ({ name, type: 'text' }))],
-    [...distinct.values()].map((details) => [details.fingerprint, ...details.values]),
+    // In the same order every time, so that two imports at once cannot each hold
+    // a row the other is waiting for.
+    [...distinct.values()]
+      .sort((a, b) => (a.fingerprint < b.fingerprint ? -1 : 1))
+      .map((details) => [details.fingerprint, ...details.values]),
     'ON CONFLICT (fingerprint) DO NOTHING',
   );
   const { rows } = await tx.query(

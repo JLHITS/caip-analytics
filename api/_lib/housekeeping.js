@@ -1,0 +1,24 @@
+// Clears out what has expired. Runs once a day.
+
+const remove = (sql) => async (db) => (await db.query(sql)).rowCount;
+
+/** Each task deletes what nobody needs any more and returns how many rows went. */
+export const HOUSEKEEPING = [
+  { name: 'used and expired sign-in codes', run: remove("DELETE FROM app.sign_in_codes WHERE expires_at < now() - interval '1 day'") },
+  { name: 'expired sessions', run: remove('DELETE FROM app.sessions WHERE expires_at < now()') },
+  { name: 'finished rate limits', run: remove('DELETE FROM app.rate_limits WHERE resets_at < now()') },
+];
+
+/** Run every task. One that fails is reported and does not stop the others. */
+export async function tidyUp(db) {
+  const results = [];
+  for (const { name, run } of HOUSEKEEPING) {
+    try {
+      results.push({ name, removed: await run(db) });
+    } catch (error) {
+      console.error(`Housekeeping failed for ${name}:`, error);
+      results.push({ name, removed: 0, problem: error.message });
+    }
+  }
+  return results;
+}

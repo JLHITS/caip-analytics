@@ -6,6 +6,7 @@
 //   npm run national -- publish --through=2026-10
 //   npm run national -- check                 rebuild every file from its rows and compare
 //   npm run national -- status
+//   npm run national -- setup --through=2026-10   load, then publish if nothing is yet
 //
 // The source files are in src/assets, where the months up to October 2026 were
 // collected by hand. Later months arrive through the admin portal and are never
@@ -16,6 +17,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -113,6 +115,21 @@ function compressor() {
   };
 }
 
+/** Run `work` on every item, a few at a time, and stop at the first failure. */
+async function inParallel(items, limit, work) {
+  const waiting = [...items];
+  await Promise.all(Array.from({ length: limit }, async () => {
+    while (waiting.length > 0) {
+      try {
+        await work(waiting.shift());
+      } catch (error) {
+        waiting.length = 0;
+        throw error;
+      }
+    }
+  }));
+}
+
 async function load(db) {
   const only = list('only');
   const months = list('months');
@@ -121,22 +138,23 @@ async function load(db) {
   const wanted = (dataset) => !only || only.includes(dataset);
 
   for (const source of SOURCES.filter(({ dataset }) => wanted(dataset))) {
-    for (const { fileName, path } of filesIn(source.folder, source.extension)) {
+    // Nearly all the time goes on compression, which uses every processor.
+    await inParallel(filesIn(source.folder, source.extension), availableParallelism(), async ({ fileName, path }) => {
       const named = monthInName(fileName);
-      if (months && named && !months.includes(named)) continue;
+      if (months && named && !months.includes(named)) return;
       const buffer = readFileSync(path);
       const origin = describeSource(fileName, buffer);
-      if (!option('replace') && held.get(`${source.dataset} ${origin.sha256}`)) continue;
+      if (!option('replace') && held.get(`${source.dataset} ${origin.sha256}`)) return;
       const started = Date.now();
       const monthData = source.parse(buffer, fileName);
       const month = monthLabelToIso(monthData.dataMonth);
-      if (months && !months.includes(month)) continue;
+      if (months && !months.includes(month)) return;
       const details = { source: origin, importedBy: IMPORTED_BY, compress };
       const result = source.dataset === 'population'
         ? await importPopulation(db, { month, practices: monthData.practices, ...details })
         : await importMonth(db, { dataset: source.dataset, monthData, ...details });
       console.log(`${source.dataset} ${month}: ${result.practices} practices in ${((Date.now() - started) / 1000).toFixed(1)}s`);
-    }
+    });
   }
 
   if (wanted('workforce')) {
@@ -207,7 +225,16 @@ async function status(db) {
   console.log(current ? `Current release: ${current.id}, up to ${current.latest_month}.` : 'Nothing is published yet.');
 }
 
-const COMMANDS = { load, publish, check, status };
+/** For a database that has just been created. */
+async function setup(db) {
+  await load(db);
+  const releases = await listReleases(db, { limit: 1 });
+  if (releases.length > 0) console.log('A release is already published, so this one was left alone.');
+  else await publish(db);
+  await status(db);
+}
+
+const COMMANDS = { load, publish, check, status, setup };
 
 async function main() {
   const command = COMMANDS[process.argv[2]];
