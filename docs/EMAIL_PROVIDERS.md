@@ -25,6 +25,7 @@ secrets.
 | `RESEND_FROM_EMAIL` / `RESEND_FROM_NAME` | No | Resend-only sender override. |
 | `BREVO_FROM_EMAIL` / `BREVO_FROM_NAME` | No | Brevo-only sender override. Also the fallback source for the Resend sender. |
 | `APP_URL` | No | Base URL used in email links. Defaults to `https://caip.app`. |
+| `EMAIL_LOG_ONLY` | No | `1` prints emails instead of sending them. The dev server sets it, so never set it in Vercel. |
 
 If no key is set at all, `sendEmail` throws rather than silently dropping the
 message.
@@ -93,6 +94,22 @@ had each one. See [EMAIL_EDITOR.md](EMAIL_EDITOR.md).
 
 `isEmailConfigured()` reports whether any provider key is present — use it for
 "is email available?" checks instead of testing a specific key.
+
+## Emails with a code
+
+The code for [signing in](ACCOUNTS.md#signing-in) and the one that confirms a
+monthly CAIP Analysis share a design, in
+[`api/_lib/codeEmail.js`](../api/_lib/codeEmail.js): the code under CAIP's logo,
+then the three newest news items from the home page and the latest month of data.
+The code still goes out if the news can't be read.
+
+- **The code is not in the subject**, where it would show on a shared screen.
+- **Each item links to itself** on the home page (`/?news=<id>#caip-news`).
+- **It has to look right in Outlook on Windows**, which ignores rounded corners
+  and background pictures, and often blocks pictures until someone allows them.
+  The two pictures are in `public/email/`.
+
+Send yourself either one from the portal's **Test emails** page.
 
 ## Emailed CAIP analyses
 

@@ -53,7 +53,7 @@ test('a deployment with nothing new changes nothing', async () => {
   const written = () => db.query("SELECT created_at FROM national.files WHERE path = 'workforce-definitions.json'").then(({ rows }) => rows);
   const definitions = await written();
 
-  assert.deepEqual(await deploy(), []);
+  assert.deepEqual(await deploy(), ['No new QOF results.']);
   assert.deepEqual(await current(), before);
   assert.deepEqual(await written(), definitions);
 });
@@ -64,7 +64,7 @@ test('new results go on the dashboards beside the month already there', async ()
   assert.deepEqual(await deploy(), ['QOF 2026-27: 3 practices', 'The new QOF results are on the dashboards.']);
   assert.deepEqual(await current(), { id: before.id + 1, month: '2026-05', years: ['2025-26', '2026-27'] });
   assert.equal((await listReleases(db))[0].note, 'New QOF results');
-  assert.deepEqual(await deploy(), []);
+  assert.deepEqual(await deploy(), ['No new QOF results.']);
 });
 
 test('corrected results replace the ones showing', async () => {

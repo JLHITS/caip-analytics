@@ -1,13 +1,13 @@
 # TPP SystmOne Auto Template Creator
 
-An experimental CAIP local tool, available only in **Admin → Management → Testing → Open template creator**. The generation API verifies the existing Firebase administrator claim; hiding the entry point is not the security boundary. There is no public route or user-facing editor.
+An experimental CAIP tool, available only to [administrators](ACCOUNTS.md#administrators), on the admin portal’s [SystmOne tools](https://caip.app/admin/systmone) page: press **Open template creator**. The server checks with `requireAdmin` on every request; hiding the entry point is not the security boundary. There is no public route or user-facing editor.
 
 ## Generation and export
 
 1. An administrator describes the desired template (10–6,000 characters).
 2. `/api/systmone-template` reuses CAIP's server-side `OPENAI_KEY` and `OPENAI_MODEL` through the Responses API. `OPENAI_API_KEY` is accepted as a fallback. Optional `SYSTMONE_TEMPLATE_MODEL` selects a model specifically for this tool. The admin popup can trial `gpt-6.1-sol` or `gpt-6-luna` for a single request without changing CAIP's configured default. The server rejects other client-selected model IDs. No new credential is needed on the deployed app.
 3. The server selects relevant areas from a pinned official England 2026/27 QOF catalogue, including indicator descriptions, numerator/denominator rules and cluster identities. OpenAI produces a strict structured JSON plan using field IDs from a server-owned library. The server resolves source bindings, completes the selected diabetes checklist and appends published indicator descriptions before compiling the demonstrated SystmOne XML grammar, allocating unique control IDs, laying out sections and paginating long templates. Model-authored XML is never imported or returned.
-4. The popup shows a read-only layout preview, XML, source SNOMED references, proposed indicator links, assumptions and configuration items, with XML download/copy and a separate JSON coding reference download. The generated result survives closing/reopening the popup within the current admin session. Nothing is saved to Firestore or browser storage; refresh discards it. Requests use `store: false`.
+4. The popup shows a read-only layout preview, XML, source SNOMED references, proposed indicator links, assumptions and configuration items, with XML download/copy and a separate JSON coding reference download. The generated result survives closing/reopening the popup within the current admin session. Nothing is saved to the database or the browser; refresh discards it. Requests use `store: false`.
 
 The supplied **SystmOneTemplates Test template.xml** is the format fixture. Its first line, `ID:1545070736`, is exactly the unsigned CRC32 of the remaining XML encoded as UTF-8. The compiler recomputes this value over the exact payload bytes for each export, and verifies it before returning a file. Do not pretty-print or alter the XML after computing the checksum.
 

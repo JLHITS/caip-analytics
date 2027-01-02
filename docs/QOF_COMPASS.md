@@ -7,7 +7,8 @@ replaces the separate QOF prevalence calculator and gap calculator.
 
 It starts from published NHS England results, so it is useful before anything is
 uploaded. A practice can then add its own report from SystmOne, EMIS or another
-clinical system.
+clinical system. Like every practice tool, it needs an
+[NHS.net sign-in](ACCOUNTS.md).
 
 ## Views
 
@@ -41,7 +42,8 @@ Addresses can be shared: `/qof-compass/A81001/prevalence`. Parsing is in
 | `src/components/guides/` | The video guide page (`/guides/qof-compass`), its chapters and transcript |
 | `public/videos/qof-compass.*` | The film, its poster and its captions |
 | `scripts/import-qof-results.py` | Turns an NHS England release into one compact CSV |
-| `scripts/lib/qofArtifacts.js` | Builds and verifies `public/data/v2/qof/` |
+| `api/_lib/national/qof.js` | Builds and checks the files the browser reads |
+| `scripts/lib/yearlyData.js` | Loads new results into the database and publishes them |
 
 ## Data
 
@@ -50,12 +52,12 @@ Addresses can be shared: `/qof-compass/A81001/prevalence`. Parsing is in
 | Results, registers and points, 2024/25 and 2025/26 | NHS England QOF annual publication, practice-level raw data | No |
 | List size, name, postcode, PCN, sub-ICB and ICB | The practice population and organisation files already used by the national dashboard | Yes |
 | Deprivation | English Indices of Deprivation 2025, by practice (`src/assets/qof/practice-deprivation-imd2025.csv`) | No |
-| Workforce, to start a team plan | The published workforce artifact, loaded only when asked for | Yes |
+| Workforce, to start a team plan | The published workforce data, loaded only when asked for | Yes |
 | Official indicator wording | `api/_data/qof-v51.json`, the SystmOne template catalogue, through `scripts/build-qof-wording.js` | Yes |
 
 The browser loads the QOF index, one practice directory and one regional shard,
-then reuses them. The files follow the same rules as the other national datasets:
-content-hashed, verified, size-limited and covered by the build fingerprint.
+then reuses them. They come from the database, like
+[the rest of the national data](DATABASE.md#the-national-data).
 
 ## How the money is worked out
 
@@ -171,7 +173,11 @@ don’t include the practice code or any figures.
 2. Add its URL, SHA-256 and name to `SOURCES` in `scripts/import-qof-results.py`.
 3. Run `python -I scripts/import-qof-results.py 2026-27 "<path to ZIP>"`. The two
    newest years are published to the browser.
-4. Run `npm run preprocess`, then `npm run verify:data`.
+4. Run `npm run test:unit`.
+5. Commit the changed files in `src/assets/qof/` and merge to `main`. The
+   deployment loads and publishes them.
+6. Press **Check now** on the [Database health](https://caip.app/admin/database)
+   page to show them straight away. Otherwise they appear within six hours.
 
 **When the new contract starts (April):**
 

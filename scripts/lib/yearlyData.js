@@ -66,7 +66,10 @@ export async function updateYearlyData(db, assets, { importedBy, compress, repla
     "SELECT details ->> 'sourceSha256' AS source FROM national.qof_years ORDER BY year DESC LIMIT 2",
   );
   // The second question is for when an earlier attempt loaded them and then failed.
-  if (!changed && newest.every(({ source }) => shown.includes(source))) return;
+  if (!changed && newest.every(({ source }) => shown.includes(source))) {
+    log('No new QOF results.');
+    return;
+  }
   await publishRelease(db, { throughMonth: release.latestMonth, publishedBy: importedBy, note: 'New QOF results', compress });
   log('The new QOF results are on the dashboards.');
 }
