@@ -44,7 +44,7 @@ const MiniStat = ({ icon: Icon, label, value, sub, tone = 'slate' }) => {
 };
 
 const Card = ({ icon: Icon, iconClass, title, children }) => (
-  <div className="bg-white border border-slate-200 rounded-xl p-4">
+  <div className="min-w-0 bg-white border border-slate-200 rounded-xl p-4">
     <div className="flex items-center gap-2 mb-3">
       {Icon && <Icon size={15} className={iconClass} />}
       <h4 className="text-sm font-bold text-slate-700">{title}</h4>

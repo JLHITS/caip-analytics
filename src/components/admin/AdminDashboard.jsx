@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Activity, Building2, Calendar, RefreshCw, Sparkles, Stethoscope } from 'lucide-react';
 import { callAdminApi } from '../../utils/account';
 import { ANALYTICS_PRESETS, describeRange, resolveAnalyticsRange } from '../../utils/adminDashboardAnalytics';
@@ -97,6 +97,7 @@ export default function AdminDashboard() {
   const [view, setView] = useState('national');
   const [period, setPeriod] = useState({ timeframe: 'all', customStart: '', customEnd: '' });
   const [choices, setChoices] = useState({ icb: '', pcn: '', practice: '', dimension: 'icb', groupBy: 'auto' });
+  const choose = useCallback((change) => setChoices((before) => ({ ...before, ...change })), []);
   const customStart = useSettled(period.customStart);
   const customEnd = useSettled(period.customEnd);
   const range = useMemo(
@@ -147,12 +148,7 @@ export default function AdminDashboard() {
           </div>
           {!range.valid && <p className="admin-empty">Choose a valid reporting period to see activity.</p>}
           {range.valid && view === 'national' && (
-            <NationalUsage
-              range={range}
-              overview={overview}
-              choices={choices}
-              onChoose={(change) => setChoices((before) => ({ ...before, ...change }))}
-            />
+            <NationalUsage range={range} overview={overview} choices={choices} onChoose={choose} />
           )}
           {range.valid && view === 'local' && <LocalTools range={range} />}
           {range.valid && view === 'inspector' && (

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Bar } from 'react-chartjs-2';
 import '../adminCharts';
 import { Activity, Building2, Download, Info, Network, Sparkles, Stethoscope, X } from 'lucide-react';
@@ -6,6 +6,7 @@ import { NHS_BLUE, NHS_PURPLE } from '../../../constants/colors';
 import {
   activityGrouping, buildActivitySeries, describeRange, formatAnalyticsDay,
 } from '../../../utils/adminDashboardAnalytics';
+import FirstRows from '../portal/FirstRows';
 import { downloadText, formatNumber } from '../portal/format';
 import { LoadState } from '../portal/ui';
 import { useFigures, useSettled } from './figures';
@@ -50,8 +51,10 @@ const datasets = (checks, analyses) => [
   { label: 'AI analyses', data: analyses, backgroundColor: NHS_PURPLE, borderRadius: 4, maxBarThickness: 44 },
 ];
 
+// The charts and tables are memoised, so that typing in a filter does not draw them again.
+
 /** Look-ups and analyses over time. */
-function ActivityChart({ figures, firstDays, groupBy, onGroupBy }) {
+const ActivityChart = memo(function ActivityChart({ figures, firstDays, groupBy, onChoose }) {
   const { days, organisations, selection: { range } } = figures;
   const grouping = activityGrouping(range, groupBy);
   const series = useMemo(
@@ -69,7 +72,7 @@ function ActivityChart({ figures, firstDays, groupBy, onGroupBy }) {
         </div>
         <label className="admin-chart-grouping">
           Group by
-          <select value={groupBy} onChange={(event) => onGroupBy(event.target.value)}>
+          <select value={groupBy} onChange={(event) => onChoose({ groupBy: event.target.value })}>
             <option value="auto">Automatic</option>
             <option value="day">Day</option>
             <option value="week">Week</option>
@@ -98,6 +101,8 @@ function ActivityChart({ figures, firstDays, groupBy, onGroupBy }) {
               ...chartOptions,
               plugins: {
                 ...chartOptions.plugins,
+                // At the start, where it shows without scrolling.
+                legend: { ...chartOptions.plugins.legend, align: 'start' },
                 tooltip: {
                   ...chartOptions.plugins.tooltip,
                   callbacks: {
@@ -163,7 +168,7 @@ function ActivityChart({ figures, firstDays, groupBy, onGroupBy }) {
       </div>
     </section>
   );
-}
+});
 
 function exportBreakdown({ organisations, selection: { range, dimension, icb, pcn, practice } }) {
   const cell = (value) => String(value ?? '').replace(/[\t\r\n]/g, ' ');
@@ -181,7 +186,7 @@ function exportBreakdown({ organisations, selection: { range, dimension, icb, pc
 }
 
 /** The same figures by ICB, PCN or practice. */
-function Breakdown({ figures, dimension, onDimension }) {
+const Breakdown = memo(function Breakdown({ figures, dimension, onChoose }) {
   const { organisations, selection } = figures;
   const label = labelOf(selection.dimension);
   const charted = organisations.slice(0, CHARTED);
@@ -200,7 +205,7 @@ function Breakdown({ figures, dimension, onDimension }) {
       </div>
       <div className="admin-dimension-switch" role="group" aria-label="Breakdown by">
         {DIMENSIONS.map((item) => (
-          <button key={item.key} type="button" aria-pressed={dimension === item.key} onClick={() => onDimension(item.key)}>
+          <button key={item.key} type="button" aria-pressed={dimension === item.key} onClick={() => onChoose({ dimension: item.key })}>
             {item.label}
           </button>
         ))}
@@ -226,7 +231,8 @@ function Breakdown({ figures, dimension, onDimension }) {
                     font: { size: 11 },
                     callback(value) {
                       const name = this.getLabelForValue(value);
-                      return name.length > 38 ? `${name.slice(0, 35)}…` : name;
+                      const room = this.chart.width < 480 ? 22 : 38;
+                      return name.length > room ? `${name.slice(0, room - 3)}…` : name;
                     },
                   },
                 },
@@ -235,85 +241,93 @@ function Breakdown({ figures, dimension, onDimension }) {
           />
         </div>
       )}
-      <TableFrame label="Organisation activity breakdown">
-        <table>
-          <thead>
-            <tr>
-              <th>{label}</th>
-              <th className="numeric">Look-ups</th>
-              <th className="numeric">AI analyses</th>
-              <th className="numeric">Total</th>
-              <th>Last active</th>
-            </tr>
-          </thead>
-          <tbody>
-            {!organisations.length && (
-              <tr>
-                <td colSpan={5}>No recorded activity matches these filters.</td>
-              </tr>
-            )}
-            {organisations.map((row) => (
-              <tr key={row.key ?? row.name}>
-                <th scope="row">
-                  {row.name}
-                  {row.odsCode && <small>{row.odsCode}</small>}
-                </th>
-                <td className="numeric">{formatNumber(row.checks)}</td>
-                <td className="numeric">{formatNumber(row.analyses)}</td>
-                <td className="numeric"><strong>{formatNumber(row.checks + row.analyses)}</strong></td>
-                <td>{formatAnalyticsDay(row.lastDay)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableFrame>
+      <FirstRows rows={organisations}>
+        {(rows) => (
+          <TableFrame label="Organisation activity breakdown">
+            <table>
+              <thead>
+                <tr>
+                  <th>{label}</th>
+                  <th className="numeric">Look-ups</th>
+                  <th className="numeric">AI analyses</th>
+                  <th className="numeric">Total</th>
+                  <th>Last active</th>
+                </tr>
+              </thead>
+              <tbody>
+                {!rows.length && (
+                  <tr>
+                    <td colSpan={5}>No recorded activity matches these filters.</td>
+                  </tr>
+                )}
+                {rows.map((row) => (
+                  <tr key={row.key ?? row.name}>
+                    <th scope="row">
+                      {row.name}
+                      {row.odsCode && <small>{row.odsCode}</small>}
+                    </th>
+                    <td className="numeric">{formatNumber(row.checks)}</td>
+                    <td className="numeric">{formatNumber(row.analyses)}</td>
+                    <td className="numeric"><strong>{formatNumber(row.checks + row.analyses)}</strong></td>
+                    <td>{formatAnalyticsDay(row.lastDay)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableFrame>
+        )}
+      </FirstRows>
       {organisations.length > CHARTED && (
         <p className="admin-note">
-          Chart shows the top {CHARTED}; the table and export include all {formatNumber(organisations.length)} organisations.
+          Chart shows the top {CHARTED}; the export includes all {formatNumber(organisations.length)} organisations.
         </p>
       )}
     </section>
   );
-}
+});
 
 function LifetimeTable({ filters }) {
   const { figures, loading, error, reload } = useFigures(useMemo(() => ({ show: 'lifetime', ...filters }), [filters]));
   if (!figures) return <LoadState loading={loading} error={error} retry={reload} />;
   const { organisations, selection } = figures;
   return (
-    <TableFrame label="Lifetime look-ups by organisation">
-      <table aria-busy={loading}>
-        <thead>
-          <tr>
-            <th>{labelOf(selection.dimension)}</th>
-            <th className="numeric">Lifetime look-ups</th>
-            <th>Last active</th>
-          </tr>
-        </thead>
-        <tbody>
-          {!organisations.length && (
-            <tr>
-              <td colSpan={3}>No cumulative usage matches these filters.</td>
-            </tr>
-          )}
-          {organisations.map((row) => (
-            <tr key={row.odsCode ?? row.name}>
-              <th scope="row">
-                {row.name}
-                {row.odsCode && <small>{row.odsCode}</small>}
-              </th>
-              <td className="numeric">{formatNumber(row.checks)}</td>
-              <td>{formatAnalyticsDay(row.lastDay)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableFrame>
+    <FirstRows rows={organisations}>
+      {(rows) => (
+        <TableFrame label="Lifetime look-ups by organisation">
+          <table aria-busy={loading}>
+            <thead>
+              <tr>
+                <th>{labelOf(selection.dimension)}</th>
+                <th className="numeric">Lifetime look-ups</th>
+                <th>Last active</th>
+              </tr>
+            </thead>
+            <tbody>
+              {!rows.length && (
+                <tr>
+                  <td colSpan={3}>No cumulative usage matches these filters.</td>
+                </tr>
+              )}
+              {rows.map((row) => (
+                <tr key={row.odsCode ?? row.name}>
+                  <th scope="row">
+                    {row.name}
+                    {row.odsCode && <small>{row.odsCode}</small>}
+                  </th>
+                  <td className="numeric">{formatNumber(row.checks)}</td>
+                  <td>{formatAnalyticsDay(row.lastDay)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
+      )}
+    </FirstRows>
   );
 }
 
 /** Every look-up ever counted. Loaded when it is opened, and again after a refresh. */
-function LifetimeLookUps({ filters, loadedAt }) {
+const LifetimeLookUps = memo(function LifetimeLookUps({ filters, loadedAt }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="admin-panel admin-lifetime-detail" onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -325,12 +339,12 @@ function LifetimeLookUps({ filters, loadedAt }) {
       {open && <LifetimeTable key={loadedAt} filters={filters} />}
     </details>
   );
-}
+});
 
 /**
  * Look-ups and AI analyses in the reporting period. `choices` are the filters and
- * how to break the figures down. The dashboard keeps them, so they survive a visit
- * to another view.
+ * how to break the figures down, and `onChoose` changes some of them. The dashboard
+ * keeps them, so they survive a visit to another view.
  */
 export default function NationalUsage({ range, overview: { networks, firstDays, loadedAt }, choices, onChoose }) {
   const { icb, pcn, dimension, groupBy } = choices;
@@ -397,8 +411,8 @@ export default function NationalUsage({ range, overview: { networks, firstDays, 
       </section>
       {figures && (
         <div className="admin-figures" aria-busy={loading}>
-          <ActivityChart figures={figures} firstDays={firstDays} groupBy={groupBy} onGroupBy={(value) => onChoose({ groupBy: value })} />
-          <Breakdown figures={figures} dimension={dimension} onDimension={(value) => onChoose({ dimension: value })} />
+          <ActivityChart figures={figures} firstDays={firstDays} groupBy={groupBy} onChoose={onChoose} />
+          <Breakdown figures={figures} dimension={dimension} onChoose={onChoose} />
         </div>
       )}
       <LifetimeLookUps filters={filters} loadedAt={loadedAt} />

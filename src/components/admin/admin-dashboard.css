@@ -2,6 +2,8 @@
 .admin-updated { color: #64748b; font-size: 13px; }
 .admin-figures { display: grid; gap: 24px; min-width: 0; transition: opacity .2s .1s; }
 .admin-figures.admin-stat-grid { gap: 12px; }
+.admin-panel > .admin-figures { gap: 16px; }
+.admin-panel > .admin-figures > .admin-note, .admin-panel > .admin-figures > .admin-table-scroll { margin: 0; }
 .admin-figures[aria-busy="true"] { opacity: .5; }
 .admin-analytics * { box-sizing: border-box; }
 .admin-inspector .grid > * { min-width: 0; }
