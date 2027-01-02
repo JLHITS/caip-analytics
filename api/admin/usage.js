@@ -1,6 +1,6 @@
 // GET /api/admin/usage?show=…  How much CAIP is used.
 //
-//   overview                              lifetime counters, and what there is to filter by
+//   overview                              lifetime counters, what there is to filter by, and open alerts
 //   activity   from to + organisations    national look-ups and analyses in a period
 //   lifetime   organisations              every look-up ever counted
 //   tools      from to                    what was done in the local tools in a period
@@ -10,6 +10,7 @@
 // are `dimension` (icb, pcn or practice), filtered by `icb`, `pcn` and `practice`.
 
 import { isCalendarDay } from '../../src/utils/adminDashboardAnalytics.js';
+import { openAlerts } from '../_lib/alerts.js';
 import { requireAdmin } from '../_lib/auth/guards.js';
 import { getDb } from '../_lib/db/client.js';
 import {
@@ -38,7 +39,10 @@ const organisations = (query) => ({
 });
 
 const SHOW = {
-  overview: async (db) => ({ ...await usageOverview(db), loadedAt: new Date() }),
+  overview: async (db) => {
+    const [overview, alerts] = await Promise.all([usageOverview(db), openAlerts(db)]);
+    return { ...overview, alerts, loadedAt: new Date() };
+  },
   activity: (db, query) => usageActivity(db, { ...period(query), ...organisations(query) }),
   lifetime: async (db, query) => ({ organisations: await lifetimeLookUps(db, organisations(query)) }),
   tools: async (db, query) => ({ actions: await toolActivity(db, period(query)) }),

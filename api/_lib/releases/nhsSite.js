@@ -13,7 +13,7 @@ const AGENT = 'CAIP.app data importer (+https://caip.app)';
 const LARGEST_PAGE = 5 * 1024 * 1024;
 const LARGEST_FILE = 60 * 1024 * 1024;
 const MOVED = new Set([301, 302, 303, 307, 308]);
-export const REFUSED = "NHS England's website does not let CAIP read its pages automatically.";
+export const REFUSED = 'NHS England’s website does not let CAIP read its pages automatically.';
 
 export class NhsSiteError extends Error {
   constructor(message, { refused = false } = {}) {
@@ -53,7 +53,7 @@ async function open(value, { seconds, fetchImpl, headers = {} }) {
         redirect: 'manual', headers: { 'User-Agent': AGENT, ...headers }, signal: AbortSignal.timeout(seconds * 1000),
       });
     } catch (error) {
-      throw new NhsSiteError(`NHS England's website did not answer (${error.cause?.code || error.name}).`);
+      throw new NhsSiteError(`NHS England’s website did not answer (${error.cause?.code || error.name}).`);
     }
     if (MOVED.has(response.status)) {
       address = nhsAddress(response.headers.get('location'), address);
@@ -63,10 +63,10 @@ async function open(value, { seconds, fetchImpl, headers = {} }) {
       throw new NhsSiteError(REFUSED, { refused: true });
     }
     if (response.status === 404) throw new NhsSiteError('NHS England has not put this page up yet.');
-    if (!response.ok) throw new NhsSiteError(`NHS England's website answered with an error (${response.status}).`);
+    if (!response.ok) throw new NhsSiteError(`NHS England’s website answered with an error (${response.status}).`);
     return { address, response };
   }
-  throw new NhsSiteError("NHS England's website kept sending CAIP to another address.");
+  throw new NhsSiteError('NHS England’s website kept sending CAIP to another address.');
 }
 
 async function get(value, { limit, ...options }) {

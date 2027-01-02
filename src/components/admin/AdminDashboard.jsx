@@ -19,6 +19,18 @@ const VIEWS = [
 
 const loadOverview = () => callAdminApi('/api/admin/usage?show=overview');
 
+/** What needs an administrator anywhere in CAIP, with a way to the page that deals with it. */
+function Alerts({ alerts, go }) {
+  return alerts.map(({ key, level, message }) => {
+    const section = key.startsWith('data-release:') ? { path: 'data', label: 'Open national data' } : { path: 'database', label: 'Open database health' };
+    return (
+      <Notice key={key} tone={level === 'critical' ? 'error' : 'warning'} title={message}>
+        <Button onClick={() => go(section.path)}>{section.label}</Button>
+      </Notice>
+    );
+  });
+}
+
 function Lifetime({ lifetime, networks }) {
   return (
     <section className="admin-lifetime" aria-labelledby="admin-lifetime-title">
@@ -92,7 +104,7 @@ function ReportingPeriod({ period, range, onChange }) {
   );
 }
 
-export default function AdminDashboard() {
+export default function AdminDashboard({ go }) {
   const { data: overview, loading, error, reload } = useLoad(loadOverview);
   const [view, setView] = useState('national');
   const [period, setPeriod] = useState({ timeframe: 'all', customStart: '', customEnd: '' });
@@ -134,6 +146,7 @@ export default function AdminDashboard() {
         </Notice>
       )}
       {!overview && <LoadState loading={loading} error={error} retry={reload} />}
+      {overview && <Alerts alerts={overview.alerts} go={go} />}
       {overview && (
         <div className="admin-analytics">
           <Lifetime {...overview} />
