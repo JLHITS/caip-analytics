@@ -5,8 +5,9 @@ import {
   Minus, Newspaper, PanelLeft, RectangleHorizontal, Redo2, RemoveFormatting, Underline, Undo2,
 } from 'lucide-react';
 import { TEXT_COLORS, linkUrl } from '../../../../api/_lib/broadcastEmail.js';
+import { Button, Notice } from '../portal/ui';
 import { edit, insertBlock, moveBlock } from './commands.js';
-import { Field, INPUT, LinkField, PRIMARY, SECONDARY } from './ui.jsx';
+import { Field, LinkField } from './ui.jsx';
 
 const COLOR_NAMES = { blue: 'Blue', green: 'Green', red: 'Red', amber: 'Amber', grey: 'Grey' };
 
@@ -43,13 +44,17 @@ function LinkPanel({ editor, onClose }) {
     onClose();
   };
   return (
-    <form onSubmit={apply} className="flex flex-wrap items-end gap-2 p-3 border-t border-slate-200 bg-slate-50">
-      {needsWords && <div className="flex-1 min-w-40"><Field label="Words to show"><input autoFocus value={words} onChange={(event) => setWords(event.target.value)} className={INPUT} /></Field></div>}
-      <div className="flex-[2] min-w-52"><LinkField label="Link to" value={href} onChange={(value) => { setHref(value); setError(''); }} autoFocus={!needsWords} /></div>
-      <button type="submit" className={PRIMARY}>{current ? 'Change link' : 'Add link'}</button>
-      {current && <button type="button" className={SECONDARY} onClick={() => { edit(editor).extendMarkRange('link').unsetLink().run(); onClose(); }}>Remove link</button>}
-      <button type="button" className={SECONDARY} onClick={() => { editor.view.focus(); onClose(); }}>Cancel</button>
-      {error && <p role="alert" className="w-full text-xs text-red-700">{error}</p>}
+    <form onSubmit={apply} className="grid gap-3 p-3 border-t border-slate-200 bg-slate-50">
+      <div className="ap-form-row">
+        {needsWords && <Field label="Words to show"><input autoFocus value={words} onChange={(event) => setWords(event.target.value)} /></Field>}
+        <LinkField label="Link to" value={href} onChange={(value) => { setHref(value); setError(''); }} autoFocus={!needsWords} />
+        <div className="ap-actions">
+          <Button kind="primary" type="submit">{current ? 'Change link' : 'Add link'}</Button>
+          {current && <Button onClick={() => { edit(editor).extendMarkRange('link').unsetLink().run(); onClose(); }}>Remove link</Button>}
+          <Button onClick={() => { editor.view.focus(); onClose(); }}>Cancel</Button>
+        </div>
+      </div>
+      {error && <Notice tone="error">{error}</Notice>}
     </form>
   );
 }

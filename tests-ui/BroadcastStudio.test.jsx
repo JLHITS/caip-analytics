@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 const api = vi.hoisted(() => ({
   listImages: vi.fn(), uploadImage: vi.fn(), hideImage: vi.fn(), listEmails: vi.fn(), saveDraft: vi.fn(),
-  deleteDraft: vi.fn(), countAudience: vi.fn(), sendTest: vi.fn(), sendToEveryone: vi.fn(),
+  deleteDraft: vi.fn(), countAudience: vi.fn(), sendTest: vi.fn(), sendToEveryone: vi.fn(), sendToTheRest: vi.fn(),
 }));
 vi.mock('../src/components/admin/broadcast/api.js', () => api);
 vi.mock('../src/components/admin/broadcast/images.js', () => ({
@@ -14,11 +14,14 @@ vi.mock('../src/components/admin/broadcast/images.js', () => ({
 const { default: BroadcastStudio } = await import('../src/components/admin/broadcast/BroadcastStudio.jsx');
 const NEWS = [{ id: 'n1', headline: 'Workforce data is in', body: 'October figures.', active: true }, { id: 'n2', headline: 'Old item', body: 'Gone.', active: false }];
 const UPLOADED = `/api/email-image?id=${'a'.repeat(32)}`;
-const onSent = vi.fn();
-const open = () => render(<BroadcastStudio newsItems={NEWS} adminEmail="me@nhs.net" onSent={onSent} />);
+const open = () => render(<BroadcastStudio newsItems={NEWS} adminEmail="me@nhs.net" />);
 const press = (name) => userEvent.click(screen.getByRole('button', { name }));
 const start = async (starter) => { await press('New'); await press(starter); };
 const pictures = () => [...document.querySelectorAll('.em-picture img')];
+const savedEmail = (heading, details) => ({
+  id: `email-${heading}`, sentAt: null, updatedAt: '2026-10-09T09:30:00Z', targeted: null, sent: null, unsent: 0, ...details,
+  email: { label: 'update', heading, subject: '', previewText: '', doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] }] } },
+});
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -41,7 +44,9 @@ beforeEach(() => {
   api.countAudience.mockResolvedValue(212);
   api.sendTest.mockResolvedValue({ email: 'me@nhs.net' });
   api.uploadImage.mockResolvedValue({ id: 'a'.repeat(32), src: UPLOADED, width: 640, height: 320 });
-  api.sendToEveryone.mockResolvedValue({ sent: 212, failed: 0, targeted: 212, failures: [] });
+  api.deleteDraft.mockReset().mockResolvedValue({});
+  api.sendToEveryone.mockReset().mockResolvedValue({ sent: 212, failed: 0, remaining: 0, targeted: 212, failures: [] });
+  api.sendToTheRest.mockReset();
 });
 
 describe('the email editor', () => {
@@ -60,7 +65,37 @@ describe('the email editor', () => {
     expect(api.sendToEveryone).toHaveBeenCalledOnce();
     const [, email] = api.sendToEveryone.mock.calls[0];
     expect(email.doc.content.find((node) => node.type === 'picture').attrs.href).toBe('https://caip.app/qof-compass');
-    expect(onSent).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: /didn’t get it/ })).toBeNull();
+  });
+
+  it('says who an email did not reach, and sends it to them', async () => {
+    api.sendToEveryone.mockResolvedValue({ sent: 180, failed: 2, remaining: 30, targeted: 212, failures: [{ email: 'a@nhs.net', error: 'Refused' }, { email: 'b@nhs.net', error: 'Refused' }] });
+    api.sendToTheRest.mockRejectedValueOnce(new Error('We couldn’t reach CAIP.')).mockResolvedValueOnce({ sent: 31, failed: 1, remaining: 0, targeted: 32, failures: [{ email: 'b@nhs.net', error: 'Refused' }] });
+    open();
+    await start(/QOF Compass announcement/);
+    await press('Send to every subscriber');
+    await userEvent.click(await screen.findByRole('button', { name: 'Send to 212 subscribers' }));
+    expect(await screen.findByText('Sent to 180 of 212 subscribers')).toBeTruthy();
+    expect(screen.getByText('It couldn’t be delivered to a@nhs.net and b@nhs.net. There wasn’t time to reach the other 30.')).toBeTruthy();
+
+    await press('Send to the 32 who didn’t get it');
+    expect((await screen.findByRole('alert')).textContent).toBe('We couldn’t reach CAIP.');
+    await press('Send to the 32 who didn’t get it');
+    expect(await screen.findByText('Sent to 211 of 212 subscribers')).toBeTruthy();
+    expect(screen.getByText('It couldn’t be delivered to b@nhs.net.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send to the 1 who didn’t get it' })).toBeTruthy();
+    expect(api.sendToTheRest).toHaveBeenLastCalledWith(api.sendToEveryone.mock.calls[0][0]);
+  });
+
+  it('keeps an email nobody was sent as a draft, and says why', async () => {
+    api.sendToEveryone.mockResolvedValue({ sent: 0, failed: 212, remaining: 0, targeted: 212, failures: [{ email: 'a@nhs.net', error: 'The daily limit has been reached.' }] });
+    open();
+    await start(/QOF Compass announcement/);
+    await press('Send to every subscriber');
+    await userEvent.click(await screen.findByRole('button', { name: 'Send to 212 subscribers' }));
+    expect(await screen.findByText('Nobody was sent this email')).toBeTruthy();
+    expect(screen.getByText('The daily limit has been reached. It’s still a draft, under Saved emails.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /didn’t get it/ })).toBeNull();
   });
 
   it('puts an uploaded picture in the email and lets it be linked', async () => {
@@ -119,12 +154,47 @@ describe('the email editor', () => {
   });
 
   it('opens a sent email as a new one', async () => {
-    api.listEmails.mockResolvedValue([{ id: 'old-email-1', status: 'sent', heading: 'October news', sent: 200, sentAt: 1, updatedAt: 1, email: { label: 'update', heading: 'October news', subject: '', previewText: '', doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] }] } } }]);
+    api.listEmails.mockResolvedValue([savedEmail('October news', { id: 'old-email-1', status: 'sent', targeted: 200, sent: 200, sentAt: '2026-10-09T09:30:00Z' })]);
     open();
     await press('Saved emails');
     await userEvent.click(await screen.findByRole('button', { name: 'Use again' }));
     fireEvent.change(screen.getByLabelText('Headline'), { target: { value: 'November news' } });
     await waitFor(() => expect(api.saveDraft).toHaveBeenCalled(), { timeout: 3000 });
     expect(api.saveDraft.mock.lastCall[0]).not.toBe('old-email-1');
+  });
+
+  it('lists drafts and sent emails, deletes a draft and finishes an email that was cut short', async () => {
+    api.listEmails.mockResolvedValueOnce([
+      savedEmail('Half written', { status: 'draft' }),
+      savedEmail('', { id: 'email-blank', status: 'draft' }),
+      savedEmail('October news', { status: 'sent', targeted: 212, sent: 209, sentAt: '2026-10-09T09:30:00Z', unsent: 3 }),
+      savedEmail('Cut short', { status: 'stopped', unsent: 90 }),
+      savedEmail('Under way', { status: 'sending', unsent: 200 }),
+    ]);
+    open();
+    await press('Saved emails');
+    const item = async (name) => within((await screen.findByText(name)).closest('li'));
+    expect((await item('Half written')).getByText('Draft, saved 9 Oct 2026, 10:30')).toBeTruthy();
+    expect((await item('October news')).getByText('Sent to 209 of 212 subscribers, 9 Oct 2026, 10:30')).toBeTruthy();
+    expect((await item('Cut short')).getByText('Stopped before everyone had it, 9 Oct 2026, 10:30')).toBeTruthy();
+    expect((await item('Under way')).queryByRole('button', { name: /didn’t get it/ })).toBeNull();
+    expect((await item('October news')).queryByRole('button', { name: /Delete/ })).toBeNull();
+
+    api.listEmails.mockResolvedValue([savedEmail('Cut short', { status: 'stopped', unsent: 90 })]);
+    const remove = (await item('Half written')).getByRole('button', { name: 'Delete Half written' });
+    await userEvent.click(remove);
+    expect(api.deleteDraft).not.toHaveBeenCalled();
+    await userEvent.click(remove);
+    expect(await screen.findByText('The draft was deleted.')).toBeTruthy();
+    expect(api.deleteDraft).toHaveBeenCalledWith('email-Half written');
+    expect(screen.queryByText('Half written')).toBeNull();
+
+    api.sendToTheRest.mockResolvedValue({ sent: 90, failed: 0, remaining: 0, targeted: 90, failures: [] });
+    const finish = (await item('Cut short')).getByRole('button', { name: 'Send to the 90 who didn’t get it' });
+    await userEvent.click(finish);
+    expect(finish.textContent).toBe('Send it to 90 subscribers now?');
+    await userEvent.click(finish);
+    expect(await screen.findByText('Sent to 90 of 90 subscribers.')).toBeTruthy();
+    expect(api.sendToTheRest).toHaveBeenCalledWith('email-Cut short');
   });
 });

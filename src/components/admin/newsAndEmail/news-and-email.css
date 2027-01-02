@@ -1,0 +1,13 @@
+/* The News and email sections of the admin portal. */
+.ne-form { display: grid; justify-items: start; gap: 16px; }
+.ne-form > .ap-field { width: 100%; max-width: 720px; }
+.ne-form > .ne-priority { max-width: 220px; }
+.ne-form .ap-check small { display: block; color: var(--muted); font-size: 13px; }
+
+.ne-list > li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 24px; padding: 16px 0; border-top: 1px solid #e8edf4; }
+.ne-list > li:first-child { padding-top: 2px; border-top: 0; }
+.ne-list > li:last-child { padding-bottom: 0; }
+.ne-list > li > div:first-child { flex: 1 1 420px; max-width: 78ch; }
+.ne-list strong { font-weight: 650; }
+.ne-list p { margin-top: 4px; white-space: pre-line; overflow-wrap: anywhere; }
+.ne-facts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 7px; color: var(--muted); font-size: 13px; }

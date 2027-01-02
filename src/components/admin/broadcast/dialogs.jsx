@@ -1,21 +1,23 @@
-import { useEffect, useState } from 'react';
-import { Copy, FolderOpen, LoaderCircle, Send, Trash2 } from 'lucide-react';
+import { Copy, FolderOpen, Send, Trash2 } from 'lucide-react';
 import { emailProblems, subjectFor } from '../../../../api/_lib/broadcastEmail.js';
-import { countAudience, deleteDraft, listEmails, sendToEveryone } from './api.js';
+import { formatNumber, formatTime } from '../portal/format.js';
+import { useLoad, useTask } from '../portal/hooks.js';
+import { Button, ConfirmButton, LoadState, Notice } from '../portal/ui';
+import { countAudience, deleteDraft, listEmails, sendToEveryone, sendToTheRest } from './api.js';
 import { STARTERS } from './starters.js';
-import { Dialog, Message, PRIMARY, SECONDARY } from './ui.jsx';
+import { Dialog } from './ui.jsx';
+import { describeResult, people } from './words.js';
 
-const when = (time) => new Date(time).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const people = (count) => `${count.toLocaleString('en-GB')} subscriber${count === 1 ? '' : 's'}`;
+const OPTION = 'w-full text-left px-4 py-3 rounded-lg border border-slate-200 hover:border-blue-500 hover:bg-blue-50';
 
 export function NewDialog({ onChoose, onClose }) {
   return (
     <Dialog title="Start a new email" onClose={onClose}>
-      <ul className="space-y-2">
+      <ul className="grid gap-2">
         {STARTERS.map((starter) => (
           <li key={starter.id}>
-            <button type="button" onClick={() => onChoose(starter)} className="w-full text-left px-4 py-3 rounded-lg border border-slate-200 hover:border-blue-500 hover:bg-blue-50">
-              <strong className="block text-sm">{starter.name}</strong><span className="text-sm text-slate-600">{starter.about}</span>
+            <button type="button" onClick={() => onChoose(starter)} className={OPTION}>
+              <strong className="block">{starter.name}</strong><span className="text-slate-600">{starter.about}</span>
             </button>
           </li>
         ))}
@@ -24,45 +26,50 @@ export function NewDialog({ onChoose, onClose }) {
   );
 }
 
-function statusOf({ status, sentAt, updatedAt, sent }) {
-  if (status === 'sent') return `Sent to ${people(sent)}, ${when(sentAt)}`;
-  if (status === 'sending') return `Started sending ${when(updatedAt)}`;
-  return `Draft, saved ${when(updatedAt)}`;
+function statusOf({ status, sentAt, updatedAt, sent, targeted }) {
+  if (status === 'sent') return `Sent to ${formatNumber(sent)}${targeted > sent ? ` of ${formatNumber(targeted)}` : ''} subscribers, ${formatTime(sentAt)}`;
+  if (status === 'sending') return `Being sent since ${formatTime(updatedAt)}`;
+  if (status === 'stopped') return `Stopped before everyone had it, ${formatTime(updatedAt)}`;
+  return `Draft, saved ${formatTime(updatedAt)}`;
 }
 
 export function OpenDialog({ onOpen, onClose }) {
-  const [emails, setEmails] = useState(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let current = true;
-    listEmails().then((list) => current && setEmails(list), (problem) => current && setError(problem.message));
-    return () => { current = false; };
-  }, []);
-  const remove = async (item) => {
-    if (!window.confirm(`Delete the draft “${item.heading || 'Untitled'}”?`)) return;
-    try {
-      await deleteDraft(item.id);
-      setEmails((list) => list.filter((other) => other.id !== item.id));
-    } catch (problem) {
-      setError(problem.message);
-    }
-  };
+  const { data: emails, error, loading, reload } = useLoad(listEmails);
+  const task = useTask();
+  const remove = ({ id }) => task.run(id, async () => {
+    await deleteDraft(id);
+    await reload();
+    return 'The draft was deleted.';
+  });
+  const finish = ({ id }) => task.run(id, async () => {
+    const result = await sendToTheRest(id);
+    await reload();
+    return describeResult(result);
+  });
   return (
     <Dialog title="Saved emails" wide onClose={onClose}>
-      {error && <Message>{error}</Message>}
-      {!emails && !error && <p className="text-sm text-slate-600">Loading…</p>}
-      {emails?.length === 0 && <p className="text-sm text-slate-600">Nothing saved yet. Emails save themselves as you write.</p>}
+      {task.message && <Notice tone={task.message.tone}>{task.message.text}</Notice>}
+      <LoadState loading={loading && !emails} error={error} retry={reload} />
+      {emails?.length === 0 && <p className="text-slate-600">Nothing saved yet. Emails save themselves as you write.</p>}
       <ul className="divide-y divide-slate-200">
-        {emails?.map((item) => (
-          <li key={item.id} className="flex flex-wrap items-center gap-3 py-3">
-            <div className="flex-1 min-w-48">
-              <strong className="block text-sm break-words">{item.heading || 'Untitled'}</strong>
-              <span className="text-xs text-slate-600">{statusOf(item)}</span>
-            </div>
-            <button type="button" className={SECONDARY} onClick={() => onOpen(item)}>{item.status === 'draft' ? <><FolderOpen size={15} />Open</> : <><Copy size={15} />Use again</>}</button>
-            {item.status === 'draft' && <button type="button" aria-label={`Delete ${item.heading || 'untitled draft'}`} onClick={() => remove(item)} className="p-2 rounded-lg text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>}
-          </li>
-        ))}
+        {emails?.map((item) => {
+          const name = item.email.heading || 'Untitled';
+          return (
+            <li key={item.id} className="flex flex-wrap items-center gap-3 py-3">
+              <div className="flex-1 min-w-48">
+                <strong className="block break-words">{name}</strong>
+                <span className="text-slate-600">{statusOf(item)}</span>
+              </div>
+              {['sent', 'stopped'].includes(item.status) && item.unsent > 0 && (
+                <ConfirmButton icon={Send} question={`Send it to ${people(item.unsent)} now?`} busy={task.busy === item.id} disabled={Boolean(task.busy)} onConfirm={() => finish(item)}>
+                  Send to the {formatNumber(item.unsent)} who didn’t get it
+                </ConfirmButton>
+              )}
+              <Button icon={item.status === 'draft' ? FolderOpen : Copy} disabled={Boolean(task.busy)} onClick={() => onOpen(item)}>{item.status === 'draft' ? 'Open' : 'Use again'}</Button>
+              {item.status === 'draft' && <ConfirmButton kind="quiet" icon={Trash2} question="Delete this draft?" disabled={Boolean(task.busy)} onConfirm={() => remove(item)} aria-label={`Delete ${name}`}>Delete</ConfirmButton>}
+            </li>
+          );
+        })}
       </ul>
     </Dialog>
   );
@@ -71,13 +78,13 @@ export function OpenDialog({ onOpen, onClose }) {
 export function NewsDialog({ newsItems, onChoose, onClose }) {
   return (
     <Dialog title="Add a news item" onClose={onClose}>
-      {newsItems.length === 0 && <p className="text-sm text-slate-600">There are no news items yet. Write one on the News tab first.</p>}
-      <ul className="space-y-2">
+      {newsItems.length === 0 && <p className="text-slate-600">There are no news items yet. Write one on the News page first.</p>}
+      <ul className="grid gap-2">
         {[...newsItems].sort((a, b) => Number(b.active) - Number(a.active)).map((item) => (
           <li key={item.id}>
-            <button type="button" onClick={() => onChoose(item)} className="w-full text-left px-4 py-3 rounded-lg border border-slate-200 hover:border-blue-500 hover:bg-blue-50">
-              <strong className="block text-sm">{item.headline}{!item.active && <span className="font-normal text-slate-500"> (hidden on the site)</span>}</strong>
-              <span className="text-xs text-slate-600 line-clamp-2">{item.body}</span>
+            <button type="button" onClick={() => onChoose(item)} className={OPTION}>
+              <strong className="block">{item.headline}{!item.active && <span className="font-normal text-slate-500"> (hidden on the site)</span>}</strong>
+              <span className="text-slate-600 line-clamp-2">{item.body}</span>
             </button>
           </li>
         ))}
@@ -88,43 +95,30 @@ export function NewsDialog({ newsItems, onChoose, onClose }) {
 
 /** The last look before an email goes to everyone. */
 export function SendDialog({ id, email, news, tested, onSent, onClose }) {
-  const [audience, setAudience] = useState(null);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let current = true;
-    countAudience().then((count) => current && setAudience(count), (problem) => current && setError(problem.message));
-    return () => { current = false; };
-  }, []);
+  const { data: audience, error } = useLoad(countAudience);
+  const task = useTask();
   const problems = emailProblems(email, { news });
   const blocked = problems.some((problem) => problem.level === 'error');
-  const send = async () => {
-    setSending(true);
-    setError('');
-    try {
-      onSent(await sendToEveryone(id, email));
-    } catch (problem) {
-      setError(problem.offline ? 'We lost contact while sending, so some or all of it may have gone. Check recent dispatches on the Subscribers tab.' : problem.message);
-      setSending(false);
-    }
-  };
+  const sending = Boolean(task.busy);
+  const send = () => task.run('send', async () => { onSent(await sendToEveryone(id, email)); });
+  const problem = error || task.message?.text;
   return (
     <Dialog title="Send to every subscriber" onClose={sending ? () => {} : onClose}>
-      <div className="space-y-4">
-        <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+      <div className="grid gap-4">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
           <dt className="text-slate-500">To</dt><dd className="font-semibold">{audience === null ? 'Counting…' : people(audience)}</dd>
           <dt className="text-slate-500">Subject</dt><dd className="font-semibold break-words">{subjectFor(email)}</dd>
         </dl>
-        {problems.map((problem) => <Message key={problem.text} type={problem.level}>{problem.text}</Message>)}
-        {!blocked && !tested && <Message type="warning">You haven’t sent yourself a test of this version.</Message>}
-        {error && <Message>{error}</Message>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className={SECONDARY} disabled={sending} onClick={onClose}>Keep editing</button>
-          <button type="button" className={PRIMARY} disabled={blocked || sending || !audience} onClick={send}>
-            {sending ? <><LoaderCircle size={15} className="animate-spin" />Sending…</> : <><Send size={15} />Send to {audience === null ? 'subscribers' : people(audience)}</>}
-          </button>
+        {problems.map(({ level, text }) => <Notice key={text} tone={level}>{text}</Notice>)}
+        {!blocked && !tested && <Notice tone="warning">You haven’t sent yourself a test of this version.</Notice>}
+        {problem && <Notice tone="error">{problem}</Notice>}
+        <div className="ap-actions justify-end">
+          <Button disabled={sending} onClick={onClose}>Keep editing</Button>
+          <Button kind="primary" icon={Send} busy={sending} disabled={blocked || !audience} onClick={send}>
+            {sending ? 'Sending…' : `Send to ${audience === null ? 'subscribers' : people(audience)}`}
+          </Button>
         </div>
-        {sending && <p role="status" className="text-sm text-slate-600">This can take a few minutes. Keep this page open.</p>}
+        {sending && <p role="status" className="text-slate-600">This can take a few minutes. Keep this page open.</p>}
       </div>
     </Dialog>
   );

@@ -32,6 +32,23 @@ export const pictureAttrs = ({ src, alt = '', href = '', width, height, naturalW
   src, alt, href, naturalWidth, naturalHeight, uploadId: null,
 });
 
+const openCaip = { type: 'emailButton', attrs: { label: 'Open CAIP Analytics', href: 'https://caip.app', tone: 'blue', align: 'left' } };
+
+/** One news item as an email of its own, in the words on the site. */
+export const newsEmail = ({ headline, body }) => ({
+  label: 'news',
+  heading: headline,
+  subject: '',
+  previewText: '',
+  doc: doc(
+    ...body.split(/\n{2,}/).map((part) => ({
+      type: 'paragraph',
+      content: part.split('\n').flatMap((line, index) => [...(index ? [{ type: 'hardBreak' }] : []), ...(line ? [text(line)] : [])]),
+    })),
+    openCaip,
+  ),
+});
+
 const caipPicture = (id) => ({ type: 'picture', attrs: { ...pictureAttrs(CAIP_PICTURES.find((picture) => picture.id === id)), size: 'full', align: 'center', caption: '', frame: true } });
 
 export const STARTERS = [
@@ -70,7 +87,7 @@ export const STARTERS = [
   {
     id: 'news',
     name: 'News round-up',
-    about: 'Every active news item, in order.',
+    about: 'Every news item on the site, in order.',
     build: (newsItems) => ({
       label: 'news',
       heading: 'What’s new on CAIP.app',
@@ -79,7 +96,7 @@ export const STARTERS = [
       doc: doc(
         p('Here’s what’s new since we last wrote.'),
         ...newsItems.filter((item) => item.active).slice(0, 20).map((item) => ({ type: 'newsItem', attrs: { newsId: item.id } })),
-        { type: 'emailButton', attrs: { label: 'Open CAIP Analytics', href: 'https://caip.app', tone: 'blue', align: 'left' } },
+        openCaip,
       ),
     }),
   },
