@@ -3,7 +3,7 @@ import { ChartColumnIncreasing, ClipboardList, Compass, FileSearch, Globe, Route
 export const inspector = { dataSource: 'practice-access', mainTab: 'inspector' };
 export const qofCompass = { dataSource: 'qof', mainTab: 'qof' };
 
-// Kept out of the public directory until the administrator pilot ends.
+// A separate page with its own administrator sign-in, unlike the in-app tools.
 export const reportMaker = {
   title: 'SystmOne Report Maker',
   description: 'Build a SystmOne report (.rpt) with AI, QOF registers, individual clinical codes and OpenCodelists. Review suggested terms before building.',

@@ -8,7 +8,7 @@ const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/'
 const isSponsorshipPage = path === '/sponsorship'
 const isAdminPage = path === '/admin' || path.startsWith('/admin/')
 
-// The public video guides can run without booting Firebase or the analytics dashboard.
+// The public video guides can run without loading the analytics dashboard.
 const guidePages = {
   [guides.demandCapacity.path]: lazy(() => import('./components/guides/DemandCapacityGuide.jsx')),
   [guides.qofCompass.path]: lazy(() => import('./components/guides/QofCompassGuide.jsx')),
@@ -33,7 +33,8 @@ const Page = resolvePage()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <Suspense fallback={<p role="status">Loading…</p>}>
+    {/* Keep the HTML loading screen visible until the first page is ready. */}
+    <Suspense fallback={null}>
       <Page />
     </Suspense>
   </StrictMode>,

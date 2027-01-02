@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, CircleHelp, Pause, Play, ShieldCheck, Wrench, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CircleHelp, LockKeyhole, Pause, Play, ShieldCheck, Wrench, X } from 'lucide-react';
 import { inspector, practiceTools, qofCompass, reportMaker } from './practiceTools';
 import { isPracticeAccessRoute } from '../../utils/practiceAccessRouting';
 import { isQofRoute } from '../../utils/qof/route';
@@ -84,7 +84,7 @@ function Hero({ maintenance, latestExtract, onLaunch, onExplain, paused, onToggl
 
 export default function HomeTiles({
   onSelectTool, disclaimerAccepted, onAcceptDisclaimer, nationalMaintenance = false,
-  latestExtract, paused, onToggleMotion, reportAdmin = false,
+  latestExtract, paused, onToggleMotion,
 }) {
   const [showGuide, setShowGuide] = useState(false);
   const [pending, setPending] = useState(() => (disclaimerAccepted ? null : linkedTool()));
@@ -136,15 +136,16 @@ export default function HomeTiles({
               </button>
             );
           })}
-          {reportAdmin && (
-            <div className="home-tool" data-tone={reportMaker.tone}>
-              <span className="home-icon"><reportMaker.icon /></span>
-              <ArrowUpRight className="home-tool-arrow" size={20} />
-              <a className="home-tool-name" href={reportMaker.href} aria-describedby="report-maker-summary">{reportMaker.title}</a>
-              <span id="report-maker-summary" className="home-tool-summary">{reportMaker.description} Administrators only.</span>
+          <div className="home-tool home-report-maker" data-tone={reportMaker.tone}>
+            <span className="home-icon"><reportMaker.icon aria-hidden="true" /></span>
+            <ArrowUpRight className="home-tool-arrow" size={20} aria-hidden="true" />
+            <a className="home-tool-name" href={reportMaker.href} aria-describedby="report-maker-access report-maker-summary">{reportMaker.title}</a>
+            <span id="report-maker-summary" className="home-tool-summary">Describe a patient group, review the criteria and download a draft SystmOne report.</span>
+            <div className="home-report-actions">
+              <span id="report-maker-access"><LockKeyhole size={14} aria-hidden="true" /> Admin only</span>
               <GuideLink guide="reportMaker" variant="tool" />
             </div>
-          )}
+          </div>
         </div>
       </section>
 

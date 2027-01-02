@@ -1,8 +1,8 @@
 # SystmOne Report Maker
 
-The [64-second video guide](https://caip.app/guides/systmone-report-maker) is public. It shows how to describe a group in free text, review the criteria and download a draft clinical report for testing in SystmOne. The guide offers horizontal and vertical MP4 downloads, UK English captions and a transcript. Its link on the administrator’s homepage tile opens in a new tab.
+The [64-second video guide](https://caip.app/guides/systmone-report-maker) is public. It shows how to describe a group in free text, review the criteria and download a draft clinical report for testing in SystmOne. The guide offers horizontal and vertical MP4 downloads, UK English captions and a transcript. Its link on the homepage tile opens in a new tab.
 
-The administrator pilot appears with the other practice tools on the homepage, for signed-in [administrators](ACCOUNTS.md#administrators) only, and on the admin portal’s [SystmOne tools](https://caip.app/admin/systmone) page. Visiting [/systmone-report-maker](https://caip.app/systmone-report-maker) directly asks for a sign-in. The server checks with `requireAdmin` on every request.
+Everyone can see the **Admin only** tile under **More practice tools** on the homepage. Opening [SystmOne Report Maker](https://caip.app/systmone-report-maker) requires a signed-in [administrator](ACCOUNTS.md#administrators) during the pilot. Administrators can also open it from [SystmOne tools](https://caip.app/admin/systmone) in the admin portal. The server checks with `requireAdmin` on every request.
 
 ## Production settings
 

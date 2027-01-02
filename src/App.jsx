@@ -175,7 +175,7 @@ ChartJS.register(
 export default function App() {
   // National Demand & Capacity is open to everyone. Every other tool, and anything
   // shared from one, is for people who have registered.
-  const { account, registered, opened } = useToolAccess();
+  const { registered, opened } = useToolAccess();
 
   // Application state management
   const [config, setConfig] = useState({
@@ -2029,7 +2029,6 @@ export default function App() {
     <div className={inTool ? 'caip-shell caip-tools' : 'caip-shell'}>
       {!inTool ? (
         <HomePage
-          reportAdmin={Boolean(account?.isAdmin)}
           {...headerActions}
           onOpenProcessing={footerActions.onOpenProcessing}
           onOpenTestimonial={footerActions.onOpenTestimonial}

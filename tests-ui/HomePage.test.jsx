@@ -38,11 +38,12 @@ const renderTools = (disclaimerAccepted = true) => {
 const button = name => screen.getByRole('button', { name });
 
 describe('Home tool selection', () => {
-  it('puts the national dashboard first and lists the six other tools', async () => {
+  it('puts the national dashboard first and lists all seven practice tools', async () => {
     const user = userEvent.setup();
     const { onSelectTool } = renderTools();
     const directory = screen.getByRole('region', { name: 'More practice tools' });
     expect(within(directory).getAllByRole('button')).toHaveLength(6);
+    expect(within(directory).getByRole('link', { name: 'SystmOne Report Maker' })).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByText('October 2026')).toBeTruthy();
     const guide = screen.getByRole('link', { name: /National Demand and Capacity video guide/ });

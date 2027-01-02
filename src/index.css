@@ -2,6 +2,55 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Both HTML entry points can paint this while the page bundle downloads.
+   Hide it as soon as React has content, with no timer or extra render. */
+#root:not(:empty) + .caip-loading { display: none; }
+.caip-loading {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #f6fbff;
+  font: 400 clamp(28px, 4vw, 36px)/1.25 system-ui, sans-serif;
+  letter-spacing: -.045em;
+  background:
+    linear-gradient(#061226 45%, #06122688),
+    url('./assets/tool-wave.svg') center bottom -4vw / max(110%, 680px) auto no-repeat,
+    #061226;
+}
+.caip-loading::before {
+  content: '';
+  width: clamp(72px, 12vh, 94px);
+  aspect-ratio: 106 / 88;
+  margin-bottom: 16px;
+  background: url('/email/caip-mark.png') center / contain no-repeat;
+  filter: drop-shadow(0 0 28px #2eaeff50);
+}
+.caip-loading strong { font-weight: 800; }
+.caip-loading span::after {
+  content: '';
+  display: block;
+  margin-top: 26px;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, transparent, #528aff, #55f4db, transparent) center / 65% 100% no-repeat #213855;
+}
+.caip-loading small {
+  margin-top: 14px;
+  color: #bccfe8;
+  font-size: 14px;
+  letter-spacing: .01em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .caip-loading span::after { animation: caip-load 1.5s ease-in-out infinite; }
+}
+@keyframes caip-load {
+  from { background-position: -185% center; }
+  to { background-position: 285% center; }
+}
+
 @keyframes shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }

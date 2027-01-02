@@ -5,7 +5,7 @@ import ReportMakerPage from '../src/components/report-maker/ReportMakerPage';
 import ReportChat from '../src/components/report-maker/ReportChat';
 import HomeTiles from '../src/components/ui/HomeTiles';
 import { adminFetch } from '../src/utils/account.js';
-import { accountServer } from './accountServer';
+import { REGISTERED, accountServer } from './accountServer';
 
 vi.mock('../src/utils/account.js', async (original) => ({ ...await original(), adminFetch: vi.fn() }));
 
@@ -18,18 +18,27 @@ const text = () => screen.getByRole('textbox');
 beforeEach(() => { adminFetch.mockReset(); });
 
 describe('Report Maker access', () => {
-  it('has no public directory entry and supplies the tool link only in the administrator view', () => {
-    const { rerender } = render(<HomeTiles disclaimerAccepted />);
-    expect(screen.queryByText('SystmOne Report Maker')).toBeNull();
-    rerender(<HomeTiles disclaimerAccepted reportAdmin />);
+  it('shows the admin restriction and a separate public video guide on the homepage', () => {
+    render(<HomeTiles />);
     const link = screen.getByRole('link', { name: 'SystmOne Report Maker' });
     expect(link.getAttribute('href')).toBe('/systmone-report-maker');
+    const lock = within(link.parentElement).getByText('Admin only');
+    expect(link.getAttribute('aria-describedby').split(' ')).toContain(lock.id);
     const guide = within(link.parentElement).getByRole('link', { name: /SystmOne Report Maker video guide/ });
     expect(guide.getAttribute('href')).toBe('/guides/systmone-report-maker');
     expect(link.contains(guide)).toBe(false);
     // It sits in the same grid as the other practice tools, not under a heading of its own.
     expect(link.parentElement.parentElement).toBe(screen.getByRole('button', { name: /QOF Compass/ }).parentElement);
     expect(screen.queryByRole('heading', { name: 'Other tools' })).toBeNull();
+  });
+
+  it('keeps the editor closed for a registered user without administrator access', async () => {
+    const email = 'practice@nhs.net';
+    accountServer({ [email]: REGISTERED }, { signedInAs: email });
+    render(<ReportMakerPage />);
+    expect(await screen.findByText(/doesn’t have administrator access/)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /report/i })).toBeNull();
+    expect(adminFetch).not.toHaveBeenCalled();
   });
 
   it('keeps the chat off screen until an administrator signs in, and drops it on sign-out', async () => {
