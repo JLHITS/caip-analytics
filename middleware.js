@@ -23,10 +23,11 @@ const ACCESS_FINGERPRINT = '47fd46397ab87b99b85d9e519afe50cd5df79e22ae81f571868d
 
 // These keep working throughout: waiting-room displays that read the
 // SurgeryScreen files, pictures inside emails already sent, the published NHS
-// data the scheduler reads from the live site, and the scheduler itself.
+// data the scheduler reads from the live site, and the scheduled jobs.
 const OPEN_PREFIXES = ['/data/', '/surgeryscreen/', '/email/', '/fonts/'];
 const OPEN_PATHS = new Set([
   '/api/caip-scheduler-tick',
+  '/api/data-release-tick',
   '/api/email-image',
   '/api/unsubscribe',
   '/favicon.ico',

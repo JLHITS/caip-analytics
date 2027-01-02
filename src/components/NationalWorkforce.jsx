@@ -410,7 +410,7 @@ const NationalWorkforce = ({
   }, [selectedMonth, workforceRetry, retryToken]);
 
   // The dictionary is optional supporting material. Keep it off the critical
-  // data path and request the preprocessed JSON only when the panel is opened.
+  // data path and request the file only when the panel is opened.
   useEffect(() => {
     if (!showDictionary || definitions) return undefined;
     const controller = new AbortController();

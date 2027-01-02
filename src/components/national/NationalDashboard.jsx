@@ -9,7 +9,7 @@ import NationalPosition from './NationalPosition';
 import NationalBenchmarks from './NationalBenchmarks';
 import { calculatePercentile } from '../../utils/caipAnalysisPrompt';
 import { METRIC_SOURCES } from '../../constants/caipMetricSources';
-import { getAffectedSuppliers } from '../../constants/nhsDataNotes';
+import { getAffectedSuppliers } from '../../data/nhsDataNotes';
 import PracticeBreakdown from './PracticeBreakdown';
 import { BookingWaits, CallPeriods, RoleBreakdown, UrgencyMeasures, WorkforceSummary } from './Breakdowns';
 import {
