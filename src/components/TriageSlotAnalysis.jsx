@@ -26,7 +26,7 @@ import Card from './ui/Card';
 import ToolHeading from './ui/ToolHeading';
 import ShareModal from './modals/ShareModal';
 import Toast from './ui/Toast';
-import { createFirebaseShare, loadFirebaseShare } from '../utils/shareUtils';
+import { openSharedDashboard, shareDashboard } from '../utils/shareUtils';
 import { parseSystmConnectData, analyzeSystmConnectData } from '../utils/systmConnectParser';
 import {
   ALL_URGENCIES, DAYS_ORDER, PROCESSING_BUCKETS, URGENCY_LEVELS, WEEKDAYS,
@@ -113,7 +113,7 @@ export default function TriageSlotAnalysis() {
   const [activeTab, setActiveTab] = useState('overview');
   const [requestTypeFilter, setRequestTypeFilter] = useState('All');
   const [shareUrl, setShareUrl] = useState(null);
-  const [shareType, setShareType] = useState('firebase');
+  const [shareType, setShareType] = useState('link');
   const [shareExpiresAt, setShareExpiresAt] = useState(null);
   const [shareLoading, setShareLoading] = useState(false);
   const [toast, setToast] = useState(null);
@@ -141,9 +141,9 @@ export default function TriageSlotAnalysis() {
   // Toggle for whether practice accepts requests on weekends
   const [acceptWeekendRequests, setAcceptWeekendRequests] = useState(false);
 
-  // Load Firebase shared dashboard from /shared/:id URL
+  // Load shared dashboard from /shared/:id URL
   useEffect(() => {
-    const loadFirebaseSharedDashboard = async () => {
+    const loadDashboardFromLink = async () => {
       const path = window.location.pathname;
       const match = path.match(/^\/shared\/([a-zA-Z0-9]+)$/);
 
@@ -152,7 +152,7 @@ export default function TriageSlotAnalysis() {
       try {
         setIsLoading(true);
         const shareId = match[1];
-        const shareData = await loadFirebaseShare(shareId);
+        const shareData = await openSharedDashboard(shareId);
 
         if (shareData.type === 'triage-slots') {
           setSharedData(restoreDatesInData(shareData.data));
@@ -175,7 +175,7 @@ export default function TriageSlotAnalysis() {
       }
     };
 
-    loadFirebaseSharedDashboard();
+    loadDashboardFromLink();
   }, []);
 
   // Load shared dashboard from URL hash on mount
@@ -393,7 +393,7 @@ export default function TriageSlotAnalysis() {
     return analyzeTriageData(rows, upload);
   }, [upload, sharedData, filters]);
 
-  // Generate Firebase share link
+  // Generate share link
   const handleGenerateShareLink = useCallback(async () => {
     try {
       setShareLoading(true);
@@ -416,11 +416,11 @@ export default function TriageSlotAnalysis() {
         files,
       };
 
-      const { shareUrl: generatedUrl, expiresAt } = await createFirebaseShare(shareData, 'triage-slots');
+      const { shareUrl: generatedUrl, expiresAt } = await shareDashboard(shareData, 'triage-slots');
 
       await navigator.clipboard.writeText(generatedUrl);
 
-      setShareType('firebase');
+      setShareType('link');
       setShareUrl(generatedUrl);
       setShareExpiresAt(expiresAt);
       setToast({ type: 'success', message: 'Link copied to clipboard!' });
@@ -842,7 +842,7 @@ export default function TriageSlotAnalysis() {
         isOpen={shareUrl !== null || shareType === 'excel'}
         onClose={() => {
           setShareUrl(null);
-          setShareType('firebase');
+          setShareType('link');
           setShareExpiresAt(null);
         }}
         shareUrl={shareUrl}
