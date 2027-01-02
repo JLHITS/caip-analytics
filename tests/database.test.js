@@ -27,6 +27,18 @@ test('the migrations build the whole schema, once', async () => {
   }
 });
 
+test('every table that can appear in Database health has a description', async () => {
+  const db = await shared;
+  const { rows } = await db.query(`
+    SELECT n.nspname || '.' || c.relname AS name
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r' AND n.nspname IN ('app', 'national')
+      AND coalesce(trim(obj_description(c.oid, 'pg_class')), '') = ''
+    ORDER BY 1
+  `);
+  assert.deepEqual(rows, [], 'Add a COMMENT ON TABLE for each table shown here');
+});
+
 test('a migration that has already run cannot be edited, skipped or misnumbered', async () => {
   const db = await createEmptyDatabase();
   const first = { fileName: '0001_first.sql', sql: 'CREATE TABLE one (id integer);' };

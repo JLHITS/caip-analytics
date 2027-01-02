@@ -19,11 +19,13 @@ const State = ({ of }) => <Status tone={STATES[of].tone}>{STATES[of].text}</Stat
 function Overall({ latest }) {
   if (!latest) return <Notice tone="info">The database has not been checked yet.</Notice>;
   const count = latest.results.filter(({ status }) => status === 'warning' || status === 'critical').length;
+  const unknown = latest.results.filter(({ status }) => status === 'unknown').map(({ name }) => name);
+  const allClear = !count && !unknown.length;
+  const title = count ? `${count === 1 ? 'One thing needs' : `${count} things need`} attention.`
+    : allClear ? 'Everything is fine.' : 'Some results are unavailable.';
   return (
-    <Notice
-      tone={STATES[latest.status].tone}
-      title={count === 0 ? 'Everything is fine.' : `${count === 1 ? 'One thing needs' : `${count} things need`} attention.`}
-    >
+    <Notice tone={count || allClear ? STATES[latest.status].tone : 'info'} title={title}>
+      {unknown.length > 0 && <p>CAIP could not check {unknown.join(', ')}.</p>}
       <p>Checked {formatTime(latest.at)}{latest.trigger === 'scheduled' ? '' : ` by ${latest.trigger}`}.</p>
     </Notice>
   );

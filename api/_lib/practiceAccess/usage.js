@@ -115,7 +115,7 @@ const EVENT_COLUMNS = [
   ...columnsOf(REPORT),
   ...columnsOf(INTERACTION),
 ];
-export const FEEDBACK_COLUMNS = [
+const FEEDBACK_COLUMNS = [
   { name: 'id', type: 'text' },
   { name: 'created_at', type: 'timestamptz' },
   { name: 'updated_at', type: 'timestamptz' },
@@ -149,15 +149,16 @@ export function readEvent(body) {
 }
 
 /** An answer to “was this report useful?”, with or without a comment, ready to save. */
-export function readFeedback(body, createdAt = new Date()) {
+export function readFeedback(body) {
+  const createdAt = new Date().toISOString();
   const usefulness = token()(body.usefulness);
   if (!['useful', 'not_useful'].includes(usefulness)) {
     throw new UsageError('usefulness must be useful or not_useful.');
   }
   return {
     id: requiredId(body.feedbackId, 'feedbackId'),
-    created_at: createdAt.toISOString(),
-    updated_at: createdAt.toISOString(),
+    created_at: createdAt,
+    updated_at: createdAt,
     visitor_id: requiredId(body.visitorId, 'visitorId'),
     session_id: requiredId(body.sessionId, 'sessionId'),
     usefulness,

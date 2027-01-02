@@ -16,7 +16,7 @@ const isEmailId = (value) => typeof value === 'string' && /^[A-Za-z0-9-]{8,64}$/
 /* -------------------------------- Pictures -------------------------------- */
 
 /** The real type and size of a picture, read from its bytes rather than its name. */
-export function inspectImage(bytes) {
+function inspectImage(bytes) {
   if (bytes.length > 24 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
     return { type: 'image/png', width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
   }

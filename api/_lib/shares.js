@@ -8,7 +8,7 @@ import { brotliCompress, constants } from 'node:zlib';
 const LINK_DAYS = 365;
 const MAX_KB = 900;
 const MAX_COMPARED = 15;
-export const SHARED_TYPES = ['demand-capacity', 'triage-slots'];
+const SHARED_TYPES = ['demand-capacity', 'triage-slots'];
 
 /** Something the person can act on, with the status to answer with. */
 export class ShareError extends Error {
@@ -25,7 +25,7 @@ const newId = () => Array.from({ length: 8 }, () => CHARACTERS[randomInt(CHARACT
 const brotli = promisify(brotliCompress);
 
 /** A dashboard as it is kept. Level 9 is nearly as small as 11, in a fraction of the time. */
-export async function packDashboard(json) {
+async function packDashboard(json) {
   const content = await brotli(json, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } });
   const size = Math.ceil(content.length / 1024);
   if (size > MAX_KB) {

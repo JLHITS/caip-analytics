@@ -14,6 +14,8 @@ For the monthly data update see [MONTHLY_DATA_UPDATE.md](MONTHLY_DATA_UPDATE.md)
 
 **Database health** in the [admin portal](https://caip.app/admin/database) shows how things stand. CAIP checks every six hours, and within half an hour of something going wrong. Administrators are emailed when a problem starts and again if it gets worse. **Check now** runs every check at once.
 
+The page names any checks that could not finish. Storage can be measured directly. Compute hours and network transfer need a [Neon API key](#letting-caip-watch-compute-hours-and-transfer). Under **Where the space goes**, each of the 12 largest tables has a description, an estimated row count and its size on disk.
+
 | Check | Warns when |
 | --- | --- |
 | Storage, compute hours, network transfer | 75% of what the plan allows is used (serious at 90%), or the month's allowance will run out early |
@@ -50,6 +52,17 @@ Only Neon knows these two, so CAIP needs a key to ask:
 1. In Vercel open **Storage**, choose `caip-analytics` and press **Open in Neon**.
 2. In Neon open the organisation's **Settings**, then **API keys**. Create a **project-scoped** key for `caip-analytics`. It can change that project, so treat it as a password.
 3. Save it in Vercel as `NEON_API_KEY`, for Production only, and redeploy.
+4. In **Database health**, press **Check now**. On the Free plan, check that both compute hours and network transfer show readings.
+
+### The completed Firestore import
+
+The final production import ran on 2 January 2027 at commit `e3d9268c`. Neon now holds the live records. Deployments no longer copy old data. Restoring a backup of Neon is the way to recover current records.
+
+The initial inventory included caches, locks and rate limits that expire. The import omitted these and included the jobs inside monthly analysis runs. The final count check compared 15,294 source documents with 15,266 rows after the importer excluded 28 inspection reports under its retention and validation rules. These are counts at the time of the move. They change as people use CAIP.
+
+`app.retired_documents` holds archived records. `app.firestore_copies` records import progress and includes repeated reads. Keep both when making a backup.
+
+The server no longer needs `FIREBASE_SERVICE_ACCOUNT`. Keep the browser's `VITE_FIREBASE_…` settings for Google Analytics. Vercel deployments leave the old Firebase project's rules and credentials unchanged. Once you have confirmed that no other clients need the old database, restrict Firestore access in Firebase and retire the old service account key.
 
 ### Backups
 
@@ -148,7 +161,7 @@ Any Postgres works: set `DATABASE_URL` to a `postgres://` address. Avoid pointin
 ### Changing the tables
 
 1. Add the next numbered file to `db/migrations/`, such as `0012_add_something.sql`. Numbers have no gaps.
-2. Write plain SQL. Each file runs once, in a transaction.
+2. Write plain SQL. Each file runs once, in a transaction. Add a short `COMMENT ON TABLE` for every new table in `app` or `national`. Database health shows it to administrators.
 3. Run `npm run test:unit`. Every test database is built from the real migrations.
 4. Merge to `main`. The production deployment applies new migrations before it builds the site.
 

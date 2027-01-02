@@ -12,7 +12,7 @@ const compute = {
 const unknownCompute = { id: 'compute', name: 'Compute hours', status: 'unknown', summary: 'Only Neon knows this.' };
 const stateOf = (details = {}) => ({
   latest: { at: '2027-01-02T08:00:00.000Z', trigger: 'scheduled', status: 'ok', results: [storage, unknownCompute] },
-  alerts: [], past: [], tables: [{ name: 'national.files', about: null, rows: 305, bytes: 113 * 1024 ** 2 }],
+  alerts: [], past: [], tables: [{ name: 'national.files', about: 'Compressed dashboard files.', rows: 305, bytes: 113 * 1024 ** 2 }],
   emailed: ['owner@nhs.net'], neonPlan: 'free', hasNeonKey: false, ...details,
 });
 
@@ -39,18 +39,26 @@ describe('Database health', () => {
     const go = vi.fn();
     const user = userEvent.setup();
     render(<DatabaseHealth go={go} />);
-    await screen.findByText('Everything is fine.');
+    await screen.findByText('Some results are unavailable.');
+    expect(screen.getByText('CAIP could not check Compute hours.')).toBeTruthy();
+    expect(screen.queryByText('Everything is fine.')).toBeNull();
     expect(screen.getByRole('meter', { name: 'Storage' }).getAttribute('aria-valuenow')).toBe('38');
     expect(screen.queryByRole('meter', { name: 'Compute hours' })).toBeNull();
     screen.getByText('NEON_API_KEY');
     screen.getByText('Nothing has needed attention in the last three months.');
-    expect(rows('Largest tables')[0].textContent).toBe('national.files305113 MB');
+    expect(rows('Largest tables')[0].textContent).toBe('national.filesCompressed dashboard files.305113 MB');
 
     await user.selectOptions(screen.getByLabelText('Which Neon plan CAIP is on'), 'launch');
     await screen.findByText(/The plan has been changed/);
     expect(requests).toEqual([{ path: '/api/admin/settings', name: 'neonPlan', value: 'launch' }, { path: '/api/admin/database' }]);
     await user.click(screen.getByRole('button', { name: 'Change who is emailed' }));
     expect(go).toHaveBeenCalledWith('people');
+  });
+
+  it('gives the all-clear when every check has passed', async () => {
+    server([stateOf({ hasNeonKey: true, latest: { at: '2027-01-02T08:00:00.000Z', trigger: 'scheduled', status: 'ok', results: [storage] } })]);
+    render(<DatabaseHealth go={() => {}} />);
+    await screen.findByText('Everything is fine.');
   });
 
   it('checks again when asked, and puts what needs attention first', async () => {

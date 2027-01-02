@@ -28,8 +28,7 @@ export function estimateUsage(usage) {
   return { model: MODEL, input, output, cached, gbp: usd / 1.2733 };
 }
 
-// Per-instance burst protection for the admin pilot. Access control is always
-// the live Firebase claim and revocation check, never this in-memory counter.
+// Per-instance burst protection. requireAdmin checks the current session and role.
 const bursts = new Map();
 function admit(uid) {
   const now = Date.now();

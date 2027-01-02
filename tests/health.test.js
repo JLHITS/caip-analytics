@@ -301,7 +301,8 @@ test('the portal', async () => {
   assert.equal(body.latest.trigger, 'helper@nhs.net');
   assert.deepEqual(body.emailed, [OWNER, 'helper@nhs.net']);
   assert.equal(body.hasNeonKey, false);
-  assert.ok(body.tables.some(({ name, about }) => name === 'app.users' && about));
+  assert.ok(body.tables.length > 0);
+  for (const { name, about } of body.tables) assert.ok(about?.trim(), name);
   setDatabase({ query: async () => { throw new Error('fetch failed'); } });
   const broken = await admin.call(databaseHandler);
   setDatabase(db);
