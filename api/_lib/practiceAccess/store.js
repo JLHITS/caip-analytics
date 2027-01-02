@@ -1,320 +1,148 @@
-/* global process */
-import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { getAdminDb } from '../firebaseAdmin.js';
-import { SELF_VERIFICATION } from './constants.js';
+// What an inspection needs while it runs, and what is kept of it afterwards.
+//
+// Recent reports only save repeating work, so they are in the shared cache. The
+// limits and the lock protect practices' websites and the NHS directory from
+// being read too often: if they cannot be checked, nothing is read.
+
+import { insertRows } from '../db/bulkInsert.js';
+import { countUse, visitorKey } from '../rateLimits.js';
+import { keyedHash } from '../serverSecret.js';
+import { readCache, writeCache } from '../sharedCache.js';
+import { RULE_SET_VERSION } from './constants.js';
 import { StoreUnavailableError } from './errors.js';
 
-const COLLECTIONS = Object.freeze({
-  cache: 'practiceAccessCache',
-  rate: 'practiceAccessRateLimits',
-  lock: 'practiceAccessLocks',
-  ods: 'practiceAccessOdsCache',
-  inspections: 'practiceAccessInspections',
-  selfVerifications: SELF_VERIFICATION.collection,
-});
+const MINUTE = 60;
+const HOUR = 60 * MINUTE;
 
-const memoryState = {
-  cache: new Map(),
-  rate: new Map(),
-  lock: new Map(),
-  ods: new Map(),
-  inspections: new Map(),
-  selfVerifications: new Map(),
+// Many NHS staff share one address, and a facilitator may audit a whole network
+// in a session. The limit for each website is what protects practices.
+const LIMITS = {
+  visitor: { limit: 12, seconds: 15 * MINUTE },
+  browser: { limit: 30, seconds: HOUR },
+  website: { limit: 4, seconds: HOUR },
+  // These skip the check against NHS records, so they have a tighter limit too.
+  'self-verification': { limit: 5, seconds: HOUR },
+  directory: { limit: 4, seconds: 1 },
 };
-
-const sha256 = (value) => createHash('sha256').update(String(value)).digest('hex');
-
-export function hmacKey(scope, value, salt = process.env.PRACTICE_ACCESS_RATE_LIMIT_SALT || '') {
-  if (!salt) throw new StoreUnavailableError('PRACTICE_ACCESS_RATE_LIMIT_SALT is not configured.');
-  return createHmac('sha256', salt).update(`${scope}:${String(value)}`).digest('hex');
-}
-
-export function publicCacheKey(value) {
-  return sha256(value);
-}
-
-const timestampMillis = (value) => {
-  if (!value) return 0;
-  if (typeof value.toMillis === 'function') return value.toMillis();
-  if (value instanceof Date) return value.getTime();
-  return Number(value) || 0;
-};
-
-function pruneMemory(map, now = Date.now()) {
-  if (map.size < 250) return;
-  for (const [key, entry] of map) {
-    if (timestampMillis(entry?.expiresAt) <= now) map.delete(key);
-  }
-}
-
-export class MemoryInspectionStore {
-  constructor({ now = () => Date.now() } = {}) {
-    this.now = now;
-    this.durable = false;
-    this.kind = 'memory';
-  }
-
-  async getCachedReport(key) {
-    const entry = memoryState.cache.get(key);
-    if (!entry || timestampMillis(entry.expiresAt) <= this.now()) {
-      memoryState.cache.delete(key);
-      return null;
-    }
-    return entry.report || null;
-  }
-
-  async setCachedReport(key, report, ttlMs) {
-    pruneMemory(memoryState.cache, this.now());
-    memoryState.cache.set(key, { report, expiresAt: this.now() + ttlMs });
-  }
-
-  async getOdsCache(key) {
-    const entry = memoryState.ods.get(key);
-    if (!entry || timestampMillis(entry.expiresAt) <= this.now()) {
-      memoryState.ods.delete(key);
-      return null;
-    }
-    return entry.value;
-  }
-
-  async setOdsCache(key, value, ttlMs) {
-    pruneMemory(memoryState.ods, this.now());
-    memoryState.ods.set(key, { value, expiresAt: this.now() + ttlMs });
-  }
-
-  async consumeRateLimit({ key, limit, windowMs }) {
-    pruneMemory(memoryState.rate, this.now());
-    const windowStart = Math.floor(this.now() / windowMs) * windowMs;
-    const docKey = `${key}:${windowStart}`;
-    const existing = memoryState.rate.get(docKey) || { count: 0, expiresAt: windowStart + windowMs * 2 };
-    if (existing.count >= limit) {
-      return { allowed: false, remaining: 0, retryAfterMs: windowStart + windowMs - this.now() };
-    }
-    existing.count += 1;
-    memoryState.rate.set(docKey, existing);
-    return { allowed: true, remaining: Math.max(0, limit - existing.count), retryAfterMs: 0 };
-  }
-
-  async acquireLock(key, owner = randomUUID(), ttlMs = 5 * 60_000) {
-    pruneMemory(memoryState.lock, this.now());
-    const existing = memoryState.lock.get(key);
-    if (existing && timestampMillis(existing.expiresAt) > this.now() && existing.owner !== owner) {
-      return { acquired: false, retryAfterMs: timestampMillis(existing.expiresAt) - this.now() };
-    }
-    memoryState.lock.set(key, { owner, expiresAt: this.now() + ttlMs });
-    return { acquired: true, owner };
-  }
-
-  async releaseLock(key, owner) {
-    const existing = memoryState.lock.get(key);
-    if (existing?.owner === owner) memoryState.lock.delete(key);
-  }
-
-  async saveInspection(id, report, ttlMs = 30 * 24 * 60 * 60_000) {
-    pruneMemory(memoryState.inspections, this.now());
-    memoryState.inspections.set(id, { report, expiresAt: this.now() + ttlMs });
-  }
-
-  async saveSelfVerification(id, record, { ttlMs = SELF_VERIFICATION.retentionMs } = {}) {
-    pruneMemory(memoryState.selfVerifications, this.now());
-    const existing = memoryState.selfVerifications.get(id);
-    memoryState.selfVerifications.set(id, {
-      ...existing,
-      ...record,
-      selfVerificationId: id,
-      createdAt: existing?.createdAt || new Date(this.now()),
-      updatedAt: new Date(this.now()),
-      expiresAt: existing?.expiresAt || new Date(this.now() + ttlMs),
-    });
-  }
-}
-
-export class FirestoreInspectionStore {
-  constructor(db, { now = () => Date.now() } = {}) {
-    this.db = db;
-    this.now = now;
-    this.durable = true;
-    this.kind = 'firestore';
-  }
-
-  async getCachedReport(key) {
-    const snap = await this.db.collection(COLLECTIONS.cache).doc(key).get();
-    if (!snap.exists) return null;
-    const data = snap.data();
-    if (timestampMillis(data.expiresAt) <= this.now()) return null;
-    return data.report || null;
-  }
-
-  async setCachedReport(key, report, ttlMs) {
-    await this.db.collection(COLLECTIONS.cache).doc(key).set({
-      report,
-      updatedAt: FieldValue.serverTimestamp(),
-      expiresAt: Timestamp.fromMillis(this.now() + ttlMs),
-    });
-  }
-
-  async getOdsCache(key) {
-    const snap = await this.db.collection(COLLECTIONS.ods).doc(key).get();
-    if (!snap.exists) return null;
-    const data = snap.data();
-    if (timestampMillis(data.expiresAt) <= this.now()) return null;
-    return data.value ?? null;
-  }
-
-  async setOdsCache(key, value, ttlMs) {
-    await this.db.collection(COLLECTIONS.ods).doc(key).set({
-      value,
-      updatedAt: FieldValue.serverTimestamp(),
-      expiresAt: Timestamp.fromMillis(this.now() + ttlMs),
-    });
-  }
-
-  async consumeRateLimit({ key, limit, windowMs }) {
-    const now = this.now();
-    const windowStart = Math.floor(now / windowMs) * windowMs;
-    const docId = sha256(`${key}:${windowStart}`);
-    const ref = this.db.collection(COLLECTIONS.rate).doc(docId);
-
-    return this.db.runTransaction(async (transaction) => {
-      const snap = await transaction.get(ref);
-      const count = snap.exists ? Number(snap.data().count || 0) : 0;
-      if (count >= limit) {
-        return { allowed: false, remaining: 0, retryAfterMs: windowStart + windowMs - now };
-      }
-      transaction.set(ref, {
-        count: count + 1,
-        windowStart: Timestamp.fromMillis(windowStart),
-        expiresAt: Timestamp.fromMillis(windowStart + windowMs * 2),
-      }, { merge: true });
-      return { allowed: true, remaining: Math.max(0, limit - count - 1), retryAfterMs: 0 };
-    });
-  }
-
-  async acquireLock(key, owner = randomUUID(), ttlMs = 5 * 60_000) {
-    const ref = this.db.collection(COLLECTIONS.lock).doc(key);
-    const now = this.now();
-    return this.db.runTransaction(async (transaction) => {
-      const snap = await transaction.get(ref);
-      const data = snap.exists ? snap.data() : null;
-      if (data && timestampMillis(data.expiresAt) > now && data.owner !== owner) {
-        return { acquired: false, retryAfterMs: timestampMillis(data.expiresAt) - now };
-      }
-      transaction.set(ref, {
-        owner,
-        acquiredAt: Timestamp.fromMillis(now),
-        expiresAt: Timestamp.fromMillis(now + ttlMs),
-      });
-      return { acquired: true, owner };
-    });
-  }
-
-  async releaseLock(key, owner) {
-    const ref = this.db.collection(COLLECTIONS.lock).doc(key);
-    await this.db.runTransaction(async (transaction) => {
-      const snap = await transaction.get(ref);
-      if (snap.exists && snap.data().owner === owner) transaction.delete(ref);
-    });
-  }
-
-  async saveInspection(id, report, ttlMs = 30 * 24 * 60 * 60_000) {
-    await this.db.collection(COLLECTIONS.inspections).doc(id).set({
-      report,
-      createdAt: FieldValue.serverTimestamp(),
-      expiresAt: Timestamp.fromMillis(this.now() + ttlMs),
-    });
-  }
-
-  // Merged rather than replaced: the declaration is written before the crawl so
-  // that abandoned and failed attempts are still visible to an administrator,
-  // then completed with the inspection outcome.
-  async saveSelfVerification(id, record, { initial = false, ttlMs = SELF_VERIFICATION.retentionMs } = {}) {
-    await this.db.collection(COLLECTIONS.selfVerifications).doc(id).set({
-      ...record,
-      selfVerificationId: id,
-      updatedAt: FieldValue.serverTimestamp(),
-      ...(initial ? {
-        createdAt: FieldValue.serverTimestamp(),
-        expiresAt: Timestamp.fromMillis(this.now() + ttlMs),
-      } : {}),
-    }, { merge: true });
-  }
-}
-
-export function isProductionDeployment() {
-  if (process.env.VERCEL_ENV) return process.env.VERCEL_ENV === 'production';
-  return process.env.NODE_ENV === 'production';
-}
-
-export function createInspectionStore({ db = null, allowMemory = !isProductionDeployment(), now } = {}) {
-  if (db) return new FirestoreInspectionStore(db, { now });
-  if (process.env.FIREBASE_SERVICE_ACCOUNT) {
-    try {
-      return new FirestoreInspectionStore(getAdminDb(), { now });
-    } catch (error) {
-      if (!allowMemory) throw new StoreUnavailableError(error.message);
-    }
-  }
-  if (!allowMemory) throw new StoreUnavailableError();
-  return new MemoryInspectionStore({ now });
-}
-
-export async function consumeInspectionLimits(store, {
-  ip,
-  userAgent,
-  domain,
-  freshScan,
-  includeClient = true,
-  salt = process.env.PRACTICE_ACCESS_RATE_LIMIT_SALT,
-}) {
-  // Many NHS staff share one address, and a facilitator may audit a whole
-  // network in a session. The per-website limit is what protects practices.
-  const subjects = includeClient ? [
-    { scope: 'ip', value: ip || 'unknown', limit: 12, windowMs: 15 * 60_000 },
-    { scope: 'client', value: `${ip || 'unknown'}|${String(userAgent || '').slice(0, 300)}`, limit: 30, windowMs: 60 * 60_000 },
-  ] : [];
-  if (freshScan) subjects.push({ scope: 'domain', value: domain, limit: 4, windowMs: 60 * 60_000 });
-
-  for (const subject of subjects) {
-    const key = hmacKey(subject.scope, subject.value, salt);
-    const result = await store.consumeRateLimit({ key, limit: subject.limit, windowMs: subject.windowMs });
-    if (!result.allowed) return { ...result, scope: subject.scope };
-  }
-  return { allowed: true, remaining: null, retryAfterMs: 0 };
-}
 
 /**
- * Self-verification bypasses the automated identity check, so it carries its
- * own tighter per-address allowance on top of the ordinary inspection limits.
+ * Ask the database again if it cannot be reached the first time. Everything in
+ * this file can safely be asked twice.
  */
-export async function consumeSelfVerificationLimit(store, {
-  ip,
-  salt = process.env.PRACTICE_ACCESS_RATE_LIMIT_SALT,
-  limit = SELF_VERIFICATION.perIpLimit,
-  windowMs = SELF_VERIFICATION.perIpWindowMs,
-} = {}) {
-  const key = hmacKey('self-verification', ip || 'unknown', salt);
-  return store.consumeRateLimit({ key, limit, windowMs });
+async function insist(ask) {
+  try {
+    return await ask();
+  } catch {
+    await new Promise((resolve) => { setTimeout(resolve, 400); });
+    return ask().catch((error) => { throw new StoreUnavailableError(error.message); });
+  }
 }
 
-// Local and preview deployments keep self-verifications in warm process
-// memory, so the administrator view can read them back from the same process.
-export function listMemorySelfVerifications(limit = 200, now = Date.now()) {
-  return [...memoryState.selfVerifications.values()]
-    .filter((entry) => timestampMillis(entry.expiresAt) > now)
-    .sort((left, right) => timestampMillis(right.createdAt) - timestampMillis(left.createdAt))
-    .slice(0, limit);
+/** What a recent report and the lock are filed under. A change to the rules starts again. */
+export const inspectionKey = (host, odsCode) => `${RULE_SET_VERSION}|${host}|${odsCode || '-'}`;
+
+export const readRecentReport = (key) => readCache(`inspection:${key}`);
+export const keepRecentReport = (key, report) => writeCache(`inspection:${key}`, report, { ttl: 6 * HOUR });
+
+// Each of these gives `{ allowed, retryAfter }`, as `countUse` does.
+const count = (db, name, subject) => insist(() => countUse(db, `inspect:${name}:${subject}`, LIMITS[name]));
+
+/** Count a request for an inspection against what this visitor may ask for. */
+export async function countInspection(db, req) {
+  const visitor = visitorKey(req);
+  const byVisitor = await count(db, 'visitor', visitor);
+  if (!byVisitor.allowed) return byVisitor;
+  const agent = String(req.headers?.['user-agent'] || '').slice(0, 300);
+  return count(db, 'browser', keyedHash('inspector browser', `${visitor}|${agent}`));
 }
 
+export const countCrawl = (db, host) => count(db, 'website', host);
+export const countSelfVerification = (db, req) => count(db, 'self-verification', visitorKey(req));
+export const countDirectoryRequest = (db) => count(db, 'directory', 'all');
+
+/**
+ * Take the lock on a website, so that it is not read twice at once. True if
+ * `owner` has it. It opens by itself in the end, in case an inspection stops
+ * without releasing it.
+ */
+export async function claimWebsite(db, key, owner) {
+  const { rowCount } = await insist(() => db.query(
+    `INSERT INTO app.inspector_locks AS held (key, owner, expires_at) VALUES ($1, $2, now() + interval '5 minutes')
+     ON CONFLICT (key) DO UPDATE SET owner = excluded.owner, expires_at = excluded.expires_at
+     WHERE held.expires_at <= now() OR held.owner = excluded.owner`,
+    [key, owner],
+  ));
+  return rowCount === 1;
+}
+
+export const releaseWebsite = (db, key, owner) => insist(() => (
+  db.query('DELETE FROM app.inspector_locks WHERE key = $1 AND owner = $2', [key, owner])
+));
+
+const REPORT_COLUMNS = [
+  { name: 'id', type: 'text' },
+  { name: 'inspected_at', type: 'timestamptz' },
+  { name: 'website', type: 'text' },
+  { name: 'ods_code', type: 'text' },
+  { name: 'practice_name', type: 'text' },
+  { name: 'validation_state', type: 'text' },
+  { name: 'overall_score', type: 'numeric' },
+  { name: 'score_band', type: 'text' },
+  { name: 'rule_set_version', type: 'text' },
+  { name: 'pages_attempted', type: 'smallint' },
+  { name: 'pages_succeeded', type: 'smallint' },
+  { name: 'ratings', type: 'jsonb' },
+];
+
+const reportRow = (report) => [
+  report.inspectionId || report.reportId,
+  report.inspectedAt,
+  report.normalizedUrl,
+  report.validation?.practice?.odsCode || null,
+  report.validation?.practice?.name || null,
+  report.validation?.state || null,
+  report.overallScore ?? null,
+  report.scoreBand || null,
+  report.ruleSetVersion || null,
+  report.pages?.attempted ?? null,
+  report.pages?.succeeded ?? null,
+  JSON.stringify(Object.fromEntries((report.findings || []).map(({ id, status }) => [id, status]))),
+];
+
+/** Keep the result of these inspections. Any already kept are left as they are. */
+export const saveReports = (db, reports) => insist(() => (
+  insertRows(db, 'app.inspector_reports', REPORT_COLUMNS, reports.map(reportRow), 'ON CONFLICT (id) DO NOTHING')
+));
+
+/** Record who said a website was their practice's, before it is inspected on their word. */
+export const startSelfVerification = (db, {
+  id, submittedUrl, website, domain, declaration, automated, ipAddress, userAgent,
+}) => insist(() => db.query(
+  `INSERT INTO app.inspector_self_verifications
+     (id, submitted_url, website, domain, declared_practice_name, declared_ods_code, declared_role,
+      automated_state, automated_reason, ip_address, user_agent, rule_set_version, outcome)
+   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'started')
+   ON CONFLICT (id) DO NOTHING`,
+  [
+    id, submittedUrl, website, domain, declaration.practiceName, declaration.odsCode || null, declaration.role || null,
+    automated.state, automated.reason || null, ipAddress, userAgent || null, RULE_SET_VERSION,
+  ],
+));
+
+export const finishSelfVerification = (db, id, { outcome, inspectionId = null, overallScore = null }) => insist(() => (
+  db.query(
+    `UPDATE app.inspector_self_verifications
+     SET outcome = $2, inspection_id = $3, overall_score = $4, updated_at = now() WHERE id = $1`,
+    [id, outcome, inspectionId, overallScore],
+  )
+));
+
+/** The address recorded with a self-verification, and nowhere else. */
 export function readClientIp(req) {
-  const header = req?.headers?.['x-vercel-forwarded-for']
-    || req?.headers?.['x-forwarded-for']
-    || req?.headers?.['x-real-ip']
-    || req?.socket?.remoteAddress
+  const address = req.headers?.['x-vercel-forwarded-for']
+    || req.headers?.['x-forwarded-for']
+    || req.headers?.['x-real-ip']
+    || req.socket?.remoteAddress
     || 'unknown';
-  return String(header).split(',')[0].trim().slice(0, 128);
-}
-
-export function clearMemoryInspectionStore() {
-  Object.values(memoryState).forEach((map) => map.clear());
+  return String(address).split(',')[0].trim().slice(0, 128);
 }

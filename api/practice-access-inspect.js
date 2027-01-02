@@ -1,22 +1,36 @@
-/* global Buffer, process */
+// Inspects one practice website.
+//
+//   POST /api/practice-access-inspect { url, odsCode, selfVerification, fresh }
+//
+// The answer is a line of JSON for each step as it happens, then the report.
+
+/* global Buffer */
 import { randomUUID } from 'node:crypto';
-import { RULE_SET_VERSION, SELF_VERIFICATION } from './_lib/practiceAccess/constants.js';
+import { waitUntil } from '@vercel/functions';
+import { getDb } from './_lib/db/client.js';
+import { awaitWithSignal } from './_lib/practiceAccess/abort.js';
+import { SELF_VERIFICATION } from './_lib/practiceAccess/constants.js';
 import { InspectorError, StoreUnavailableError, isAbortError } from './_lib/practiceAccess/errors.js';
 import { normalizeOdsCode } from './_lib/practiceAccess/ods.js';
 import { createPracticeAccessInspectionService } from './_lib/practiceAccess/service.js';
 import {
-  consumeInspectionLimits,
-  consumeSelfVerificationLimit,
-  createInspectionStore,
-  isProductionDeployment,
-  publicCacheKey,
+  claimWebsite,
+  countCrawl,
+  countInspection,
+  countSelfVerification,
+  finishSelfVerification,
+  inspectionKey,
+  keepRecentReport,
   readClientIp,
+  readRecentReport,
+  releaseWebsite,
+  saveReports,
+  startSelfVerification,
 } from './_lib/practiceAccess/store.js';
 import { canonicalWebsiteHost, normalizeSubmittedUrl } from './_lib/practiceAccess/urlSafety.js';
+import { sha256 } from './_lib/serverSecret.js';
 
-const REPORT_CACHE_TTL_MS = 6 * 60 * 60_000;
 const OVERALL_DEADLINE_MS = 240_000;
-const LOCK_TTL_MS = 5 * 60_000;
 const LOCK_RELEASE_TIMEOUT_MS = 5_000;
 const MAX_BODY_BYTES = 12_000;
 
@@ -136,36 +150,6 @@ export async function writeNdjson(res, event, { signal, timeoutMs = 5_000 } = {}
   });
 }
 
-async function awaitWithSignal(operation, signal) {
-  if (!signal) return operation;
-  if (signal.aborted) throw signal.reason || new DOMException('The operation was aborted.', 'AbortError');
-  return new Promise((resolve, reject) => {
-    const onAbort = () => finish(reject, signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
-    const finish = (callback, value) => {
-      signal.removeEventListener('abort', onAbort);
-      callback(value);
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    Promise.resolve(operation).then(
-      (value) => finish(resolve, value),
-      (error) => finish(reject, error),
-    );
-  });
-}
-
-async function releaseLockWithinDeadline(store, key, owner, timeoutMs = LOCK_RELEASE_TIMEOUT_MS) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => {
-    controller.abort(new DOMException('Lock cleanup timed out.', 'TimeoutError'));
-  }, Math.max(1, Number(timeoutMs) || LOCK_RELEASE_TIMEOUT_MS));
-  timeout.unref?.();
-  try {
-    await awaitWithSignal(Promise.resolve().then(() => store.releaseLock(key, owner)), controller.signal);
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 function publicError(error) {
   if (error instanceof InspectorError) {
     return {
@@ -191,6 +175,19 @@ function publicError(error) {
   };
 }
 
+const openDatabase = () => {
+  try {
+    return getDb();
+  } catch (error) {
+    throw new StoreUnavailableError(error.message);
+  }
+};
+
+/** The answer to a claim can come after the visitor has left, so this waits for it. */
+async function releaseLock(db, { key, owner, held }) {
+  if (await held) await releaseWebsite(db, key, owner);
+}
+
 function safeLog(logger, level, event, fields = {}) {
   const entry = JSON.stringify({ event, ...fields });
   const method = typeof logger?.[level] === 'function' ? logger[level] : logger?.log;
@@ -210,22 +207,23 @@ export function cachedReportMatchesUrl(report, requestedUrl) {
   }
 }
 
+/** The last report for this website, if it is recent and covers the page asked for. */
+async function findRecentReport(key, url) {
+  const report = await readRecentReport(key);
+  return report && cachedReportMatchesUrl(report, url) ? { ...report, cached: true, cache: { hit: true } } : null;
+}
+
 export function createPracticeAccessHandler({
-  createStore = createInspectionStore,
   createService = createPracticeAccessInspectionService,
   logger = console,
   now = () => Date.now(),
-  newOwner = randomUUID,
   lockReleaseTimeoutMs = LOCK_RELEASE_TIMEOUT_MS,
 } = {}) {
   return async function practiceAccessHandler(req, res) {
     const startedAt = now();
-    let store;
-    const heldLocks = [];
     let streamed = false;
-    let hostLogKey = null;
+    let lock = null;
     let selfVerificationId = null;
-    const production = isProductionDeployment();
 
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST');
@@ -250,13 +248,12 @@ export function createPracticeAccessHandler({
       return;
     }
 
-    let body;
     let submitted;
     let odsCode;
     let selfVerification;
     let fresh;
     try {
-      body = parseRequestBody(req);
+      const body = parseRequestBody(req);
       submitted = normalizeSubmittedUrl(body.url);
       odsCode = body.odsCode ? normalizeOdsCode(body.odsCode) : '';
       selfVerification = parseSelfVerification(body.selfVerification);
@@ -268,24 +265,19 @@ export function createPracticeAccessHandler({
           code: 'invalid_ods_code', status: 400,
         });
       }
-      if (production && !process.env.PRACTICE_ACCESS_RATE_LIMIT_SALT) {
-        throw new StoreUnavailableError('PRACTICE_ACCESS_RATE_LIMIT_SALT is not configured.');
-      }
-      store = createStore({ allowMemory: !production });
-      if (production && !store?.durable) throw new StoreUnavailableError();
     } catch (error) {
       const output = publicError(error);
       sendJson(res, output.status, output);
       return;
     }
 
-    let activeHost = canonicalWebsiteHost(submitted.hostname);
-    let cacheKey = publicCacheKey(`${RULE_SET_VERSION}|${activeHost}|${odsCode || '-'}`);
-    let lockKey = `inspection-${cacheKey}`;
-    hostLogKey = publicCacheKey(canonicalWebsiteHost(submitted.hostname)).slice(0, 12);
-    const limiterSalt = process.env.PRACTICE_ACCESS_RATE_LIMIT_SALT || 'caip-local-development-rate-limit';
+    // These follow the website if it sends the inspection on to another address.
+    let host = canonicalWebsiteHost(submitted.hostname);
+    let key = inspectionKey(host, odsCode);
+    const hostLogKey = sha256(host).slice(0, 12);
 
     const controller = new AbortController();
+    const { signal } = controller;
     const deadline = setTimeout(() => {
       controller.abort(new InspectorError('The inspection reached its overall time limit.', {
         code: 'inspection_deadline', status: 504, retryable: true,
@@ -301,32 +293,40 @@ export function createPracticeAccessHandler({
     res.once?.('close', onClientAbort);
     res.once?.('error', onClientError);
 
+    const logFailure = (error, output) => safeLog(logger, 'error', 'practice_access_failed', {
+      hostKey: hostLogKey,
+      code: output.code,
+      // Anything else could repeat what the visitor or the website said.
+      ...(error instanceof StoreUnavailableError ? { reason: error.message } : {}),
+      durationMs: now() - startedAt,
+    });
+
+    let db;
     try {
       try {
-        const baseRate = await awaitWithSignal(consumeInspectionLimits(store, {
-          ip: readClientIp(req),
-          userAgent: req.headers?.['user-agent'],
-          domain: activeHost,
-          freshScan: false,
-          salt: limiterSalt,
-        }), controller.signal);
-        if (!baseRate.allowed) {
-          const retryAfter = Math.max(1, Math.ceil(baseRate.retryAfterMs / 1_000));
+        const recent = fresh ? null : await awaitWithSignal(findRecentReport(key, submitted), signal);
+        let allowance = { allowed: true };
+        try {
+          db = openDatabase();
+          allowance = await awaitWithSignal(countInspection(db, req), signal);
+        } catch (error) {
+          // A recent report can be shown without reading anybody's website.
+          if (!recent) throw error;
+        }
+        if (!allowance.allowed) {
           sendJson(res, 429, {
             error: 'Too many inspections have been requested. Please wait a little while and try again.',
             code: 'rate_limited',
             retryable: true,
-          }, { 'Retry-After': String(retryAfter) });
+          }, { 'Retry-After': String(allowance.retryAfter) });
           return;
         }
-
-        const cached = fresh ? null : await awaitWithSignal(store.getCachedReport(cacheKey), controller.signal);
-        if (cached && (!cached.normalizedUrl || cachedReportMatchesUrl(cached, submitted))) {
+        if (recent) {
           beginNdjson(res);
           streamed = true;
           try {
-            await writeNdjson(res, { type: 'progress', stage: { id: 'cache', label: 'Load recent report', message: 'Using a recent inspection for this website.', completed: 1, total: 1 } }, { signal: controller.signal });
-            await writeNdjson(res, { type: 'result', report: { ...cached, cached: true, cache: { hit: true } } }, { signal: controller.signal });
+            await writeNdjson(res, { type: 'progress', stage: { id: 'cache', label: 'Load recent report', message: 'Using a recent inspection for this website.', completed: 1, total: 1 } }, { signal });
+            await writeNdjson(res, { type: 'result', report: recent }, { signal });
             res.end();
             safeLog(logger, 'info', 'practice_access_cache_hit', { hostKey: hostLogKey, durationMs: now() - startedAt });
           } catch {
@@ -335,28 +335,23 @@ export function createPracticeAccessHandler({
           return;
         }
       } catch (error) {
-        const storeError = production && !(error instanceof InspectorError) && !isAbortError(error)
-          ? new StoreUnavailableError(error.message)
-          : error;
-        const output = publicError(storeError);
+        const output = publicError(error);
+        logFailure(error, output);
         sendJson(res, output.status, output);
         return;
       }
 
       beginNdjson(res);
       streamed = true;
-      const service = createService({ store });
+      const service = createService({ db });
       const report = await service.inspect({
         websiteUrl: submitted.toString(),
         odsCode,
         selfDeclaration: selfVerification,
-        signal: controller.signal,
+        signal,
         onSelfDeclared: async ({ declaration, automatedValidation, finalUrl }) => {
-          const selfVerificationRate = await awaitWithSignal(consumeSelfVerificationLimit(store, {
-            ip: readClientIp(req),
-            salt: limiterSalt,
-          }), controller.signal);
-          if (!selfVerificationRate.allowed) {
+          const allowance = await awaitWithSignal(countSelfVerification(db, req), signal);
+          if (!allowance.allowed) {
             throw new InspectorError('The self-verification allowance for this address has been used.', {
               code: 'self_verification_rate_limited',
               status: 429,
@@ -365,79 +360,45 @@ export function createPracticeAccessHandler({
             });
           }
           selfVerificationId = randomUUID().replaceAll('-', '').slice(0, 24);
+          const automated = {
+            state: automatedValidation?.state || 'unable',
+            reason: clean(automatedValidation?.reason, 500),
+          };
           // The address is retained in this administrator-only record so
           // repeated or implausible declarations can be traced. It is
           // deliberately absent from the report and from analytics.
-          await awaitWithSignal(store.saveSelfVerification(selfVerificationId, {
+          await awaitWithSignal(startSelfVerification(db, {
+            id: selfVerificationId,
             submittedUrl: submitted.toString(),
-            normalizedUrl: finalUrl,
+            website: finalUrl,
             domain: canonicalWebsiteHost(new URL(finalUrl).hostname),
-            declaredPracticeName: declaration.practiceName,
-            declaredOdsCode: declaration.odsCode,
-            declaredRole: declaration.role,
-            automatedState: automatedValidation?.state || 'unable',
-            automatedReason: clean(automatedValidation?.reason, 500),
+            declaration,
+            automated,
             ipAddress: readClientIp(req),
             userAgent: clean(req.headers?.['user-agent'], 300),
-            ruleSetVersion: RULE_SET_VERSION,
-            outcome: 'started',
-          }, { initial: true }), controller.signal);
+          }), signal);
           safeLog(logger, 'warn', 'practice_access_self_verified', {
             hostKey: hostLogKey,
             selfVerificationId,
-            automatedState: automatedValidation?.state || 'unable',
+            automatedState: automated.state,
           });
         },
         onResolvedWebsite: async (finalUrl) => {
           const finalHost = canonicalWebsiteHost(new URL(finalUrl).hostname);
-          if (finalHost === activeHost) return null;
-          const finalCacheKey = publicCacheKey(`${RULE_SET_VERSION}|${finalHost}|${odsCode || '-'}`);
-          const finalCached = fresh ? null : await awaitWithSignal(store.getCachedReport(finalCacheKey), controller.signal);
-          activeHost = finalHost;
-          cacheKey = finalCacheKey;
-          lockKey = `inspection-${cacheKey}`;
-          if (finalCached && cachedReportMatchesUrl(finalCached, finalUrl)) {
-            return { report: { ...finalCached, cached: true, cache: { hit: true } } };
-          }
-          return null;
+          if (finalHost === host) return null;
+          host = finalHost;
+          key = inspectionKey(host, odsCode);
+          const recent = fresh ? null : await awaitWithSignal(findRecentReport(key, finalUrl), signal);
+          return recent && { report: recent };
         },
-        beforeCrawl: async ({ finalUrl }) => {
-          const crawlHost = canonicalWebsiteHost(new URL(finalUrl).hostname);
-          if (crawlHost !== activeHost) {
-            activeHost = crawlHost;
-            cacheKey = publicCacheKey(`${RULE_SET_VERSION}|${activeHost}|${odsCode || '-'}`);
-            lockKey = `inspection-${cacheKey}`;
-          }
-
+        beforeCrawl: async () => {
           // Lock first so a concurrent 409 never consumes the site's limited
           // fresh-crawl allowance.
-          const requestedOwner = newOwner();
-          const lockAcquisition = Promise.resolve().then(() => (
-            store.acquireLock(lockKey, requestedOwner, LOCK_TTL_MS)
-          ));
-          let lock;
-          try {
-            lock = await awaitWithSignal(lockAcquisition, controller.signal);
-          } catch (error) {
-            // Firestore transactions cannot be cancelled. If request
-            // cancellation wins the race but the transaction later acquires
-            // the lock, release that late result on its own bounded cleanup.
-            void lockAcquisition.then(async (lateLock) => {
-              if (!lateLock?.acquired) return;
-              try {
-                await releaseLockWithinDeadline(
-                  store,
-                  lockKey,
-                  lateLock.owner || requestedOwner,
-                  lockReleaseTimeoutMs,
-                );
-              } catch {
-                safeLog(logger, 'error', 'practice_access_late_lock_release_failed', { hostKey: hostLogKey });
-              }
-            }).catch(() => {});
-            throw error;
-          }
-          if (!lock.acquired) {
+          const owner = randomUUID();
+          const claimed = claimWebsite(db, key, owner);
+          // If the answer is lost, the lock may have been taken all the same.
+          lock = { key, owner, held: claimed.catch(() => true) };
+          if (!await awaitWithSignal(claimed, signal)) {
             throw new InspectorError('The resolved website is already being inspected.', {
               code: 'inspection_in_progress',
               status: 409,
@@ -445,17 +406,8 @@ export function createPracticeAccessHandler({
               publicMessage: 'The resolved practice website is already being inspected. Please try again in a few minutes.',
             });
           }
-          heldLocks.push({ key: lockKey, owner: lock.owner || requestedOwner });
-
-          const freshRate = await awaitWithSignal(consumeInspectionLimits(store, {
-            ip: readClientIp(req),
-            userAgent: req.headers?.['user-agent'],
-            domain: activeHost,
-            freshScan: true,
-            includeClient: false,
-            salt: limiterSalt,
-          }), controller.signal);
-          if (!freshRate.allowed) {
+          const allowance = await awaitWithSignal(countCrawl(db, host), signal);
+          if (!allowance.allowed) {
             throw new InspectorError('The resolved practice website has reached its fresh-crawl allowance.', {
               code: 'domain_rate_limited',
               status: 429,
@@ -466,7 +418,7 @@ export function createPracticeAccessHandler({
         },
         progress: async (stage) => {
           try {
-            await writeNdjson(res, { type: 'progress', stage }, { signal: controller.signal });
+            await writeNdjson(res, { type: 'progress', stage }, { signal });
           } catch (error) {
             controller.abort(new DOMException('The client disconnected.', 'AbortError'));
             throw error;
@@ -476,38 +428,36 @@ export function createPracticeAccessHandler({
       await writeNdjson(res, { type: 'progress', stage: { id: 'report', label: 'Prepare report', message: 'Preparing the final report.', completed: 1, total: 1 } });
       await writeNdjson(res, { type: 'result', report });
       res.end();
+      const inspectionId = report.inspectionId || report.reportId;
       const selfDeclared = report.validation?.selfDeclared === true;
       if (report.status === 'complete' && report.cached !== true) {
         try {
           // A self-declared identity is one person's assertion. Caching it
           // would serve their unverified practice details to every later
           // visitor who inspects the same domain.
-          if (!selfDeclared) {
-            await awaitWithSignal(store.setCachedReport(cacheKey, report, REPORT_CACHE_TTL_MS), controller.signal);
-          }
-          await awaitWithSignal(store.saveInspection(report.inspectionId || report.reportId, report), controller.signal);
-        } catch {
-          // Rate limiting and locking have already succeeded durably. A later
-          // cache/archive write must not discard a completed, useful report.
-          safeLog(logger, 'error', 'practice_access_persistence_failed', { hostKey: hostLogKey });
+          if (!selfDeclared) await awaitWithSignal(keepRecentReport(key, report), signal);
+          await awaitWithSignal(saveReports(db, [report]), signal);
+        } catch (error) {
+          // The visitor already has the report, so this only needs reporting.
+          safeLog(logger, 'error', 'practice_access_persistence_failed', { hostKey: hostLogKey, reason: error.message });
         }
       }
       if (selfVerificationId) {
         try {
-          await awaitWithSignal(store.saveSelfVerification(selfVerificationId, {
+          await awaitWithSignal(finishSelfVerification(db, selfVerificationId, {
             outcome: report.status || 'complete',
-            inspectionId: report.inspectionId || report.reportId || '',
+            inspectionId,
             overallScore: report.overallScore ?? null,
-          }), controller.signal);
-        } catch {
+          }), signal);
+        } catch (error) {
           safeLog(logger, 'error', 'practice_access_self_verification_update_failed', {
-            hostKey: hostLogKey, selfVerificationId,
+            hostKey: hostLogKey, selfVerificationId, reason: error.message,
           });
         }
       }
       safeLog(logger, 'info', 'practice_access_complete', {
         hostKey: hostLogKey,
-        inspectionId: report.inspectionId || report.reportId,
+        inspectionId,
         status: report.status,
         cache: report.cached === true,
         selfVerified: selfDeclared,
@@ -523,19 +473,15 @@ export function createPracticeAccessHandler({
       });
     } catch (error) {
       const output = publicError(error);
-      safeLog(logger, 'error', 'practice_access_failed', {
-        hostKey: hostLogKey,
-        code: output.code,
-        durationMs: now() - startedAt,
-      });
+      logFailure(error, output);
       if (selfVerificationId) {
         // Keep the declaration visible to administrators even when the
         // inspection it authorised did not finish.
         try {
-          await store.saveSelfVerification(selfVerificationId, { outcome: `failed:${output.code}` });
-        } catch {
+          await finishSelfVerification(db, selfVerificationId, { outcome: `failed:${output.code}` });
+        } catch (updateError) {
           safeLog(logger, 'error', 'practice_access_self_verification_update_failed', {
-            hostKey: hostLogKey, selfVerificationId,
+            hostKey: hostLogKey, selfVerificationId, reason: updateError.message,
           });
         }
       }
@@ -562,20 +508,23 @@ export function createPracticeAccessHandler({
       req.removeListener?.('error', onClientError);
       res.removeListener?.('close', onClientAbort);
       res.removeListener?.('error', onClientError);
-      for (const heldLock of heldLocks.reverse()) {
+      if (lock) {
         try {
-          await releaseLockWithinDeadline(
-            store,
-            heldLock.key,
-            heldLock.owner,
-            lockReleaseTimeoutMs,
-          );
-        } catch {
-          safeLog(logger, 'error', 'practice_access_lock_release_failed', { hostKey: hostLogKey });
+          await awaitWithSignal(releaseLock(db, lock), AbortSignal.timeout(lockReleaseTimeoutMs));
+        } catch (error) {
+          safeLog(logger, 'error', 'practice_access_lock_release_failed', { hostKey: hostLogKey, reason: error.message });
         }
       }
     }
   };
 }
 
-export default createPracticeAccessHandler();
+const inspect = createPracticeAccessHandler();
+
+export default function handler(req, res) {
+  const finished = inspect(req, res);
+  // The report is saved and the lock released once the visitor has their answer,
+  // or has left. Without this, Vercel may stop the function before then.
+  waitUntil(finished);
+  return finished;
+}
