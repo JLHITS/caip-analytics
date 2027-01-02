@@ -107,6 +107,18 @@ describe('Who may use which tool', () => {
     expect(window.location.pathname).toBe('/dc');
   });
 
+  it('says when what was shared has gone', async () => {
+    const user = userEvent.setup();
+    open('/shared/gone1234', { [PERSON]: REGISTERED }, {
+      ...signedIn,
+      others: (path) => (path.startsWith('/api/share') ? Response.json({ error: 'Share link not found. It may have expired or been deleted.' }, { status: 404 }) : answer(path)),
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'This dashboard can’t be opened' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('It may have expired or been deleted.');
+    await user.click(screen.getByRole('button', { name: 'Back to home' }));
+    expect(await screen.findByRole('heading', { name: /practice tools/i })).toBeTruthy();
+  });
+
   it('opens a comparison only once they are signed in', async () => {
     const user = userEvent.setup();
     const server = open('/compare/abc12345', { [PERSON]: REGISTERED });

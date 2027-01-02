@@ -207,6 +207,7 @@ export default function App() {
   const [dataSource, setDataSource] = useState(null); // null = intro; local, national, practice-access or qof
   // The dashboard a shared link leads to, until it has been opened.
   const [linkedShareId, setLinkedShareId] = useState(() => window.location.pathname.match(/^\/shared\/([a-zA-Z0-9]+)$/)?.[1] || null);
+  const [shareProblem, setShareProblem] = useState('');
   const [mainTab, setMainTab] = useState('demand'); // Local: 'demand', 'triage', 'followup' | National: 'telephony', 'online-consultations'
   const [initialPracticeAccessUrl, setInitialPracticeAccessUrl] = useState('');
   const lastLocalToolOpenRef = useRef({ tool: '', at: 0 });
@@ -641,6 +642,7 @@ export default function App() {
     const openSharedLink = async () => {
       try {
         setIsProcessing(true);
+        setShareProblem('');
         const shareData = await openSharedDashboard(linkedShareId);
 
         setDataSource('local');
@@ -666,10 +668,7 @@ export default function App() {
         // The sign-in had ended. This runs again once they have signed back in.
         if (error.code === 'signed-out') return;
         console.error('Failed to load shared dashboard:', error);
-        setToast({ type: 'error', message: error.message });
-        setTimeout(() => {
-          window.location.href = '/';
-        }, 3000);
+        setShareProblem(error.message);
       } finally {
         setIsProcessing(false);
       }
@@ -2086,11 +2085,16 @@ export default function App() {
             ? <ToolSignIn title={`Sign in to open this ${comparing ? 'comparison' : 'shared dashboard'}`} />
             : <ToolSignIn tool={practiceTools.find(({ destination }) => destination.mainTab === mainTab)} />
         )}
-        {linkedShareId && registered && (
+        {linkedShareId && registered && (shareProblem ? (
+          <section role="alert" className="mx-auto my-12 max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">This dashboard can’t be opened</h1>
+            <p className="mt-1 text-sm text-slate-600">{shareProblem}</p>
+          </section>
+        ) : (
           <p role="status" className="flex items-center justify-center gap-2 py-24 text-sm text-slate-600">
             <Loader2 size={18} className="animate-spin" aria-hidden="true" /> Opening the shared dashboard…
           </p>
-        )}
+        ))}
 
         {/* DEMAND & CAPACITY TAB */}
         {localDemand && !processedData && (
