@@ -18,7 +18,8 @@ CREATE TABLE app.practice_usage (
   icb_name text,
   look_ups integer NOT NULL,
   last_used_at timestamptz,
-  CONSTRAINT practice_usage_not_negative CHECK (look_ups >= 0)
+  CONSTRAINT practice_usage_not_negative CHECK (look_ups >= 0),
+  CONSTRAINT practice_usage_names_not_blank CHECK (practice_name <> '' AND pcn_name <> '' AND icb_name <> '')
 );
 COMMENT ON TABLE app.practice_usage IS 'Every practice and PCN that has been looked up, as it was last named, with its lifetime counter.';
 
@@ -34,7 +35,8 @@ CREATE TABLE app.usage_events (
   scope text,
   prompt_version text,
   source text,
-  CONSTRAINT usage_events_kind_known CHECK (kind IN ('look_up', 'analysis'))
+  CONSTRAINT usage_events_kind_known CHECK (kind IN ('look_up', 'analysis')),
+  CONSTRAINT usage_events_names_not_blank CHECK (ods_code <> '' AND practice_name <> '' AND pcn_name <> '' AND icb_name <> '')
 );
 COMMENT ON TABLE app.usage_events IS 'One row for each practice looked up in the national dashboards and each AI analysis written, with the names used at the time. Kept for good: the admin dashboard charts them all.';
 COMMENT ON COLUMN app.usage_events.month IS 'The month analysed. Look-ups leave this and the columns after it empty.';
