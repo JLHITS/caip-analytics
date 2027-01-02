@@ -57,6 +57,9 @@ const later = (minutes) => new Date(Date.now() + minutes * 60_000);
 const nameOf = (email, odsCode) => createHash('sha256').update(`${email.toLowerCase()}|${odsCode}`).digest('hex').slice(0, 40);
 const tokenOf = (email, odsCode) => createHash('sha256').update(`token ${email} ${odsCode}`).digest('hex').slice(0, 48);
 
+/** A document without some of its fields, as an earlier version wrote it. */
+const without = (document, ...fields) => Object.fromEntries(Object.entries(document).filter(([field]) => !fields.includes(field)));
+
 const subscription = (email, odsCode, details = {}) => ({
   id: nameOf(email, odsCode),
   email,
@@ -312,9 +315,10 @@ test('earlier months’ analyses are copied with the figures they were written f
 
 test('finished runs stay finished, with what was recorded about them', async () => {
   // The first version of the monthly runs recorded less.
-  const {
-    force, archivedAnalyses, scheduledPracticeCount, popularPracticeCount, popularRequested, ...first
-  } = run('2026-10-a', { status: 'superseded', createdAt: at('02T14:00'), completedAt: null, cancelledAt: at('03T09:00'), cancelledBy: OWNER });
+  const first = without(
+    run('2026-10-a', { status: 'superseded', createdAt: at('02T14:00'), completedAt: null, cancelledAt: at('03T09:00'), cancelledBy: OWNER }),
+    'force', 'archivedAnalyses', 'scheduledPracticeCount', 'popularPracticeCount', 'popularRequested',
+  );
   assert.equal(await copy('caipScheduleRuns', [
     first,
     run('2026-10-b', { force: true }),
@@ -386,9 +390,9 @@ const copySubscribers = () => copy('caipScheduleSubscriptions', [
 test('a run’s jobs and its emails are copied, whichever version wrote them', async () => {
   await copySubscribers();
   await copy('caipScheduleRuns', [run('2026-10-a')]);
-  const { reason, evidence, reused, entityType, ...first } = job('2026-10-a', 'A00001', {
+  const first = without(job('2026-10-a', 'A00001', {
     windowFallback: true, notifiedSubscriptionIds: [jo], notifyAttempts: 3, emailFailures: [{ subscriptionId: sam, error: 'mailbox full' }],
-  });
+  }), 'reason', 'evidence', 'reused', 'entityType');
   assert.equal(await copy('jobs', [
     first,
     job('2026-10-a', 'B00002', { reused: true, responseId: null, submittedAt: null, usage: null, notifiedSubscriptionIds: [pat, pat, 'unknown'] }),
