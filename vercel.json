@@ -20,11 +20,15 @@
     "api/caip-admin.js": { "maxDuration": 300 },
     "api/caip-scheduler-tick.js": { "maxDuration": 300 },
     "api/caip-schedule.js": { "maxDuration": 60 },
+    "api/data-release-tick.js": { "maxDuration": 300 },
+    "api/admin/national-data.js": { "maxDuration": 300 },
+    "api/admin/national-data-file.js": { "maxDuration": 300 },
     "api/national-data.js": { "maxDuration": 60 },
     "api/surgeryscreen.js": { "maxDuration": 60 }
   },
   "crons": [
-    { "path": "/api/caip-scheduler-tick", "schedule": "*/15 * * * *" }
+    { "path": "/api/caip-scheduler-tick", "schedule": "*/15 * * * *" },
+    { "path": "/api/data-release-tick", "schedule": "*/10 * * * *" }
   ],
   "headers": [
     {
