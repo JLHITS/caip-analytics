@@ -5,6 +5,7 @@ import subscriptionsList from '../api/subscriptions-list.js';
 import unsubscribe from '../api/unsubscribe.js';
 import verify from '../api/verify.js';
 import { NHS_EMAIL_ERROR } from '../api/_lib/nhsEmail.js';
+import { confirmEveryone, diagnose } from '../scripts/manage-subscribers.js';
 import { createBrowser, signedInBrowser } from './helpers/request.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
 
@@ -162,4 +163,39 @@ test('administrators see who has signed up and the emails sent to them', async (
   const person = await signedInBrowser(db, 'person@nhs.net');
   assert.equal((await person.call(subscriptionsList)).status, 403);
   assert.equal((await createBrowser().call(subscriptionsList)).status, 401);
+});
+
+test('the maintenance script lists people before it changes anything', async () => {
+  await db.query(`
+    INSERT INTO app.email_subscribers (email, status, ods_code, practice_name, unsubscribe_tokens, unsubscribed_at, verified_at, verification_token)
+    VALUES ('pat@nhs.net', 'active', 'A12345', 'A12345', '{a}', NULL, now(), NULL), ('sam@nhs.net', 'pending', 'B54321', 'Oak', '{b}', NULL, NULL, 'token'),
+      ('kim@nhs.net', 'unsubscribed', NULL, NULL, '{c}', '2026-05-01T09:00:00Z', '2026-04-01T09:00:00Z', NULL)
+  `);
+  const lines = [];
+  const log = (line) => { lines.push(line); };
+  await diagnose(db, log);
+  assert.deepEqual(lines, [
+    '3 people: 1 confirmed, 1 waiting to confirm, 1 unsubscribed.',
+    '\n1 confirmed with a practice code but no practice name, which is looked up when an email is sent:', '  - pat@nhs.net [A12345]',
+    '\n1 waiting to confirm:', '  - sam@nhs.net [B54321]',
+  ]);
+
+  lines.length = 0;
+  await confirmEveryone(db, 'approve-pending', { log });
+  await confirmEveryone(db, 'reactivate-unsubscribed', { log });
+  assert.ok(lines.includes('  - kim@nhs.net [no practice] unsubscribed on 2026-05-01'));
+  assert.deepEqual([(await held('sam@nhs.net')).status, (await held('kim@nhs.net')).status], ['pending', 'unsubscribed']);
+
+  await confirmEveryone(db, 'approve-pending', { apply: true, log });
+  const sam = await held('sam@nhs.net');
+  assert.deepEqual([sam.status, sam.verification_token, Boolean(sam.verified_at)], ['active', null, true]);
+  assert.equal((await held('kim@nhs.net')).status, 'unsubscribed');
+  await confirmEveryone(db, 'reactivate-unsubscribed', { apply: true, log });
+  const kim = await held('kim@nhs.net');
+  assert.deepEqual([kim.status, kim.verified_at], ['active', new Date('2026-04-01T09:00:00Z')]);
+  const { rows } = await db.query('SELECT actor_email, action, target FROM app.audit_log ORDER BY id DESC LIMIT 2');
+  assert.deepEqual(rows, [
+    { actor_email: 'system', action: 'Brought back people who had unsubscribed', target: '1 person' },
+    { actor_email: 'system', action: 'Confirmed subscribers who were waiting', target: '1 person' },
+  ]);
 });
