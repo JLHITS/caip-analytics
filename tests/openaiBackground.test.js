@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  cancelResponse,
   createBackgroundResponse,
+  createResponse,
   extractResponseText,
   getCaipAiConfig,
+  retrieveResponse,
   supportsDiscountedWindow,
   summariseUsage,
 } from '../api/_lib/openaiBackground.js';
@@ -92,6 +95,51 @@ test('other request errors are reported, with retryable set for rate limits and 
     }),
     error => error.status === 429 && error.retryable === true,
   );
+});
+
+test('a request that someone waits for is neither in the background nor given a window', async () => {
+  const calls = [];
+  const response = await createResponse({
+    apiKey: 'sk-test', model: 'gpt-5.4', instructions: 'SYSTEM', input: 'USER', reasoningEffort: 'xhigh', maxOutputTokens: 100, timeoutMs: 1000,
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return ok({ id: 'resp_1', status: 'completed', output_text: 'Done' }); },
+  });
+  assert.equal(response.output_text, 'Done');
+  assert.equal(calls[0].options.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    model: 'gpt-5.4', input: 'USER', store: true, instructions: 'SYSTEM', reasoning: { effort: 'xhigh' }, max_output_tokens: 100,
+  });
+});
+
+test('a connection that breaks is only worth trying again if nothing can have been sent', async () => {
+  const breakWith = (code) => async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code } }); };
+  for (const [code, retryable] of [['ENOTFOUND', true], ['UND_ERR_CONNECT_TIMEOUT', true], ['UND_ERR_SOCKET', false], ['ECONNRESET', false]]) {
+    await assert.rejects(
+      createResponse({ apiKey: 'sk-test', model: 'gpt-5.4', input: 'USER', fetchImpl: breakWith(code) }),
+      error => !error.status && error.retryable === retryable && error.message.endsWith(code),
+      code,
+    );
+  }
+  await assert.rejects(
+    createResponse({
+      apiKey: 'sk-test', model: 'gpt-5.4', input: 'USER', timeoutMs: 5,
+      fetchImpl: (url, { signal }) => new Promise((_, reject) => {
+        const connection = setTimeout(() => {}, 1000);
+        signal.addEventListener('abort', () => { clearTimeout(connection); reject(signal.reason); });
+      }),
+    }),
+    error => error.retryable === false && /timeout/.test(error.message),
+  );
+});
+
+test('responses are fetched and cancelled by their id', async () => {
+  const calls = [];
+  const fetchImpl = async (url, { method, headers }) => { calls.push([method, url, headers.Authorization]); return ok({ status: 'completed' }); };
+  await retrieveResponse({ apiKey: 'sk-test', id: 'resp/1', fetchImpl });
+  assert.deepEqual(await cancelResponse({ apiKey: 'sk-test', id: 'resp_2', fetchImpl }), { status: 'completed' });
+  assert.deepEqual(calls, [
+    ['GET', 'https://api.openai.com/v1/responses/resp%2F1', 'Bearer sk-test'],
+    ['POST', 'https://api.openai.com/v1/responses/resp_2/cancel', 'Bearer sk-test'],
+  ]);
 });
 
 test('the AI configuration shows models and settings but never the key', () => {

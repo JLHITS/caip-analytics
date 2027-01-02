@@ -20,6 +20,7 @@
     "api/caip-admin.js": { "maxDuration": 300 },
     "api/caip-scheduler-tick.js": { "maxDuration": 300 },
     "api/caip-schedule.js": { "maxDuration": 60 },
+    "api/email-analysis.js": { "maxDuration": 60 },
     "api/data-release-tick.js": { "maxDuration": 300 },
     "api/health-tick.js": { "maxDuration": 120 },
     "api/admin/database.js": { "maxDuration": 120 },
