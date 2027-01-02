@@ -28,6 +28,7 @@ const OPEN_PREFIXES = ['/data/', '/surgeryscreen/', '/email/', '/fonts/'];
 const OPEN_PATHS = new Set([
   '/api/caip-scheduler-tick',
   '/api/data-release-tick',
+  '/api/health-tick',
   '/api/email-image',
   '/api/unsubscribe',
   '/favicon.ico',

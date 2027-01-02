@@ -15,6 +15,7 @@
 
 import process from 'node:process';
 import { Client, neon } from '@neondatabase/serverless';
+import { noteTrouble } from '../health/faults.js';
 import { driverTypes } from './types.js';
 
 export class DatabaseNotConfiguredError extends Error {
@@ -34,13 +35,22 @@ const wait = (milliseconds) => new Promise((resolve) => { setTimeout(resolve, mi
 // Only failures to reach the database are retried, and only for reads: a write
 // that lost its reply may still have happened.
 const READ_ONLY = /^\s*(select|with\b(?![\s\S]*\b(insert|update|delete|merge)\b)|show|table|values)\b/i;
-const UNREACHABLE = /fetch failed|error connecting to database|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|control plane/i;
+const UNREACHABLE = /fetch failed|error connecting to database|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|control plane|non-101/i;
 
 const isUnreachable = (error) => (
   !error?.code && UNREACHABLE.test(`${error?.message || ''} ${error?.cause?.code || ''} ${error?.sourceError?.message || ''}`)
 );
 
-export function createNeonDatabase(connectionString, { retryDelays = [150, 600] } = {}) {
+/** Neon has stopped the database, because something the plan allows each month has run out. */
+export const isSuspended = (error) => error?.code === '53000' || /HTTP status 402|exceeded the .*quota/i.test(error?.message);
+
+/** The fault is the database being out of reach or full, not the statement. */
+export const isDatabaseDown = (error) => (
+  isUnreachable(error) || isSuspended(error) || /HTTP status 5\d\d/.test(error?.message) || /^(08|53|57P)/.test(error?.code)
+);
+
+/** `onDown` is called, and waited for, when a statement fails because the database is down. */
+export function createNeonDatabase(connectionString, { retryDelays = [150, 600], onDown = () => {} } = {}) {
   if (!connectionString) throw new DatabaseNotConfiguredError();
   const http = neon(connectionString, { fullResults: true });
 
@@ -68,11 +78,20 @@ export function createNeonDatabase(connectionString, { retryDelays = [150, 600] 
     }
   };
 
+  const reportingDown = (run) => async (...details) => {
+    try {
+      return await run(...details);
+    } catch (error) {
+      if (isDatabaseDown(error)) await onDown(error);
+      throw error;
+    }
+  };
+
   return {
     kind: 'neon',
-    query,
-    exec: (sql) => withClient(async (client) => { await client.query(sql); }),
-    transaction: (work) => withClient((client) => runTransaction(client, work)),
+    query: reportingDown(query),
+    exec: reportingDown((sql) => withClient(async (client) => { await client.query(sql); })),
+    transaction: reportingDown((work) => withClient((client) => runTransaction(client, work))),
   };
 }
 
@@ -102,7 +121,7 @@ let current = null;
 
 /** The database for this process, created on first use. */
 export function getDb() {
-  current ||= createNeonDatabase(databaseUrl());
+  current ||= createNeonDatabase(databaseUrl(), { onDown: noteTrouble });
   return current;
 }
 

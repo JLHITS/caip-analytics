@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { before, beforeEach, describe, test } from 'node:test';
-import process from 'node:process';
 import { Buffer } from 'node:buffer';
 import { openAlerts } from '../api/_lib/alerts.js';
 import { currentRelease, refreshCurrentRelease } from '../api/_lib/national/published.js';
@@ -12,12 +11,11 @@ import { readDataFile, saveDataFile } from '../api/_lib/releases/importFile.js';
 import { downloadFile, findFile, nhsAddress } from '../api/_lib/releases/nhsSite.js';
 import { addDataFile, advanceRun, cancelRun, listRuns, openRun, publishRun, readRun, retryFile } from '../api/_lib/releases/runs.js';
 import { readPublications, runScheduledCheck, wakeScheduledCheck } from '../api/_lib/releases/watch.js';
+import { emailsDuring } from './helpers/emails.js';
 import { importYearlyData } from './helpers/nationalData.js';
 import { sampleCodes } from './helpers/nationalMonths.js';
 import { nhsFiles, nhsWebsites, zip } from './helpers/nhsFiles.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
-
-process.env.EMAIL_LOG_ONLY = '1';
 
 const BEFORE = Date.parse('2027-01-02T09:00:00Z');
 const RELEASE_DAY = '2027-01-07T09:30:00Z';
@@ -33,15 +31,6 @@ const holdBack = (releases, ...datasets) => releases.map((release) => (
 ));
 
 let db;
-/** Every email printed while `work` runs, as `{ subject, text }`. */
-async function emailsDuring(t, work) {
-  const printed = t.mock.method(console, 'log', () => {});
-  const result = await work();
-  const emails = printed.mock.calls.map(({ arguments: [text] }) => /Subject: (.*)\n\n([^]*)\n---/.exec(text))
-    .filter(Boolean).map(([, subject, text]) => ({ subject, text }));
-  printed.mock.restore();
-  return { result, emails };
-}
 const check = (now, sites) => runScheduledCheck(db, { now, fetchImpl: sites.fetchImpl });
 const save = (dataset, month, options) => {
   const [fileName, content] = nhsFiles(month, options)[dataset];

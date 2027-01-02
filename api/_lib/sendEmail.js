@@ -9,6 +9,7 @@
 //       https://developers.brevo.com/reference/sendtransacemail
 
 import process from 'node:process';
+import { noteFault } from './health/faults.js';
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
@@ -221,6 +222,15 @@ function printEmail(message) {
 }
 
 /**
+ * Whether a failure is the provider's or the account's, and so worth telling an
+ * administrator about (see health/checks.js). A wrong address is the message's
+ * fault, and sending too fast passes.
+ */
+const isProviderFault = ({ status, message }) => (
+  !status || status >= 500 || [401, 402, 403].includes(status) || /quota|credit/i.test(message)
+);
+
+/**
  * Collapse per-provider failures into one error. `retryable` stays true if any
  * provider's failure was transient, so a Resend rate limit still earns a retry
  * even when the Brevo fallback rejected the address outright.
@@ -264,6 +274,7 @@ export async function sendEmail(message) {
       return await providers[i].send(message);
     } catch (err) {
       errors.push(err);
+      if (isProviderFault(err)) await noteFault(`email:${providers[i].name}`, err.message);
       if (i < providers.length - 1) {
         console.error(`${providers[i].label} send failed, falling back to ${providers[i + 1].label}: ${err.message}`);
       }

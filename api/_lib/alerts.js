@@ -33,3 +33,11 @@ export async function openAlerts(db) {
     WHERE resolved_at IS NULL ORDER BY level = 'critical' DESC, first_seen_at`);
   return rows;
 }
+
+/** What needed attention in the last three months and no longer does, the latest first. */
+export async function pastAlerts(db) {
+  const { rows } = await db.query(`
+    SELECT key, level, message, first_seen_at AS since, resolved_at AS until FROM app.alerts
+    WHERE resolved_at > now() - interval '3 months' ORDER BY resolved_at DESC LIMIT 20`);
+  return rows;
+}

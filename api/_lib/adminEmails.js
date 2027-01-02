@@ -49,12 +49,14 @@ export function adminEmail({ subject, heading = subject, tone = 'info', paragrap
   };
 }
 
-/** Send the same email to every administrator. Returns how many it reached. */
-export async function emailAdministrators(db, details) {
-  const people = await adminEmails(db);
+/** Send the same email to each of these addresses. Returns how many it reached. */
+export async function emailPeople(people, details) {
   if (people.length === 0 || !isEmailConfigured()) return 0;
   const message = adminEmail({ appUrl: getAppUrl(), ...details });
   const { sent, failures } = await sendBatch(people.map((email) => ({ email })), ({ email }) => ({ to: email, ...message }));
   failures.forEach(({ error }) => console.error(`An administrator could not be emailed: ${error}`));
   return sent;
 }
+
+/** Send the same email to every administrator. Returns how many it reached. */
+export const emailAdministrators = async (db, details) => emailPeople(await adminEmails(db), details);

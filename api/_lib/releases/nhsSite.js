@@ -43,13 +43,14 @@ async function readUpTo(response, limit) {
   return Buffer.concat(chunks);
 }
 
-async function get(value, { limit, seconds, fetchImpl }) {
+/** The answer to a request, with its checked address. Anything but success is an error. */
+async function open(value, { seconds, fetchImpl, headers = {} }) {
   let address = nhsAddress(value);
   for (let hop = 0; hop < 5; hop += 1) {
     let response;
     try {
       response = await fetchImpl(address, {
-        redirect: 'manual', headers: { 'User-Agent': AGENT }, signal: AbortSignal.timeout(seconds * 1000),
+        redirect: 'manual', headers: { 'User-Agent': AGENT, ...headers }, signal: AbortSignal.timeout(seconds * 1000),
       });
     } catch (error) {
       throw new NhsSiteError(`NHS England's website did not answer (${error.cause?.code || error.name}).`);
@@ -63,9 +64,14 @@ async function get(value, { limit, seconds, fetchImpl }) {
     }
     if (response.status === 404) throw new NhsSiteError('NHS England has not put this page up yet.');
     if (!response.ok) throw new NhsSiteError(`NHS England's website answered with an error (${response.status}).`);
-    return { address, content: await readUpTo(response, limit) };
+    return { address, response };
   }
   throw new NhsSiteError("NHS England's website kept sending CAIP to another address.");
+}
+
+async function get(value, { limit, ...options }) {
+  const { address, response } = await open(value, options);
+  return { address, content: await readUpTo(response, limit) };
 }
 
 /** The practice-level file among a page's links: `{ url, fileName }`, or null. */
@@ -95,4 +101,10 @@ export async function readPublicationPage(dataset, month, pageUrl, { fetchImpl =
 export async function downloadFile(url, { fetchImpl = fetch } = {}) {
   const { address, content } = await get(url, { limit: LARGEST_FILE, seconds: 120, fetchImpl });
   return { content, fileName: decodeURIComponent(address.pathname.split('/').at(-1)) };
+}
+
+/** Ask for the first byte of a file, to see whether CAIP may download it. Fails if not. */
+export async function tryDownload(url, { fetchImpl = fetch } = {}) {
+  const { response } = await open(url, { seconds: 30, fetchImpl, headers: { Range: 'bytes=0-0' } });
+  await response.body?.cancel();
 }
