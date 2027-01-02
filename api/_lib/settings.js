@@ -1,6 +1,7 @@
 // Choices administrators make about how CAIP runs. A setting nobody has changed
 // has no row, and uses the default given here.
 
+import process from 'node:process';
 import { recordAction } from './auditLog.js';
 
 const yesOrNo = (value) => typeof value === 'boolean';
@@ -10,6 +11,11 @@ export const SETTINGS = Object.freeze({
   fetchAutomatically: { initial: true, accepts: yesOrNo },
   publishAutomatically: { initial: true, accepts: yesOrNo },
   neonPlan: { initial: 'free', accepts: (value) => ['free', 'launch'].includes(value) },
+  surgeryScreenPractices: {
+    // Where the list was kept before administrators could change it themselves.
+    get initial() { return process.env.SURGERYSCREEN_PRACTICES || ''; },
+    accepts: (value) => typeof value === 'string' && value.length <= 20_000,
+  },
 });
 
 /** Every setting, by name. */

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, Sparkles } from 'lucide-react';
 import Card from './Card';
 import { ocSystemCompanyLabel, practiceOcSystems, summariseOcSuppliers } from '../../constants/ocSuppliers';
-import { getAffectedSuppliers, getNewSuppliers } from '../../constants/nhsDataNotes';
+import { getAffectedSuppliers, getNewSuppliers } from '../../data/nhsDataNotes';
 
 const DATASET = 'online-consultations';
 

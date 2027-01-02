@@ -81,7 +81,7 @@
   font-size: 15px;
   font-weight: 500;
 }
-#home-navigation :is(a, button) { padding-block: 12px; transition: color .2s; }
+#home-navigation :is(a, button) { padding-block: 12px; white-space: nowrap; transition: color .2s; }
 #home-navigation :is(a, button):hover { color: var(--aqua); }
 .home-feedback { margin-left: auto; gap: 8px; }
 .home-account { display: flex; align-items: center; gap: 8px; margin-right: 6px; white-space: nowrap; }

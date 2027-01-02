@@ -20,7 +20,7 @@ beforeEach(async () => {
 
 test('settings start at their defaults, are checked, and are recorded when changed', async () => {
   assert.deepEqual(await readSettings(db), {
-    signInRequired: false, fetchAutomatically: true, publishAutomatically: true, neonPlan: 'free',
+    signInRequired: false, fetchAutomatically: true, publishAutomatically: true, neonPlan: 'free', surgeryScreenPractices: '',
   });
   await saveSetting(db, owner, 'signInRequired', true);
   await saveSetting(db, owner, 'neonPlan', 'launch');

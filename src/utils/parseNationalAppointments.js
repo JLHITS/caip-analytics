@@ -241,7 +241,7 @@ function parseTable2a(rawData) {
     waitData.total = total;
     waitData.sameDayPct = total > 0 ? (waitData.sameDay / total) * 100 : 0;
     waitData.withinWeekPct = total > 0 ? ((waitData.sameDay + waitData.oneDay + waitData.twoToSevenDays) / total) * 100 : 0;
-    // Bucket percentages - must stay in sync with scripts/preprocess-data.js
+    // Bucket percentages - must stay in sync with api/_lib/national/parsers.js
     // so the XLSX fallback path produces the same fields as the JSON path
     waitData.oneToSevenDaysPct = total > 0 ? ((waitData.oneDay + waitData.twoToSevenDays) / total) * 100 : 0;
     waitData.eightToFourteenDaysPct = total > 0 ? (waitData.eightToFourteenDays / total) * 100 : 0;

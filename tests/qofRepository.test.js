@@ -1,10 +1,10 @@
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import {
   QofDataError, clearQofRepository, loadQofDirectory, loadQofNetwork, loadQofPractice, searchQofPractices,
 } from '../src/data/qofRepository.js';
+import { published } from './helpers/qofData.js';
 
 const originalFetch = globalThis.fetch;
 let requests;
@@ -12,7 +12,7 @@ const serve = (override = () => null) => {
   requests = [];
   globalThis.fetch = async (url) => {
     requests.push(url);
-    return override(url) || new Response(readFileSync(new URL(`../public${url}`, import.meta.url)));
+    return override(url) || new Response(published(url));
   };
 };
 
