@@ -179,11 +179,16 @@ def main():
         sys.exit(f"SHA-256 {digest} does not match the pinned {args.year} release.")
 
     header, table, meta = build(payload, args.year)
+    extract = io.StringIO()
+    writer = csv.writer(extract, lineterminator="\n")
+    writer.writerow(header)
+    writer.writerows(table)
+    extract = extract.getvalue().encode("utf-8")
+    # A deployment loads a year again when its details change, so they have to
+    # change whenever the figures do.
+    meta["extractSha256"] = hashlib.sha256(extract).hexdigest()
     args.output.mkdir(parents=True, exist_ok=True)
-    with (args.output / f"qof-results-{args.year}.csv").open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle, lineterminator="\n")
-        writer.writerow(header)
-        writer.writerows(table)
+    (args.output / f"qof-results-{args.year}.csv").write_bytes(extract)
     (args.output / f"qof-results-{args.year}.meta.json").write_text(
         json.dumps(meta, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     print(f"{args.year}: {len(table):,} practices, {len(header)} columns, "

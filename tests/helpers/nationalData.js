@@ -34,9 +34,10 @@ export async function importAll(db, month, options) {
   for (const dataset of Object.keys(MAKERS)) await importOne(db, dataset, month, options);
 }
 
-function qofYear(year) {
+/** A year of results as scripts/import-qof-results.py writes them. */
+export function qofFiles(year) {
   const details = {
-    year, publisher: 'Test', sourceUrl: null, sourceSha256: 'a'.repeat(64), practices: SAMPLE_CODES.length,
+    year, publisher: 'Test', sourceUrl: null, sourceSha256: year.replace(/\D/g, '').padEnd(64, 'a'), practices: SAMPLE_CODES.length,
     cohorts: Object.fromEntries(QOF_COHORT_KEYS.map((key) => [key, `${QOF_COHORTS[key].minAge}_999_X`])),
     maximumPoints: 20, indicatorPoints: { AF006: 12, AF008: 8 },
   };
@@ -48,14 +49,16 @@ function qofYear(year) {
     code, '00A', 7001 + index, ...QOF_REGISTERS.map((_, position) => (position === 11 ? '' : 10 + position + index)),
     ...QOF_COHORT_KEYS.map(() => 6000), 80, 100, 2, 11.25, 60 + index, 90, '', 7.5,
   ]);
-  return parseQofYear([header, ...rows].map((row) => row.join(',')).join('\n'), details);
+  return { csv: [header, ...rows].map((row) => row.join(',')).join('\n'), details };
 }
+export const DEPRIVATION = 'PRACTICE_CODE,IMD_SCORE\nA00001,33.52\nB00002,12.1\n';
 
 /** QOF results and deprivation scores, which every release needs. */
 export async function importYearlyData(db) {
-  await importQofYear(db, qofYear('2024-25'), { importedBy });
-  await importQofYear(db, qofYear('2025-26'), { importedBy });
-  await importDeprivation(db, parseDeprivation('PRACTICE_CODE,IMD_SCORE\nA00001,33.52\nB00002,12.1\n'), { edition: 'imd2025' });
+  for (const { csv, details } of ['2024-25', '2025-26'].map(qofFiles)) {
+    await importQofYear(db, parseQofYear(csv, details), { importedBy });
+  }
+  await importDeprivation(db, parseDeprivation(DEPRIVATION), { edition: 'imd2025' });
 }
 
 /**

@@ -26,10 +26,9 @@ if (process.env.VERCEL_ENV === 'production') {
     process.exit(1);
   }
   run(process.execPath, ['scripts/migrate-database.js']);
+  run(process.execPath, ['scripts/national-data.js', 'yearly']);
 
-  // Filling the database for the first time. Both are safe to repeat, and both go
-  // once the move is finished.
-  run(process.execPath, ['scripts/national-data.js', 'setup', '--through=2026-10']);
+  // Only while the move from Firestore is going on. Safe to repeat.
   run(process.execPath, ['scripts/copy-from-firestore.js', '--new'], { optional: true });
 }
 run('npm', ['run', 'build']);

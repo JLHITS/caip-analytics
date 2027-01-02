@@ -1,19 +1,21 @@
 // Loads, publishes and checks the national datasets from the command line.
 //
-//   npm run national -- load                  import every source file not yet held
-//   npm run national -- load --replace        import them all again
+//   npm run national -- setup --through=2026-10   fill an empty database and publish it
+//   npm run national -- load                  import every monthly file not yet held
 //   npm run national -- load --only=telephony,workforce --months=2026-10
 //   npm run national -- publish --through=2026-10
+//   npm run national -- yearly                bring in new QOF results and the like
 //   npm run national -- check                 rebuild every file from its rows and compare
 //   npm run national -- status
-//   npm run national -- setup --through=2026-10   load, then publish if nothing is yet
 //
 // The source files are in src/assets, where the months up to October 2026 were
 // collected by hand. Later months arrive through the admin portal and are never
-// added there. This command is for setting up a new database from scratch.
+// added there, so the monthly commands are only for a new database. `yearly` runs
+// in every production deployment.
 //
-// DATABASE_URL says which database. `--cache=DIR` keeps compressed files between
-// runs, because compressing the full history takes several minutes.
+// DATABASE_URL says which database. `--replace` imports files that are already
+// held. `--cache=DIR` keeps compressed files between runs, because compressing the
+// full history takes several minutes.
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -22,7 +24,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { monthLabelToIso } from '../src/data/appointmentTrendSchema.js';
-import { inferMonthFromFilename, summarizeRoleMapping } from '../src/utils/workforceParser.js';
+import { inferMonthFromFilename } from '../src/utils/workforceParser.js';
 import { databaseUrl } from '../api/_lib/db/client.js';
 import { buildMonthFiles, compressText } from '../api/_lib/national/files.js';
 import {
@@ -31,22 +33,13 @@ import {
   parsePopulationCsv,
   parseTelephonyWorkbook,
   parseWorkforceCsv,
-  parseWorkforceDefinitionsWorkbook,
 } from '../api/_lib/national/parsers.js';
-import { parseDeprivation, parseQofYear } from '../api/_lib/national/qof.js';
 import {
-  importDeprivation,
-  importMonth,
-  importPopulation,
-  importQofYear,
-  listMonths,
-  listReleases,
-  publishRelease,
-  readSnapshot,
-  saveWorkforceDefinitions,
+  importMonth, importPopulation, listMonths, listReleases, publishRelease, readSnapshot,
 } from '../api/_lib/national/store.js';
 import { openDatabase } from './lib/localDatabase.js';
 import { populationMonthFromFilename } from './lib/populationFiles.js';
+import { updateYearlyData } from './lib/yearlyData.js';
 
 const ASSETS = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'assets');
 const IMPORTED_BY = 'command line';
@@ -135,9 +128,8 @@ async function load(db) {
   const months = list('months');
   const compress = compressor();
   const held = new Map((await listMonths(db)).map((row) => [`${row.dataset} ${row.source_sha256}`, row.ready]));
-  const wanted = (dataset) => !only || only.includes(dataset);
 
-  for (const source of SOURCES.filter(({ dataset }) => wanted(dataset))) {
+  for (const source of SOURCES.filter(({ dataset }) => !only || only.includes(dataset))) {
     // Nearly all the time goes on compression, which uses every processor.
     await inParallel(filesIn(source.folder, source.extension), availableParallelism(), async ({ fileName, path }) => {
       const named = monthInName(fileName);
@@ -156,31 +148,11 @@ async function load(db) {
       console.log(`${source.dataset} ${month}: ${result.practices} practices in ${((Date.now() - started) / 1000).toFixed(1)}s`);
     });
   }
-
-  if (wanted('workforce')) {
-    const [definitions] = filesIn('workforce', '.xlsx');
-    await saveWorkforceDefinitions(db, {
-      generatedAt: new Date().toISOString(),
-      sourceFile: definitions.fileName,
-      mapping: summarizeRoleMapping(),
-      ...parseWorkforceDefinitionsWorkbook(readFileSync(definitions.path)),
-    }, { compress });
-    console.log('workforce: column definitions');
-  }
-
-  if (wanted('qof')) {
-    for (const { fileName, path } of filesIn('qof', '.meta.json')) {
-      const details = JSON.parse(readFileSync(path, 'utf8'));
-      const csv = readFileSync(path.replace(/\.meta\.json$/, '.csv'), 'utf8');
-      await importQofYear(db, parseQofYear(csv, details), { importedBy: IMPORTED_BY });
-      console.log(`qof ${details.year}: ${details.practices} practices from ${fileName}`);
-    }
-    const deprivation = filesIn('qof', '.csv').filter(({ fileName }) => fileName.startsWith('practice-deprivation-')).at(-1);
-    const edition = /practice-deprivation-(.+)\.csv$/.exec(deprivation.fileName)[1];
-    await importDeprivation(db, parseDeprivation(readFileSync(deprivation.path, 'utf8')), { edition });
-    console.log(`qof: deprivation scores (${edition})`);
-  }
 }
+
+const yearly = (db) => updateYearlyData(db, ASSETS, {
+  importedBy: IMPORTED_BY, compress: compressor(), replace: Boolean(option('replace')),
+});
 
 async function publish(db) {
   const throughMonth = option('through');
@@ -227,6 +199,7 @@ async function status(db) {
 
 /** For a database that has just been created. */
 async function setup(db) {
+  await yearly(db);
   await load(db);
   const releases = await listReleases(db, { limit: 1 });
   if (releases.length > 0) console.log('A release is already published, so this one was left alone.');
@@ -234,7 +207,7 @@ async function setup(db) {
   await status(db);
 }
 
-const COMMANDS = { load, publish, check, status, setup };
+const COMMANDS = { setup, load, publish, yearly, check, status };
 
 async function main() {
   const command = COMMANDS[process.argv[2]];

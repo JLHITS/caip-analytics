@@ -68,7 +68,7 @@ export async function readFile(db, path) {
   return row || null;
 }
 
-/** The explanations of each workforce column. One file, replaced in place. */
+/** The explanations of each workforce column. One file, replaced in place if it has changed. */
 export async function saveWorkforceDefinitions(db, definitions, { compress = compressText } = {}) {
   const text = JSON.stringify(definitions);
   const content = await compress(text, { path: WORKFORCE_DEFINITIONS_PATH });
@@ -77,7 +77,8 @@ export async function saveWorkforceDefinitions(db, definitions, { compress = com
      VALUES ($1, 'workforce', 'definitions', $2, $3, $4, decode($5, 'base64'))
      ON CONFLICT (path) DO UPDATE SET
        sha256 = excluded.sha256, bytes = excluded.bytes,
-       brotli_bytes = excluded.brotli_bytes, content = excluded.content, created_at = now()`,
+       brotli_bytes = excluded.brotli_bytes, content = excluded.content, created_at = now()
+     WHERE files.sha256 <> excluded.sha256`,
     [
       WORKFORCE_DEFINITIONS_PATH, sha256(text), new TextEncoder().encode(text).length,
       content.length, content.toString('base64'),
