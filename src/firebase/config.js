@@ -16,7 +16,8 @@ const firebaseConfig = {
 const MOST_WAITING = 100;
 let analytics = null;
 // Events from before Analytics has started. Null once it has, or if it never will.
-let waiting = firebaseConfig.measurementId ? [] : null;
+// Firebase can look up the measurement ID from the app ID, so that one may be missing.
+let waiting = firebaseConfig.appId ? [] : null;
 
 if (waiting) {
   isSupported().then((supported) => {
