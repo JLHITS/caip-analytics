@@ -10,3 +10,11 @@ export async function usageTotals() {
  * `practiceName`, `pcnName`, `icbName`, `month`, `scope` and `promptVersion`.
  */
 export async function recordAnalysis() {}
+
+/**
+ * The practices and PCNs looked up most often, of those looked up since a given
+ * time: `[{ odsCode, practiceName, views, lastUsed }]`.
+ */
+export async function popularPractices() {
+  return [];
+}
