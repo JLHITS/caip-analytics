@@ -8,7 +8,7 @@ import { brotliCompress, constants } from 'node:zlib';
 const LINK_DAYS = 365;
 const MAX_KB = 900;
 const MAX_COMPARED = 15;
-const SHARED_TYPES = ['demand-capacity', 'triage-slots'];
+export const SHARED_TYPES = ['demand-capacity', 'triage-slots'];
 
 /** Something the person can act on, with the status to answer with. */
 export class ShareError extends Error {
