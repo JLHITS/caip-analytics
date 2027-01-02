@@ -19,7 +19,7 @@ endorsed by any of them.
 ## Who can use it
 
 Anyone who has signed in with an NHS.net email address and registered, as for
-every practice tool ([`ADMIN_AUTH_SETUP.md`](ADMIN_AUTH_SETUP.md)). The server
+every practice tool ([`ACCOUNTS.md`](ACCOUNTS.md)). The server
 refuses an inspection from anyone else. Emails and other pages can link to
 `/practice-website-inspector`, which asks for a sign-in when it is needed.
 
