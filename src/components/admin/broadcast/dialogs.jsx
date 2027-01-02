@@ -3,7 +3,7 @@ import { emailProblems, subjectFor } from '../../../../api/_lib/broadcastEmail.j
 import { formatNumber, formatTime } from '../portal/format.js';
 import { useLoad, useTask } from '../portal/hooks.js';
 import { Button, ConfirmButton, LoadState, Notice } from '../portal/ui';
-import { countAudience, deleteDraft, listEmails, sendToEveryone, sendToTheRest } from './api.js';
+import { countAudience, deleteDraft, listEmails, sendToTheRest } from './api.js';
 import { STARTERS } from './starters.js';
 import { Dialog } from './ui.jsx';
 import { describeResult, people } from './words.js';
@@ -95,14 +95,13 @@ export function NewsDialog({ newsItems, onChoose, onClose }) {
   );
 }
 
-/** The last look before an email goes to everyone. */
-export function SendDialog({ id, email, news, tested, onSent, onClose }) {
+/** The last look before an email goes to everyone. `send()` sends it and answers with how that went. */
+export function SendDialog({ email, news, tested, send, onSent, onClose }) {
   const { data: audience, error } = useLoad(countAudience);
   const task = useTask();
   const problems = emailProblems(email, { news });
   const blocked = problems.some((problem) => problem.level === 'error');
   const sending = Boolean(task.busy);
-  const send = () => task.run('send', async () => { onSent(await sendToEveryone(id, email)); });
   const problem = error || task.message?.text;
   return (
     <Dialog title="Send to every subscriber" onClose={sending ? () => {} : onClose}>
@@ -116,7 +115,7 @@ export function SendDialog({ id, email, news, tested, onSent, onClose }) {
         {problem && <Notice tone="error">{problem}</Notice>}
         <div className="ap-actions justify-end">
           <Button disabled={sending} onClick={onClose}>Keep editing</Button>
-          <Button kind="primary" icon={Send} busy={sending} disabled={blocked || !audience} onClick={send}>
+          <Button kind="primary" icon={Send} busy={sending} disabled={blocked || !audience} onClick={() => task.run('send', async () => { onSent(await send()); })}>
             {sending ? 'Sending…' : `Send to ${audience === null ? 'subscribers' : people(audience)}`}
           </Button>
         </div>

@@ -3,7 +3,7 @@ import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { CircleCheck, CircleX, FilePlus2, FolderOpen, Monitor, PencilLine, Send, Smartphone, TriangleAlert, X } from 'lucide-react';
 import { LABELS, broadcastEmail, emailProblems, subjectFor } from '../../../../api/_lib/broadcastEmail.js';
 import { Button, Notice, Panel } from '../portal/ui';
-import { saveDraft, sendTest, uploadImage } from './api.js';
+import { saveDraft, sendTest, sendToEveryone, uploadImage } from './api.js';
 import BlockSettings from './BlockSettings.jsx';
 import { NewsDialog, SendDialog } from './dialogs.jsx';
 import { activeBlock, edit, findUpload, insertBlock, removeBlock, setBlockAttrs } from './commands.js';
@@ -19,6 +19,7 @@ import { hasContent, newEmailId, signature, writeLocal } from './working.js';
 
 const VIEWS = [{ id: 'write', label: 'Write', icon: PencilLine }, { id: 'computer', label: 'Computer', icon: Monitor }, { id: 'phone', label: 'Phone', icon: Smartphone }];
 const SAVE_DELAY_MS = 1200;
+const ALREADY_SENT = { tone: 'warning', text: 'This email has already been sent, so your changes are being kept as a new one.' };
 
 /** The email exactly as it will be sent, with the unsubscribe link filled in for show. */
 function Preview({ email, news, phone }) {
@@ -57,7 +58,7 @@ export default function Composer({ id: startId, initial, saved: startSaved, news
   const [view, setView] = useState('write');
   const [dialog, setDialog] = useState(null);
   const [uploads, setUploads] = useState(() => new Set());
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(null);
   const [closedBlock, setClosedBlock] = useState(null);
   const [saved, setSaved] = useState(startSaved);
   const [saveError, setSaveError] = useState(null);
@@ -76,7 +77,7 @@ export default function Composer({ id: startId, initial, saved: startSaved, news
 
   /** Shows each picture's place at once, then fills it in when the upload finishes. */
   const addPictures = useCallback((editor, files, { at, type = 'picture', replace } = {}) => {
-    setNotice('');
+    setNotice(null);
     files.forEach((file, index) => {
       const uploadId = crypto.randomUUID();
       setUploads((current) => new Set(current).add(uploadId));
@@ -89,7 +90,7 @@ export default function Composer({ id: startId, initial, saved: startSaved, news
       }).catch((problem) => {
         const pos = editor.isDestroyed ? null : findUpload(editor.state.doc, uploadId);
         if (pos !== null && replace === undefined && type === 'picture') removeBlock(editor, { pos });
-        setNotice(problem.message);
+        setNotice({ tone: 'error', text: problem.message });
       }).finally(() => setUploads((current) => { const next = new Set(current); next.delete(uploadId); return next; }));
     });
   }, []);
@@ -104,23 +105,41 @@ export default function Composer({ id: startId, initial, saved: startSaved, news
   const block = useEditorState({ editor, selector: ({ editor: current }) => activeBlock(current.state) });
   const blockKey = block && `${block.type}:${block.pos}`;
 
-  // Every change is kept in this browser straight away, then saved to CAIP
-  // once typing pauses. Saves run one after another so an older one can't land last.
+  // Saves run one after another so an older one can't land last.
+  const save = useCallback(() => {
+    const done = saving.current.then(() => saveDraft(id, email)).then(() => {
+      setSaved(version);
+      setSaveError(null);
+    });
+    saving.current = done.catch(() => {});
+    return done;
+  }, [id, email, version]);
+
+  // Every change is kept in this browser straight away, then saved to CAIP once
+  // typing pauses. Sending does its own saving, so nothing is saved meanwhile.
+  const askingToSend = dialog?.name === 'send';
   useEffect(() => {
     writeLocal({ id, email, saved });
-    if (!unsaved) return undefined;
-    const timer = setTimeout(() => {
-      saving.current = saving.current.then(() => saveDraft(id, email)).then(() => {
-        setSaved(version);
-        setSaveError(null);
-      }).catch((problem) => {
-        // Sent from another tab: carry on as a new email.
-        if (problem.status === 409) setId(newEmailId());
-        else setSaveError(problem);
-      });
-    }, SAVE_DELAY_MS);
+    if (!unsaved || askingToSend) return undefined;
+    const timer = setTimeout(() => save().catch((problem) => {
+      if (problem.status !== 409) {
+        setSaveError(problem);
+        return;
+      }
+      // It was sent from another tab, or while we had lost contact.
+      setId((current) => (current === id ? newEmailId() : current));
+      setDialog((open) => (open?.name === 'send' ? null : open));
+      setNotice(ALREADY_SENT);
+    }), SAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [id, email, version, saved, unsaved]);
+  }, [id, email, saved, unsaved, askingToSend, save]);
+
+  // An id only ever goes out once. Saving first means that it can't change while
+  // the email is going out, so pressing again after losing contact is safe.
+  const send = async () => {
+    if (unsaved) await save();
+    return sendToEveryone(id, email);
+  };
 
   const test = async (to) => {
     const sent = await sendTest(to, email);
@@ -163,8 +182,8 @@ export default function Composer({ id: startId, initial, saved: startSaved, news
           </div>
           {notice && (
             <div className="flex items-start gap-2 p-3">
-              <div className="flex-1"><Notice tone="error">{notice}</Notice></div>
-              <button type="button" aria-label="Close message" onClick={() => setNotice('')} className="p-2 rounded text-slate-500 hover:text-slate-800"><X size={16} /></button>
+              <div className="flex-1"><Notice tone={notice.tone}>{notice.text}</Notice></div>
+              <button type="button" aria-label="Close message" onClick={() => setNotice(null)} className="p-2 rounded text-slate-500 hover:text-slate-800"><X size={16} /></button>
             </div>
           )}
           <div className="em-canvas" hidden={view !== 'write'}>
@@ -211,7 +230,7 @@ export default function Composer({ id: startId, initial, saved: startSaved, news
         />
       )}
       {dialog?.name === 'news' && <NewsDialog newsItems={newsItems} onClose={() => setDialog(null)} onChoose={(item) => { insertBlock(editor, { type: 'newsItem', attrs: { newsId: item.id } }); setDialog(null); }} />}
-      {dialog?.name === 'send' && <SendDialog id={id} email={email} news={news} tested={testedVersion === version} onClose={() => setDialog(null)} onSent={(result) => onSent(id, result)} />}
+      {askingToSend && <SendDialog email={email} news={news} tested={testedVersion === version} send={send} onClose={() => setDialog(null)} onSent={(result) => onSent(id, result)} />}
     </StudioContext.Provider>
   );
 }

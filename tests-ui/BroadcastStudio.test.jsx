@@ -18,6 +18,9 @@ const open = () => render(<BroadcastStudio newsItems={NEWS} adminEmail="me@nhs.n
 const press = (name) => userEvent.click(screen.getByRole('button', { name }));
 const start = async (starter) => { await press('New'); await press(starter); };
 const pictures = () => [...document.querySelectorAll('.em-picture img')];
+const alreadySent = () => Object.assign(new Error('This email has already been sent.'), { status: 409 });
+/** Longer than the pause before a change is saved. */
+const pause = () => new Promise((resolve) => { setTimeout(resolve, 1600); });
 const savedEmail = (heading, details) => ({
   id: `email-${heading}`, sentAt: null, updatedAt: '2026-10-09T09:30:00Z', targeted: null, sent: null, unsent: 0, ...details,
   email: { label: 'update', heading, subject: '', previewText: '', doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] }] } },
@@ -40,7 +43,7 @@ afterAll(() => {
 beforeEach(() => {
   api.listImages.mockResolvedValue([]);
   api.listEmails.mockResolvedValue([]);
-  api.saveDraft.mockResolvedValue({});
+  api.saveDraft.mockReset().mockResolvedValue({});
   api.countAudience.mockResolvedValue(212);
   api.sendTest.mockResolvedValue({ email: 'me@nhs.net' });
   api.uploadImage.mockResolvedValue({ id: 'a'.repeat(32), src: UPLOADED, width: 640, height: 320 });
@@ -85,6 +88,64 @@ describe('the email editor', () => {
     expect(screen.getByText('It couldn’t be delivered to b@nhs.net.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Send to the 1 who didn’t get it' })).toBeTruthy();
     expect(api.sendToTheRest).toHaveBeenLastCalledWith(api.sendToEveryone.mock.calls[0][0]);
+  });
+
+  it('saves the last change before sending, and nothing while the email is going out', async () => {
+    let finish;
+    api.sendToEveryone.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    open();
+    await start(/QOF Compass announcement/);
+    await press('Send to every subscriber');
+    await userEvent.click(await screen.findByRole('button', { name: 'Send to 212 subscribers' }));
+    await waitFor(() => expect(api.sendToEveryone).toHaveBeenCalledOnce());
+    expect(api.saveDraft).toHaveBeenCalledOnce();
+    // The server refuses to change an email that is going out.
+    api.saveDraft.mockRejectedValue(alreadySent());
+    await pause();
+    expect(api.saveDraft).toHaveBeenCalledOnce();
+    expect(api.saveDraft.mock.calls[0]).toEqual(api.sendToEveryone.mock.calls[0]);
+    finish({ sent: 212, failed: 0, remaining: 0, targeted: 212, failures: [] });
+    expect(await screen.findByText('Sent to 212 of 212 subscribers')).toBeTruthy();
+  });
+
+  it('asks for the same email to go out, not a new one, when sending is tried again', async () => {
+    api.sendToEveryone.mockRejectedValueOnce(new Error('We lost contact while sending.')).mockRejectedValue(alreadySent());
+    open();
+    await start(/QOF Compass announcement/);
+    await press('Send to every subscriber');
+    await userEvent.click(await screen.findByRole('button', { name: 'Send to 212 subscribers' }));
+    expect(await screen.findByText('We lost contact while sending.')).toBeTruthy();
+    await press('Keep editing');
+    api.saveDraft.mockRejectedValue(alreadySent());
+    await pause();
+    await press('Send to every subscriber');
+    await userEvent.click(await screen.findByRole('button', { name: 'Send to 212 subscribers' }));
+    expect(await screen.findByText('This email has already been sent.')).toBeTruthy();
+    const [first, second] = api.sendToEveryone.mock.calls.map(([id]) => id);
+    expect(second).toBe(first);
+  });
+
+  it('sends nothing if the last change can’t be saved', async () => {
+    api.saveDraft.mockRejectedValue(new Error('We couldn’t reach CAIP.'));
+    open();
+    await start(/QOF Compass announcement/);
+    await press('Send to every subscriber');
+    await userEvent.click(await screen.findByRole('button', { name: 'Send to 212 subscribers' }));
+    expect(await screen.findByText('We couldn’t reach CAIP.')).toBeTruthy();
+    expect(api.sendToEveryone).not.toHaveBeenCalled();
+  });
+
+  it('says so when an email that has been sent is changed, and keeps the changes as a new one', async () => {
+    api.saveDraft.mockRejectedValueOnce(alreadySent());
+    open();
+    fireEvent.change(screen.getByLabelText('Headline'), { target: { value: 'One more thing' } });
+    expect(await screen.findByText('This email has already been sent, so your changes are being kept as a new one.', {}, { timeout: 3000 })).toBeTruthy();
+    await waitFor(() => expect(api.saveDraft).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    const [refused, kept] = api.saveDraft.mock.calls;
+    expect(kept[0]).not.toBe(refused[0]);
+    expect(kept[1].heading).toBe('One more thing');
+    await press('Close message');
+    expect(screen.queryByText(/has already been sent/)).toBeNull();
   });
 
   it('keeps an email nobody was sent as a draft, and says why', async () => {

@@ -103,7 +103,7 @@
 .ap-form-row > .ap-field { flex: 1 1 220px; }
 .ap-form-row + .ap-table { margin-top: 14px; }
 .ap-check { display: flex; align-items: flex-start; gap: 9px; }
-.ap-check input { width: 17px; height: 17px; margin-top: 2px; accent-color: var(--accent); }
+.ap-check input { flex: none; width: 17px; height: 17px; margin-top: 2px; accent-color: var(--accent); }
 
 /* Messages and states */
 .ap-tone-info { --tone: var(--note); --tone-soft: var(--note-soft); }
