@@ -1,17 +1,16 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import QofCompass from '../src/components/qof/QofCompass';
 import { clearQofRepository } from '../src/data/qofRepository';
 import { isQofRoute, parseQofRoute, qofPath } from '../src/utils/qof/route';
+import { published } from '../tests/helpers/qofData';
 
 vi.mock('../src/firebase/config', () => ({ trackEvent: vi.fn(), db: null }));
 
 const today = new Date(2026, 9, 1);
 const serve = (override = () => null) => {
-  globalThis.fetch = vi.fn(async (url) => override(url) || new Response(readFileSync(resolve('public', url.slice(1)))));
+  globalThis.fetch = vi.fn(async (url) => override(url) || new Response(published(url)));
 };
 const realFetch = globalThis.fetch;
 

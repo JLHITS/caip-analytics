@@ -1,9 +1,8 @@
 /**
  * Compact, versioned storage contract for appointment trend counts.
  *
- * This module is deliberately browser-safe: the build-time preprocessor and the
- * runtime repository both import the same layouts, packer, decoder and hydrator.
- * Hashing and filesystem writes live under scripts/lib.
+ * This module is deliberately browser-safe: the importer (api/_lib/national) and
+ * the browser both use the same layouts, packer, decoder and hydrator.
  *
  * Records are keyed by ODS code. Additive source counts are retained so practice
  * and PCN rates can be recomputed without averaging percentages. The only stored

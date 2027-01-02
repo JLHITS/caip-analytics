@@ -1,7 +1,7 @@
 // Puts the made-up months in nationalMonths.js into a test database.
 
 import { parseDeprivation, parseQofYear } from '../../api/_lib/national/qof.js';
-import { refreshCurrentRelease } from '../../api/_lib/national/published.js';
+import { currentRelease, publishedJson, refreshCurrentRelease } from '../../api/_lib/national/published.js';
 import {
   importDeprivation, importMonth, importPopulation, importQofYear, publishRelease,
 } from '../../api/_lib/national/store.js';
@@ -30,7 +30,7 @@ export const importOne = (db, dataset, month, options) => importMonth(db, {
 
 /** Import every monthly dataset for a month, list sizes first. */
 export async function importAll(db, month, options) {
-  await importPopulation(db, { month, practices: populationPractices(), source: sampleSource('pop.csv'), importedBy });
+  await importPopulation(db, { month, practices: populationPractices(options), source: sampleSource('pop.csv'), importedBy });
   for (const dataset of Object.keys(MAKERS)) await importOne(db, dataset, month, options);
 }
 
@@ -58,11 +58,23 @@ export async function importYearlyData(db) {
   await importDeprivation(db, parseDeprivation('PRACTICE_CODE,IMD_SCORE\nA00001,33.52\nB00002,12.1\n'), { edition: 'imd2025' });
 }
 
-/** A database whose dashboards already show `months`, such as ['2026-05', '2026-06']. */
-export async function publishSampleData(db, months) {
+/**
+ * Import and publish `months`, such as ['2026-05', '2026-06'].
+ * `optionsFor(position)` may change what each month holds.
+ */
+export async function publishSampleData(db, months, optionsFor = () => undefined) {
   await importYearlyData(db);
-  for (const month of months) await importAll(db, month);
+  for (const [position, month] of months.entries()) await importAll(db, month, optionsFor(position));
   const release = await publishRelease(db, { throughMonth: months.at(-1), publishedBy: importedBy });
   await refreshCurrentRelease();
   return release;
+}
+
+/** Stands in for `fetch`: answers /data/ addresses from the published release. */
+export async function fetchPublished(url) {
+  const { pathname } = new URL(url);
+  const release = await currentRelease();
+  const dataset = /^\/data\/v2\/([a-z-]+)\/index\.json$/.exec(pathname)?.[1];
+  const value = dataset ? JSON.parse(release.indexes[dataset]) : await publishedJson(pathname).catch(() => null);
+  return Response.json(value, { status: value ? 200 : 404 });
 }

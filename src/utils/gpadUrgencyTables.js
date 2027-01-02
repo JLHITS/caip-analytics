@@ -16,7 +16,7 @@
  * fall back to computing it from the buckets, which reproduces it exactly.
  *
  * This module works on raw `sheet_to_json(sheet, { header: 1 })` row arrays so it can
- * be shared by the build-time preprocessor and the in-browser XLSX fallback parser.
+ * be shared by the importer (api/_lib/national) and the in-browser XLSX fallback parser.
  */
 
 const normalise = (cell) => String(cell ?? '').trim().toLowerCase().replace(/\s+/g, ' ');

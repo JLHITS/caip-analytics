@@ -1,7 +1,7 @@
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { brotliDecompressSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -9,12 +9,12 @@ import handler from '../api/national-data.js';
 import { publishedFile, refreshCurrentRelease } from '../api/_lib/national/published.js';
 import { parseQofYear } from '../api/_lib/national/qof.js';
 import {
-  importPopulation, listMonths, listReleases, publishRelease, readCurrentRelease, readSnapshot, restoreRelease,
+  importMonth, importPopulation, listMonths, listReleases, publishRelease, readCurrentRelease, readSnapshot, restoreRelease,
   saveWorkforceDefinitions,
 } from '../api/_lib/national/store.js';
-import { buildSnapshot, compressText } from '../api/_lib/national/files.js';
+import { buildSnapshot } from '../api/_lib/national/files.js';
 import { MAKERS, importAll, importOne, importYearlyData, importedBy } from './helpers/nationalData.js';
-import { SAMPLE_CODES, populationPractices, sampleSource } from './helpers/nationalMonths.js';
+import { SAMPLE_CODES, appointmentsMonth, populationPractices, sampleSource } from './helpers/nationalMonths.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
 
 let db;
@@ -138,6 +138,15 @@ test('importing a corrected month replaces it, and the old files stay for anyone
   assert.ok(await publishedFile(before.trend.url.replace('/data/', '')));
 });
 
+test('an appointments month with a whole table missing is refused', async () => {
+  const monthData = appointmentsMonth('June 2026');
+  [monthData.national, ...monthData.practices].forEach((record) => { record.bookingWait = null; });
+  await assert.rejects(
+    importMonth(db, { dataset: 'appointments', monthData, source: sampleSource('gpad.xlsx'), importedBy }),
+    /June 2026 appointments are missing: bookingWait/,
+  );
+});
+
 test('a month with a repeated practice is refused and changes nothing', async () => {
   const held = JSON.stringify(await readSnapshot(db, 'telephony', '2026-06'));
   await assert.rejects(importOne(db, 'telephony', '2026-06', { codes: ['A00001', 'A00001'] }), /duplicate ODS code/);
@@ -192,10 +201,9 @@ test('published data stays up when the database is down', async () => {
 });
 
 test('files over the cache item limit are split and joined again', async () => {
-  const text = JSON.stringify(Array.from({ length: 400_000 }, () => Math.random()));
-  const sha256 = createHash('sha256').update(text).digest('hex');
+  const content = randomBytes(2_500_000);
+  const sha256 = createHash('sha256').update(content).digest('hex');
   const path = `v2/telephony/snapshots/2026-06.${sha256.slice(0, 12)}.json`;
-  const content = await compressText(text.slice(0, 2_500_000).padEnd(text.length, ' '));
   await db.query(
     `INSERT INTO national.files (path, dataset, kind, sha256, bytes, brotli_bytes, content)
      VALUES ($1, 'telephony', 'snapshot', $2, 1, $3, decode($4, 'base64'))`,

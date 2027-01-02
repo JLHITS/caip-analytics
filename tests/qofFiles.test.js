@@ -1,18 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
-import {
-  buildQofDirectory, buildSimilarRates, deprivationDeciles, readQofReleases, summariseQofYear, verifyQofArtifacts,
-} from '../scripts/lib/qofArtifacts.js';
+import { buildQofDirectory, buildSimilarRates, deprivationDeciles, summariseQofYear } from '../api/_lib/national/qof.js';
 import {
   QOF_COHORT_KEYS, QOF_REGISTERS, hydratePracticeResults, hydratePracticeYear, packPracticeYear, validateQofDirectory, validateQofShard,
 } from '../src/data/qofDataSchema.js';
-import { directory, index, loadPractice } from './helpers/qofData.js';
+import { directory, index, loadPractice, published, releases } from './helpers/qofData.js';
 
-const at = (path) => fileURLToPath(new URL(path, import.meta.url));
-const releases = readQofReleases(at('../src/assets/qof'));
 const [previous, current] = releases;
 const near = (actual, expected, tolerance = 1e-9) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not ${expected}`);
 const makeYear = (listSize, registers = {}, extra = {}) => ({
@@ -24,9 +18,9 @@ const makeYear = (listSize, registers = {}, extra = {}) => ({
   ...extra,
 });
 
-test('the published files are complete, unaltered and within their size limits', () => {
-  const result = verifyQofArtifacts(at('../public/data'));
-  assert.deepEqual(result.errors, []);
+test('every file is valid, and the two newest years are shown', () => {
+  Object.values(index.shards).forEach(({ url }) => assert.deepEqual(validateQofShard(JSON.parse(published(url))), [], url));
+  assert.deepEqual(validateQofDirectory(JSON.parse(published(index.directory.url))), []);
   assert.deepEqual(index.years.map((year) => year.id), ['2024-25', '2025-26']);
 });
 
@@ -69,7 +63,7 @@ test('packing a year loses nothing and a damaged file is refused', () => {
   assert.deepEqual(restored.registers, source.registers);
   assert.equal(restored.pointsTotal, source.pointsTotal);
   const { url } = index.shards[directory.byCode?.get('A81001')?.shard ?? directory.practices.find((item) => item.odsCode === 'A81001').shard];
-  const shard = JSON.parse(readFileSync(at(`../public${url}`), 'utf8'));
+  const shard = JSON.parse(published(url));
   assert.deepEqual(validateQofShard(shard), []);
   assert.equal(hydratePracticeResults(shard, 'Z99999'), null);
   const damaged = structuredClone(shard);
@@ -98,7 +92,7 @@ test('similar practices are the closest ones, never the practice itself', () => 
 });
 
 test('decile 1 is the most deprived tenth', () => {
-  const deciles = deprivationDeciles(Array.from({ length: 20 }, (_, position) => ({ PRACTICE_CODE: `P${position}`, IMD_SCORE: String(position) })));
+  const deciles = deprivationDeciles(Array.from({ length: 20 }, (_, position) => [`P${position}`, position]));
   assert.equal(deciles.get('P19'), 1);
   assert.equal(deciles.get('P0'), 10);
 });

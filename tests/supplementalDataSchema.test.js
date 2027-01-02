@@ -1,15 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import {
   buildOnlineConsultationsSnapshot,
@@ -25,19 +15,6 @@ import {
   validateTelephonyTrendArtifact,
   validateWorkforceSnapshot,
 } from '../src/data/supplementalDataSchema.js';
-import {
-  abortSupplementalArtifactBuild,
-  createOnlineConsultationsArtifactBuild,
-  createTelephonyArtifactBuild,
-  createWorkforceArtifactBuild,
-  finalizeOnlineConsultationsArtifactBuild,
-  finalizeTelephonyArtifactBuild,
-  finalizeWorkforceArtifactBuild,
-  stageOnlineConsultationsMonth,
-  stageTelephonyMonth,
-  stageWorkforceMonth,
-  verifySupplementalArtifacts,
-} from '../scripts/lib/supplementalArtifacts.js';
 
 const telephonyPractice = ({
   odsCode,
@@ -356,100 +333,4 @@ test('workforce client snapshots remove repeated source metadata without losing 
   assert.equal(practice.workforce.records[1].headcount, null);
   assert.deepEqual(practice.workforce.totals, source.practices[1].workforce.totals);
   assert.ok(source.practices[0].workforce.records[0].sourceFields);
-});
-
-test('supplemental publisher writes hashed per-month files and atomically merges indexes', () => {
-  const temporaryRoot = mkdtempSync(join(tmpdir(), 'caip-supplemental-artifacts-'));
-  const outputDirectory = join(temporaryRoot, 'data');
-  const v2Directory = join(outputDirectory, 'v2');
-  mkdirSync(v2Directory, { recursive: true });
-  writeFileSync(join(v2Directory, 'manifest.json'), JSON.stringify({
-    schema: 'caip.app/national-data-manifest',
-    version: 1,
-    apiContractVersion: 1,
-    generatedAt: '2026-08-01T00:00:00.000Z',
-    datasets: { appointments: { index: '/data/v2/appointments/index.json' } },
-  }), 'utf8');
-
-  try {
-    const telephonyBuild = createTelephonyArtifactBuild(outputDirectory);
-    stageTelephonyMonth(telephonyBuild, {
-      monthData: makeTelephonyMonth('June 2026'),
-      populationByOds: { A00001: 1000 },
-    });
-    stageTelephonyMonth(telephonyBuild, {
-      monthData: makeTelephonyMonth('May 2026'),
-      populationByOds: { A00001: 1000 },
-    });
-    const telephonyResult = finalizeTelephonyArtifactBuild(telephonyBuild, {
-      generatedAt: '2026-08-02T12:00:00.000Z',
-    });
-
-    const onlineConsultationsBuild = createOnlineConsultationsArtifactBuild(outputDirectory);
-    stageOnlineConsultationsMonth(onlineConsultationsBuild, {
-      monthData: makeOnlineConsultationsMonth('June 2026'),
-    });
-    finalizeOnlineConsultationsArtifactBuild(onlineConsultationsBuild, {
-      generatedAt: '2026-08-02T12:00:00.000Z',
-    });
-
-    const workforceBuild = createWorkforceArtifactBuild(outputDirectory);
-    stageWorkforceMonth(workforceBuild, { monthData: makeWorkforceMonth('June 2026') });
-    finalizeWorkforceArtifactBuild(workforceBuild, {
-      generatedAt: '2026-08-02T12:00:00.000Z',
-    });
-
-    assert.deepEqual(
-      telephonyResult.index.months.map((entry) => entry.id),
-      ['2026-05', '2026-06'],
-    );
-    assert.equal(telephonyResult.index.latest, '2026-06');
-    assert.equal(telephonyResult.index.months[1].national.callbackMadePct, 0.8);
-    telephonyResult.index.months.forEach((entry) => {
-      assert.match(entry.snapshot.url, /\/snapshots\/\d{4}-\d{2}\.[a-f0-9]{12}\.json$/);
-      assert.match(entry.trend.url, /\/trends\/\d{4}-\d{2}\.[a-f0-9]{12}\.json$/);
-    });
-
-    const manifest = JSON.parse(readFileSync(join(v2Directory, 'manifest.json'), 'utf8'));
-    assert.deepEqual(Object.keys(manifest.datasets).sort(), [
-      'appointments',
-      'online-consultations',
-      'telephony',
-      'workforce',
-    ]);
-    assert.equal(manifest.datasets.telephony.latest, '2026-06');
-    assert.equal(manifest.datasets.workforce.trendSchema, undefined);
-
-    const verification = verifySupplementalArtifacts(outputDirectory);
-    assert.deepEqual(verification.errors, []);
-
-    const incompleteBuild = createTelephonyArtifactBuild(outputDirectory);
-    stageTelephonyMonth(incompleteBuild, {
-      monthData: makeTelephonyMonth('June 2026'),
-      populationByOds: { A00001: 1000 },
-    });
-    assert.throws(
-      () => finalizeTelephonyArtifactBuild(incompleteBuild),
-      /would remove historical month\(s\): 2026-05/,
-    );
-    abortSupplementalArtifactBuild(incompleteBuild);
-
-    const telephonyIndexPath = join(v2Directory, 'telephony', 'index.json');
-    const invalidIndex = JSON.parse(readFileSync(telephonyIndexPath, 'utf8'));
-    invalidIndex.apiContractVersion = 99;
-    invalidIndex.storageSchemas.snapshot.id = 'caip.app/wrong-snapshot';
-    writeFileSync(telephonyIndexPath, JSON.stringify(invalidIndex), 'utf8');
-    const invalidManifest = JSON.parse(readFileSync(join(v2Directory, 'manifest.json'), 'utf8'));
-    invalidManifest.version = 99;
-    writeFileSync(join(v2Directory, 'manifest.json'), JSON.stringify(invalidManifest), 'utf8');
-    const invalidVerification = verifySupplementalArtifacts(outputDirectory);
-    assert.ok(invalidVerification.errors.some((error) => error.includes('API contract version is invalid')));
-    assert.ok(invalidVerification.errors.some((error) => error.includes('snapshot storage schema is invalid')));
-    assert.ok(invalidVerification.errors.some((error) => error.includes('Root manifest version is invalid')));
-    assert.equal(existsSync(join(outputDirectory, 'telephony.json')), false);
-    assert.equal(existsSync(join(outputDirectory, 'online-consultations.json')), false);
-    assert.equal(existsSync(join(outputDirectory, 'workforce.json')), false);
-  } finally {
-    rmSync(temporaryRoot, { recursive: true, force: true });
-  }
 });

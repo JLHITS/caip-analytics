@@ -1,15 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 
 import {
   APPOINTMENT_TREND_LAYOUTS,
@@ -22,14 +12,6 @@ import {
 import { calculatePracticeMetrics } from '../src/utils/demandCapacityMetrics.js';
 import { summariseUrgencyWait } from '../src/utils/gpadUrgencyTables.js';
 import { aggregateAppointmentRecord } from '../src/utils/pcnAggregation.js';
-import {
-  abortAppointmentTrendBuild,
-  createAppointmentTrendBuild,
-  finalizeAppointmentTrendBuild,
-  stageAppointmentTrendMonth,
-  verifyAppointmentTrendArtifacts,
-} from '../scripts/lib/appointmentTrendArtifacts.js';
-import { sha256Hex } from '../scripts/lib/artifactWriter.js';
 
 const WAIT_COUNTS = Object.freeze({
   sameDay: 20,
@@ -191,102 +173,4 @@ test('PCN pooled appointment metrics are identical after compact hydration', () 
   const fullAggregate = aggregateAppointmentRecord(month.practices, meta);
   const hydratedAggregate = aggregateAppointmentRecord(hydratedMembers, meta);
   assert.deepEqual(hydratedAggregate, fullAggregate);
-});
-
-test('publisher rejects appointment months missing a core metric block', () => {
-  const temporaryRoot = mkdtempSync(join(tmpdir(), 'caip-appointment-core-blocks-'));
-  const build = createAppointmentTrendBuild(join(temporaryRoot, 'data'));
-  const month = makeMonth('June 2026');
-  month.practices.forEach((practice) => {
-    practice.bookingWait = null;
-  });
-
-  try {
-    assert.throws(
-      () => stageAppointmentTrendMonth(build, {
-        monthData: month,
-        snapshotUrl: '/data/appointments/June_2026.json',
-        snapshotSerialized: JSON.stringify(month),
-      }),
-      /missing core appointment data: bookingWait/,
-    );
-  } finally {
-    abortAppointmentTrendBuild(build);
-    rmSync(temporaryRoot, { recursive: true, force: true });
-  }
-});
-
-test('publisher writes hashed slices before a manifest/index pair that verifies from disk', () => {
-  const temporaryRoot = mkdtempSync(join(tmpdir(), 'caip-appointment-trends-'));
-  const outputDirectory = join(temporaryRoot, 'data');
-  const snapshotDirectory = join(outputDirectory, 'appointments');
-  mkdirSync(snapshotDirectory, { recursive: true });
-
-  try {
-    const months = [
-      makeMonth('January 2025', { urgency: false }),
-      makeMonth('June 2026'),
-    ];
-    const build = createAppointmentTrendBuild(outputDirectory);
-
-    for (const month of months) {
-      const snapshotSerialized = JSON.stringify(month);
-      const snapshotFile = `${month.dataMonth.replace(' ', '_')}.json`;
-      writeFileSync(join(snapshotDirectory, snapshotFile), snapshotSerialized, 'utf8');
-      stageAppointmentTrendMonth(build, {
-        monthData: month,
-        snapshotUrl: `/data/appointments/${snapshotFile}`,
-        snapshotSerialized,
-      });
-    }
-
-    const { index, manifest } = finalizeAppointmentTrendBuild(build, {
-      generatedAt: '2026-08-02T12:00:00.000Z',
-    });
-    assert.deepEqual(index.months.map((entry) => entry.id), ['2025-01', '2026-06']);
-    assert.equal(index.latest, '2026-06');
-    index.months.forEach((entry) => {
-      assert.match(entry.snapshot.url, new RegExp(
-        `/data/v2/appointments/snapshots/${entry.id}\\.[a-f0-9]{12}\\.json$`,
-      ));
-      assert.match(entry.trend.url, new RegExp(`${entry.id}\\.[a-f0-9]{12}\\.json$`));
-      assert.equal(existsSync(join(
-        outputDirectory,
-        ...entry.trend.url.replace('/data/', '').split('/'),
-      )), true);
-    });
-
-    const indexSerialized = readFileSync(
-      join(outputDirectory, 'v2', 'appointments', 'index.json'),
-      'utf8',
-    );
-    assert.equal(manifest.datasets.appointments.indexSha256, sha256Hex(indexSerialized));
-    assert.deepEqual(verifyAppointmentTrendArtifacts(outputDirectory).errors, []);
-
-    const incompleteBuild = createAppointmentTrendBuild(outputDirectory);
-    const latestMonth = months.at(-1);
-    stageAppointmentTrendMonth(incompleteBuild, {
-      monthData: latestMonth,
-      snapshotUrl: '/data/appointments/June_2026.json',
-      snapshotSerialized: JSON.stringify(latestMonth),
-    });
-    assert.throws(
-      () => finalizeAppointmentTrendBuild(incompleteBuild),
-      /would remove historical month\(s\): 2025-01/,
-    );
-    abortAppointmentTrendBuild(incompleteBuild);
-
-    // The verifier checks immutable file hashes, byte counts and source parity.
-    const firstTrendPath = join(
-      outputDirectory,
-      ...index.months[0].trend.url.replace('/data/', '').split('/'),
-    );
-    writeFileSync(firstTrendPath, `${readFileSync(firstTrendPath, 'utf8')} `, 'utf8');
-    assert.ok(
-      verifyAppointmentTrendArtifacts(outputDirectory).errors
-        .some((error) => error.includes('SHA-256 differs from index')),
-    );
-  } finally {
-    rmSync(temporaryRoot, { recursive: true, force: true });
-  }
 });

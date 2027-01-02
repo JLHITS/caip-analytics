@@ -3,29 +3,25 @@
  * without actually running the AI
  */
 
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import process from 'node:process';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
+const ORIGIN = process.env.CAIP_DATA_ORIGIN || 'https://caip.app';
 const PRACTICE_ODS = 'C82040';
 const MONTH = 'December 2025';
 
-const loadIndexedSnapshot = (dataset, month) => {
-  const index = JSON.parse(fs.readFileSync(
-    path.join(__dirname, `../public/data/v2/${dataset}/index.json`),
-    'utf-8',
-  ));
+const readJson = async (path) => {
+  const response = await fetch(`${ORIGIN}${path}`);
+  if (!response.ok) throw new Error(`${ORIGIN}${path} answered ${response.status}`);
+  return response.json();
+};
+
+const loadIndexedSnapshot = async (dataset, month) => {
+  const index = await readJson(`/data/v2/${dataset}/index.json`);
   const entry = index.months.find((candidate) => candidate.label === month);
   if (!entry?.snapshot?.url) {
     throw new Error(`${dataset} has no published snapshot for ${month}`);
   }
-  return JSON.parse(fs.readFileSync(
-    path.join(__dirname, '../public', entry.snapshot.url.replace(/^\//, '')),
-    'utf-8',
-  ));
+  return readJson(entry.snapshot.url);
 };
 
 console.log(`\n${'='.repeat(80)}`);
@@ -33,10 +29,10 @@ console.log(`CAIP METRICS TEST FOR PRACTICE ${PRACTICE_ODS} - ${MONTH}`);
 console.log(`${'='.repeat(80)}\n`);
 
 // Load appointment data
-const apptData = loadIndexedSnapshot('appointments', MONTH);
-const telMonth = loadIndexedSnapshot('telephony', MONTH);
-const ocMonth = loadIndexedSnapshot('online-consultations', MONTH);
-const workforceData = loadIndexedSnapshot('workforce', MONTH);
+const apptData = await loadIndexedSnapshot('appointments', MONTH);
+const telMonth = await loadIndexedSnapshot('telephony', MONTH);
+const ocMonth = await loadIndexedSnapshot('online-consultations', MONTH);
+const workforceData = await loadIndexedSnapshot('workforce', MONTH);
 
 // Find practice in appointment data
 const practice = apptData.practices.find(p => p.odsCode === PRACTICE_ODS);
@@ -74,7 +70,7 @@ console.log();
 // Calculate metrics
 const listSize = practice.listSize || 10000;
 
-// Appointment metrics (using correct field names from preprocessing)
+// Appointment metrics (using the field names in the published files)
 const gpAppts = practice.staffBreakdown?.gpAppointments || 0;
 const otherAppts = practice.staffBreakdown?.otherStaffAppointments || 0;
 const totalAppts = practice.totalAppointments || 0;
