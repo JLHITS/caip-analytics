@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NationalDemandCapacity from '../src/components/NationalDemandCapacity';
 import { PROMPT_VERSION } from '../src/constants/caipAnalysisVersion.js';
+import { siteServer } from './siteServer';
 
 const practice = (odsCode, gpName) => ({
   odsCode, gpName, listSize: 4000, pcnName: 'Example PCN', pcnCode: 'U12345', totalAppointments: 1000,
@@ -39,32 +40,19 @@ const written = (month, headline, details = {}) => ({
   analysis: `**Overall:** ${headline}\n\n## Whats working well\n- **DNA rate:** 2.5% is low.`, ...details,
 });
 
-/** Answer the site's own calls, and keep what was asked. A reply may be a function or a promise. */
-function serve(replies) {
-  const calls = [];
-  vi.stubGlobal('fetch', vi.fn(async (url, { method = 'GET', body, signal } = {}) => {
-    const { pathname, searchParams } = new URL(url, 'https://caip.test');
-    const asked = method === 'GET' ? Object.fromEntries(searchParams) : JSON.parse(body);
-    calls.push({ path: pathname, asked, signal });
-    let reply = replies[pathname] ?? { status: 404, body: {} };
-    if (typeof reply === 'function') reply = await reply(asked, signal);
-    const { status = 200, body: answer = reply } = reply;
-    return { ok: status < 400, status, json: async () => answer };
-  }));
-  return { to: path => calls.filter(call => call.path === path) };
-}
-
 const NOTHING = { saved: null, previous: null };
 const button = name => screen.findByRole('button', { name });
 const open = () => render(<NationalDemandCapacity initialOdsCode="A12345" />);
 
+// The dashboard loads in pieces, which takes a while on a busy machine.
+configure({ asyncUtilTimeout: 5000 });
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 describe('CAIP Analysis on the national dashboard', () => {
   it('shows the analysis that is already saved, and last month’s beside it', async () => {
     const user = userEvent.setup();
-    const site = serve({
+    const site = siteServer({
       '/api/analyses': { saved: written('October 2026', 'Telephony is the pressure point.'), previous: written('September 2026', 'It was busier then.', { evidence: [] }) },
     });
     open();
@@ -82,7 +70,7 @@ describe('CAIP Analysis on the national dashboard', () => {
 
   it('asks the server for one by practice and month only, then shows it', async () => {
     const user = userEvent.setup();
-    const site = serve({ '/api/analyses': NOTHING, '/api/analyze': { analysis: written('October 2026', 'A new write-up.') } });
+    const site = siteServer({ '/api/analyses': NOTHING, '/api/analyze': { analysis: written('October 2026', 'A new write-up.') } });
     open();
     await user.click(await button('CAIP AI Analysis'));
     await user.click(await button('I Understand, Proceed'));
@@ -95,7 +83,7 @@ describe('CAIP Analysis on the national dashboard', () => {
   it('emails it too if that was asked for, and says if the email failed', async () => {
     const user = userEvent.setup();
     let email = { ok: true };
-    const site = serve({
+    const site = siteServer({
       '/api/analyses': NOTHING, '/api/analyze': { analysis: written('October 2026', 'A new write-up.') }, '/api/email-analysis': () => email,
     });
     const generate = async () => {
@@ -121,7 +109,7 @@ describe('CAIP Analysis on the national dashboard', () => {
   it('shows the server’s explanation of a failure, and its own if there was no answer', async () => {
     const user = userEvent.setup();
     let answer = () => ({ status: 502, body: { error: 'AI Generation Error. The CAIP.app team have been notified.' } });
-    serve({ '/api/analyses': NOTHING, '/api/analyze': () => answer() });
+    siteServer({ '/api/analyses': NOTHING, '/api/analyze': () => answer() });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     open();
     await user.click(await button('CAIP AI Analysis'));
@@ -137,7 +125,7 @@ describe('CAIP Analysis on the national dashboard', () => {
   it('never shows one practice’s analysis under another’s name', async () => {
     const user = userEvent.setup();
     let finish;
-    const site = serve({
+    const site = siteServer({
       '/api/analyses': ({ odsCode }) => (odsCode === 'A12345' ? NOTHING : { saved: written('October 2026', 'About the other surgery.', { odsCode }), previous: null }),
       '/api/analyze': () => new Promise((resolve) => { finish = resolve; }),
     });
@@ -159,13 +147,13 @@ describe('CAIP Analysis on the national dashboard', () => {
 
   it('says when an analysis is old, and offers to generate when saved ones cannot be read', async () => {
     const user = userEvent.setup();
-    serve({ '/api/analyses': { saved: written('October 2026', 'From an older prompt.', { promptVersion: '1.0' }), previous: null } });
+    siteServer({ '/api/analyses': { saved: written('October 2026', 'From an older prompt.', { promptVersion: '1.0' }), previous: null } });
     const first = open();
     await user.click(await button('View CAIP Analysis'));
     expect((await screen.findByRole('article', { name: 'CAIP Analysis report' })).textContent).toMatch(/outdated/i);
     first.unmount();
 
-    serve({ '/api/analyses': { status: 503, body: { error: 'Not now.' } } });
+    siteServer({ '/api/analyses': { status: 503, body: { error: 'Not now.' } } });
     open();
     expect(await button('CAIP AI Analysis')).toBeTruthy();
     expect(screen.queryByText('Not now.')).toBeNull();

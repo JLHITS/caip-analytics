@@ -225,7 +225,7 @@ export async function moveJob(db, job, changes) {
   return rows[0];
 }
 
-/** Every job in a run for the admin portal, with how many emails each led to. */
+/** Every job in a run for the admin portal, with how many emails each led to. Those that failed come first. */
 export async function jobsInFull(db, runId) {
   const { rows } = await db.query(`
     SELECT ${SUMMARY}, coalesce(emails.sent, 0) AS "emailsSent", coalesce(emails.failed, 0) AS "emailsFailed"
@@ -235,7 +235,7 @@ export async function jobsInFull(db, runId) {
       FROM app.analysis_emails AS email JOIN app.analysis_subscriptions ON id = subscription_id
       WHERE email.run_id = $1 GROUP BY ods_code
     ) AS emails ON practice = ods_code
-    WHERE run_id = $1 ORDER BY practice_name, ods_code
+    WHERE run_id = $1 ORDER BY status <> 'failed', practice_name, ods_code
   `, [runId]);
   return rows;
 }
