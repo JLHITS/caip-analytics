@@ -8,6 +8,7 @@ const over = /\b(?:over|older than)\s+(\d{1,3})s?\b/i;
 const lastYear = /\blast year\b/i;
 
 const questions = {
+  events: about => 'How many matching records' + (about ? ' for ' + quote(about) : '') + ' do you mean? For example, exactly one event, at least two events, or the first ever. Include the period for each.',
   population: about => about
     ? `What should I look for in the record for ${quote(about)}? For example, a condition, a register, an age range or a test result.`
     : 'Which patients should the report find? For example, everyone on the diabetes register, or women aged 50 to 70.',
@@ -72,6 +73,7 @@ export const question = (key, about, role) => questions[key](about || null, role
 
 // What the planner is told about each question it may choose.
 export const asks = {
+  events: 'the required number of matching events or count window is unclear',
   population: 'who to find is too vague to turn into criteria',
   register: 'a named condition could mean its QOF register, unresolved diagnosis or ever diagnosed',
   age: 'an age limit is unclear',

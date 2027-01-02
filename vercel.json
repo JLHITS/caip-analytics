@@ -23,6 +23,8 @@
     "api/email-analysis.js": { "maxDuration": 60 },
     "api/data-release-tick.js": { "maxDuration": 300 },
     "api/health-tick.js": { "maxDuration": 120 },
+    "api/clinical-tick.js": { "maxDuration": 180, "includeFiles": "api/_lib/reportMaker/builder/references/**" },
+    "api/admin/clinical-knowledge.js": { "maxDuration": 150, "includeFiles": "{api/_lib/reportMaker/**,node_modules/pyodide/*}" },
     "api/admin/database.js": { "maxDuration": 120 },
     "api/admin/national-data.js": { "maxDuration": 300 },
     "api/admin/national-data-file.js": { "maxDuration": 300 },
@@ -32,7 +34,8 @@
   "crons": [
     { "path": "/api/caip-scheduler-tick", "schedule": "*/15 * * * *" },
     { "path": "/api/data-release-tick", "schedule": "*/10 * * * *" },
-    { "path": "/api/health-tick", "schedule": "*/30 * * * *" }
+    { "path": "/api/health-tick", "schedule": "*/30 * * * *" },
+    { "path": "/api/clinical-tick", "schedule": "20 3,15 * * *" }
   ],
   "headers": [
     {

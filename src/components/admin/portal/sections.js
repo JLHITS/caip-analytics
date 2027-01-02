@@ -3,7 +3,7 @@
 
 import { lazy } from 'react';
 import {
-  Activity, Building2, CalendarClock, Database, FileCode2, Gamepad2, History, LayoutDashboard,
+  Activity, BookOpenCheck, Building2, CalendarClock, Database, FileCode2, Gamepad2, History, LayoutDashboard,
   Mail, MailCheck, Megaphone, MonitorPlay, PenLine, Sparkles, Star, Users,
 } from 'lucide-react';
 
@@ -44,6 +44,7 @@ export const GROUPS = [
     label: 'Tools',
     sections: [
       { path: 'systmone', label: 'SystmOne tools', icon: FileCode2, page: lazy(() => import('../sections/SystmOneTools')) },
+      { path: 'clinical-knowledge', label: 'Clinical knowledge', icon: BookOpenCheck, page: lazy(() => import('../sections/ClinicalKnowledge')) },
       { path: 'surgeryscreen', label: 'SurgeryScreen', icon: MonitorPlay, page: lazy(() => import('../sections/SurgeryScreen')) },
     ],
   },

@@ -29,6 +29,7 @@ const OPEN_PATHS = new Set([
   '/api/caip-scheduler-tick',
   '/api/data-release-tick',
   '/api/health-tick',
+  '/api/clinical-tick',
   '/api/email-image',
   '/api/unsubscribe',
   '/favicon.ico',

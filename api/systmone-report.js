@@ -1,6 +1,12 @@
+import { getDb } from './_lib/db/client.js';
+import { clinicalReport, needsClinical } from './_lib/clinical/report.js';
+import { ClinicalError } from './_lib/clinical/rules.js';
+import { activity } from './_lib/clinical/store.js';
+import { estimateUsage } from './_lib/reportMaker/cost.js';
+import { statedCounts, invitationMention, isInvitation } from './_lib/reportMaker/events.js';
 import process from 'node:process';
 import { requireAdmin } from './_lib/auth/guards.js';
-import { decisionSchema, MODEL, modelRequest, requestSchema, variantRequest } from './_lib/reportMaker/planner.js';
+import { clusters, decisionSchema, MODEL, modelRequest, requestSchema, variantRequest } from './_lib/reportMaker/planner.js';
 import { firstQuestion, fromRequest, question } from './_lib/reportMaker/questions.js';
 import {
   TermError, createDictionary, termLookup, phrase, searchTerms, resolvePick, signReview, readReview,
@@ -18,15 +24,7 @@ const declines = {
 const unavailable = 'The report service could not finish. Please try again shortly.';
 const tooComplex = 'I couldn’t verify the complete report. Try a smaller search with explicit criteria. No file was released.';
 
-// Standard short context USD/M, plus the 30 Dec 2026 Bank of England rate.
-// Output includes reasoning. Never log requests, account details or generated files.
-export function estimateUsage(usage) {
-  const { input_tokens: input, output_tokens: output } = usage ?? {};
-  if (![input, output].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
-  const cached = Math.min(input, Math.max(0, usage.input_tokens_details?.cached_tokens || 0));
-  const usd = ((input - cached) * 2 + cached * 0.10 + output * 10) / 1_000_000;
-  return { model: MODEL, input, output, cached, gbp: usd / 1.2733 };
-}
+export { estimateUsage };
 
 // Per-instance burst protection. requireAdmin checks the current session and role.
 const bursts = new Map();
@@ -50,12 +48,12 @@ function reviewGroups(decision, lookups, input) {
   return [...groups.values()].map(group => {
     const { role, terms } = group;
     const either = role === 'exclude' || decision.allOf.some(any => terms.every(t => any.includes(t)));
-    return { ...group, detail: [...new Set(terms.map(t => t.which + ' matching code' + describeWindow(t, input)))].join(either ? ', or ' : ', and also ') };
+    return { ...group, detail: [...new Set(terms.map(t => (t.count ? t.count.op + ' ' + t.count.n : t.which) + ' matching code' + describeWindow(t, input)))].join(either ? ', or ' : ', and also ') };
   });
 }
 
 export function createReportHandler({ authenticate = requireAdmin, fetchImpl = fetch, env = process.env,
-  build = buildHandover, lists = createLists(), dictionary = createDictionary(), allow = admit, logger = console } = {}) {
+  database, build = buildHandover, lists = createLists(), dictionary = createDictionary(), allow = admit, logger = console } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'private, no-store');
     const error = (status, message, usage) => res.status(status).json({ error: message, usage });
@@ -72,6 +70,11 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
     const lookupError = err => err instanceof ListError
       ? error(422, err.message)
       : error(503, 'OpenCodelists could not be reached or verified. Retry shortly. No list was applied.');
+    const track = async (event, usage) => {
+      if (!database) return;
+      try { await activity(database(), event, '', usage?.gbp || 0); }
+      catch { logger.error('Report totals unavailable'); }
+    };
     const key = env.OPENAI_KEY || env.OPENAI_API_KEY;
     const termFailure = err => error(err instanceof TermError ? 422 : 503,
       err instanceof TermError ? err.message : 'Individual codes could not be checked. Please retry.');
@@ -92,6 +95,7 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
             if (response.ok) {
               const data = await response.json();
               usage = estimateUsage(data.usage);
+              await track('Dictionary suggestions', usage);
               const message = data.output?.flatMap(i => i.content || []).find(p => p.type === 'output_text');
               if (data.status === 'completed' && message) {
                 const choices = JSON.parse(message.text)?.variants;
@@ -136,11 +140,25 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
     if (parsed.data.unit === 'practice' && env.VERCEL_ENV === 'production' && !source?.trim()) {
       return error(503, 'The practice import environment is not configured. Please contact the CAIP administrator.');
     }
-    if (!key) return error(503, 'The CAIP OpenAI connection is unavailable.');
+    if (!key && !env.REPORT_REVIEW_SECRET) return error(503, 'The CAIP OpenAI connection is unavailable.');
     if (!allow(admin.id)) return error(429, 'Please wait a minute before requesting another report.');
 
-    const { confirm, ...request } = parsed.data;
+    const { confirm, clinical, ...request } = parsed.data;
     const signingKey = env.REPORT_REVIEW_SECRET || key;
+    const input = request.turns.map(t => t.text).join('\n');
+    if (needsClinical(input) || clinical) {
+      if (!database || confirm || !needsClinical(input)) return error(422, 'Clinical review is required for this request.');
+      try {
+        const output = await clinicalReport({ db: database(), admin, request, choice: clinical, signingKey, build, source });
+        return res.status(200).json(output);
+      } catch (err) {
+        if (err instanceof TermError) return termFailure(err);
+        if (err instanceof ClinicalError) return error(err.status, err.message);
+        logger.error('Clinical review unavailable');
+        return error(503,'Clinical review could not be completed. No file was released.');
+      }
+    }
+    if (!key) return error(503, 'The CAIP OpenAI connection is unavailable.');
     const resolve = async (choice, name, role) =>
       resolvePick(choice.placeholder ? null : await dictionary(), choice, name, role);
     let attached;
@@ -171,6 +189,7 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
         }
         const data = await response.json();
         usage = estimateUsage(data.usage);
+        await track('Planner requests', usage);
         if (usage) logger.info?.('Report planner token usage', usage);
         stage = 'validate';
         if (data.status !== 'completed') return error(502, tooComplex, usage);
@@ -181,15 +200,30 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
         decision = decisionSchema.parse(JSON.parse(messages[0].text)).decision;
       }
       if (decision.decline) {
+        if (decision.decline === 'unsupported') await track('Unsupported reports');
         logger.info?.('Report declined', { reason: decision.decline });
         return error(422, declines[decision.decline], usage);
       }
-      const input = request.turns.map(t => t.text).join('\n');
       if (decision.ask) {
         const about = decision.about?.trim();
         return clarify(decision.ask, about && fromRequest(about, input) && !inputWarning(about) ? about : null, usage);
       }
-      const lookups = [...decision.allOf.flat(), ...decision.excludeAny].filter(t => t.lookup);
+      // Keep the original structured shape in the signed review ticket.
+      const original = decision;
+      const unpack = t => t.event ? { ...t.event, count: t.count } : t;
+      decision = { ...original, allOf: original.allOf.map(group => group.map(unpack)), excludeAny: original.excludeAny.map(unpack) };
+      const criteria = [...decision.allOf.flat(), ...decision.excludeAny];
+      const invitation = invitationMention(input);
+      const requested = statedCounts(input);
+      const invitationCriteria = criteria.filter(t => {
+        if (t.code) return isInvitation(clusters.get(t.code)?.description);
+        if (t.lookup) return invitationMention(t.lookup);
+        return t.list && attached?.terms?.length && attached.terms.every(([, term]) => isInvitation(term));
+      });
+      if (invitation && (!invitationCriteria.length ||
+          (requested.length === 1 && !invitationCriteria.some(t => t.count)))) return clarify('events', null, usage);
+      if (requested.some(c => !criteria.some(t => t.count?.op === c.op && t.count.n === c.n))) return clarify('events', null, usage);
+      const lookups = criteria.filter(t => t.lookup);
       if (lookups.some(t => !phrase.safeParse(t.lookup).success || !fromRequest(t.lookup, input))) return clarify('cluster', null, usage);
       const groups = reviewGroups(decision, lookups, input);
       if (lookups.length && !confirm) {
@@ -200,17 +234,25 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
         }
         const items = groups.map(({ name, role, detail, terms }) => ({
           name, role, detail,
+          ...(terms.some(t => t.count || invitationCriteria.includes(t)) ? { requireCodes: true } : {}),
           results: index ? searchTerms(index, name, [...new Set(terms.flatMap(t => t.variants))]) : null,
         }));
         // Search suggestions never need to travel in the confirmation ticket.
-        for (const term of lookups) term.variants = [];
+        for (const t of [...original.allOf.flat(), ...original.excludeAny]) if ((t.event || t).lookup) (t.event || t).variants = [];
         logger.info?.('Report code review', { count: items.length, available: !!index });
-        return res.status(200).json({ review: { ticket: signReview(signingKey, admin.id, request, decision), items }, usage });
+        return res.status(200).json({ review: { ticket: signReview(signingKey, admin.id, request, original), items }, usage });
       }
       if (confirm && groups.length !== confirm.picks.length) return error(400, 'Review every code group before building.');
       const selections = new Map();
       for (const [i, { name, role, terms }] of groups.entries()) {
-        for (const term of terms) selections.set(term, await resolve(confirm.picks[i], name, role));
+        for (const term of terms) {
+          const selection = await resolve(confirm.picks[i], name, role);
+          if (term.count && selection.placeholder) return error(422, 'Select the exact codes to count.');
+          if (invitationCriteria.includes(term) && (!selection.terms?.length || selection.terms.some(([,s])=>!isInvitation(s)))) {
+            return error(422,'Choose only recorded invitations. Remove diagnoses, doses, non-response and refusal entries.');
+          }
+          selections.set(term, selection);
+        }
       }
       const { plan, filename, completion } = makePlan(decision, request, attached, selections);
       stage = 'build';
@@ -237,4 +279,4 @@ export function createReportHandler({ authenticate = requireAdmin, fetchImpl = f
   };
 }
 
-export default createReportHandler();
+export default createReportHandler({ database: getDb });

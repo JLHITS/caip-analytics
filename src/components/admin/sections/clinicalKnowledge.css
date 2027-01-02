@@ -1,0 +1,174 @@
+.ck-admin,
+.ck-stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.ck-admin {
+  color: #354860;
+}
+.ck-admin .ck-stack {
+  gap: 12px;
+}
+.ck-admin :is(.ck-stack, .ck-fields) > p,
+.ck-admin details p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.ck-admin details {
+  background: #fff;
+  border: 1px solid #d7e3ea;
+  border-radius: 12px;
+  padding: 13px 16px;
+  min-width: 0;
+}
+.ck-admin summary {
+  cursor: pointer;
+  font-weight: 660;
+  color: #153e58;
+}
+.ck-admin details[open] > :not(summary) {
+  margin-top: 12px;
+}
+.ck-admin a {
+  color: #006d67;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 650;
+}
+.ck-admin a svg {
+  display: inline;
+}
+.ck-admin ul {
+  padding-left: 18px;
+  list-style: disc;
+}
+.ck-admin .ck-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 10px;
+}
+.ck-admin .ck-choices button {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-direction: column;
+  text-align: left;
+  gap: 10px;
+  color: #163550;
+  background: white;
+  border: 1px solid #d6e2ea;
+  padding: 13px;
+  border-radius: 13px;
+}
+.ck-admin .ck-choices button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px #087368;
+  border-color: #087368;
+  background: #f1fdf9;
+}
+.ck-admin .ck-choices button:hover {
+  border-color: #087368;
+}
+.ck-admin label {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.ck-admin label.ck-tick {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-weight: 520;
+  font-size: 14px;
+}
+.ck-admin .ck-tick input {
+  flex: none;
+  margin-top: 3px;
+  accent-color: #087368;
+}
+.ck-admin :is(input:not([type='checkbox']), textarea, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 450;
+  background: #fff;
+  border: 1px solid #afc3d1;
+  border-radius: 8px;
+  padding: 9px;
+  color: #1c344c;
+}
+.ck-admin textarea {
+  resize: vertical;
+}
+.ck-admin input[type='search'] {
+  max-width: 310px;
+}
+.ck-fields,
+.ck-versions {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+}
+.ck-versions {
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+}
+.ck-versions > *,
+.ck-item > * {
+  min-width: 0;
+}
+.ck-versions pre,
+.ck-dictionary {
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: #f7fbfd;
+  padding: 12px;
+}
+.ck-admin .ck-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f0f6fa;
+}
+.ck-admin .ck-item > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: stretch;
+}
+.ck-admin .ck-item .ck-item {
+  padding: 8px;
+  background: white;
+}
+.ck-admin .ck-item button {
+  align-self: flex-start;
+}
+.ck-admin .ck-item > .ap-button-quiet {
+  padding: 4px;
+}
+@media (max-width: 600px) {
+  .ck-admin details {
+    padding: 10px;
+  }
+  .ck-admin .ck-item {
+    padding: 8px;
+    gap: 2px;
+  }
+  .ck-admin .ck-item .ck-item {
+    flex-direction: column-reverse;
+  }
+  .ck-admin .ck-item .ck-item > div {
+    width: 100%;
+  }
+}

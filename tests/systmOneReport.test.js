@@ -736,3 +736,36 @@ test('a question about a register names it clearly, and never cuts it off mid-br
   for (const name of names) assert.equal(name.split('(').length, name.split(')').length, name);
   assert.equal(new Set(['VICC001', 'VICC002', 'VICC003', 'VICC004'].map(named)).size, 4);
 });
+
+test('an invitation count survives signed dictionary review, rejects a dose and uses seven dates', async () => {
+  const source = async () => new Map([
+    ['T000a', { code: 'T000a', term: 'Zoster invitation', normal: 'zoster invitation', source: 'CTV3' }],
+    ['T000b', { code: 'T000b', term: 'Zoster dose', normal: 'zoster dose', source: 'CTV3' }],
+  ]);
+  const event = { lookup: 'invite', variants: ['zoster invitation'], which: 'any', window: { days: 7 } };
+  const choice = { ...decision, allOf: [[{ event, count: { op: 'exactly', n: 1 } }]] };
+  const body = request('one invite for shingles in the last 7 days');
+  const { items, confirm } = await reviewTerms(choice, body, source);
+  assert.ok(items[0].requireCodes);
+  assert.match(items[0].detail, /exactly 1.*7 days/);
+  assert.equal((await confirm([placeholder])).status, 422);
+  assert.equal((await confirm([{ edition, codes: ['T000b'] }])).status, 422);
+  const result = await confirm([{ edition, codes: ['T000a'] }]);
+  assert.equal(result.status, 200, result.data.error);
+  assert.equal(result.data.report.manifest.definition_check, 'matched');
+  assert.match(result.data.report.criteria, /6 days ago/i);
+  assert.match(result.data.report.criteria, /more than 1/i);
+  assert.equal((await run({ choice: decision, body })).data.ask, 'events');
+  assert.equal((await run({ choice: { ...decision, allOf: [[event]] }, body })).data.ask, 'events');
+});
+
+test('counted cluster entries use their own window and check the requested threshold', async () => {
+  const body = request('at least two asthma invitations today');
+  const event = { code: 'ASTINVITE', which: 'any', window: { days: 1 }, noLater: null };
+  const decisionFor = n => ({ ...decision, allOf: [[{ event, count: { op: 'at least', n } }]] });
+  const { data } = await run({ choice: decisionFor(2), body });
+  assert.ok(data.report, data.error);
+  assert.match(data.report.criteria, /more than 1/i);
+  assert.match(data.report.criteria, /today/i);
+  assert.equal((await run({ choice: decisionFor(3), body })).data.ask, 'events');
+});

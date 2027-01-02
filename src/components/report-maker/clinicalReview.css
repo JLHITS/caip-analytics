@@ -1,0 +1,113 @@
+.ck-review,
+.ck-summary {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #33465e;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+.ck-review h2 {
+  margin: 0;
+  font-weight: 740;
+  font-size: 1.32rem;
+  color: #102f50;
+}
+.ck-summary details {
+  border: 1px solid #d8e4ec;
+  padding: 12px;
+  border-radius: 12px;
+  background: white;
+}
+.ck-summary summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: #10486a;
+}
+.ck-summary details > div,
+.ck-summary details > p {
+  margin-top: 10px;
+}
+.ck-summary details > div > p {
+  margin: 2px 0 0 10px;
+}
+.ck-sources,
+.ck-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.ck-sources a,
+.ck-hold a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 650;
+  color: #065c83;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ck-hold {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  background: #fff8e9;
+  border: 1px solid #f0d598;
+  color: #754108;
+  border-radius: 14px;
+}
+.ck-hold ul {
+  list-style: disc;
+  margin-left: 16px;
+}
+.ck-review legend {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #14334d;
+  padding: 0;
+}
+.ck-review fieldset {
+  border: 0;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 0;
+}
+.ck-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 10px;
+}
+.ck-options label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 0.82rem;
+}
+.ck-review .ck-options :is(input, select) {
+  background: white;
+  color: #163d5a;
+  padding: 9px;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #aabfce;
+  border-radius: 9px;
+  font: inherit;
+}
+.ck-accept {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+}
+.ck-accept input {
+  accent-color: #086791;
+  margin-top: 4px;
+}
+
+.ck-review {
+  scroll-margin-top: 86px;
+}

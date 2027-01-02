@@ -1,5 +1,6 @@
 import { clusters, registers, source } from './planner.js';
 import { friendly, statedDates } from './dates.js';
+import { counted, lastDays, statedCounts } from './events.js';
 
 const rules = 'https://digital.nhs.uk/data-and-information/data-collections-and-data-sets/data-collections/primary-care-business-rules/business-rules/quality-and-outcomes-framework-qof-business-rules-v51-2026';
 const resolutions = {
@@ -46,6 +47,7 @@ function period(term, input) {
     return [{ ask: 'date', between: [start, end] }, `, ${friendly(start)} to ${end === 'today' ? end : friendly(end)}`];
   }
   const [kind, n] = Object.entries(window)[0];
+  if (kind === 'days') return [lastDays(n), n === 1 ? ', today' : ', last ' + n + ' days'];
   return [{ ask: 'date', between: [{ [kind + ' ago']: n }, 'today'] }, `, last ${n} ${n === 1 ? kind.slice(0, -1) : kind}`];
 }
 
@@ -199,6 +201,7 @@ export function makePlan(decision, { unit, turns, statuses = ['active'] }, attac
     const entry = term.lookup ? selections.get(term) : term.list ? attached : null;
     if (term.lookup) check(entry, 'cluster', subject(term));
     if (entry?.placeholder) {
+      check(!term.count, 'events');
       check(entry.role === (excluded ? 'exclude' : 'include'), 'logic');
       const name = entry.name;
       const label = `PLACEHOLDER - ${name}`;
@@ -214,6 +217,11 @@ export function makePlan(decision, { unit, turns, statuses = ['active'] }, attac
     const { label, where } = clinical(term.lookup ? { ...term, list: 'attached' } : term, turns, entry);
     for (const key of [term.code, term.reading, term.noLater]) {
       if (clusters.has(key)) definitions.set(key, clusters.get(key).description);
+    }
+    if (term.count) {
+      const { op, n } = term.count;
+      check(term.which === 'any' && !term.noLater && statedCounts(input).some(c => c.op === op && c.n === n), 'events');
+      return { key: counted(add, where, label, term.count), label: op + ' ' + n + ' matching entries for ' + label };
     }
     return { key: add(excluded ? 'EX' : 'TEST', label, where), label };
   }

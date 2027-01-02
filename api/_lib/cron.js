@@ -11,6 +11,7 @@ export const JOBS = Object.freeze({
   'data-release': 'The national data check',
   analyses: 'The monthly CAIP Analyses',
   health: 'The health check',
+  clinical: 'Clinical guidance checks',
 });
 
 export function isFromCron(req, secret = process.env.CRON_SECRET) {

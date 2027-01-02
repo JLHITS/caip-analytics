@@ -23,7 +23,7 @@
 | QOF Compass, and its yearly update | [QOF Compass](docs/QOF_COMPASS.md) |
 | Practice Website Inspector | [Practice Website Inspector](docs/PRACTICE_WEBSITE_INSPECTOR.md) |
 | Figures on waiting-room displays | [SurgeryScreen](docs/SURGERYSCREEN_INTEGRATION.md) |
-| The administrators' SystmOne tools | [Report Maker](docs/SYSTMONE_REPORT_MAKER.md), [Template Creator](docs/SYSTMONE_TEMPLATE_CREATOR.md) |
+| The administrators' SystmOne tools | [Report Maker](docs/SYSTMONE_REPORT_MAKER.md), [Clinical knowledge and approval](docs/CLINICAL_KNOWLEDGE.md), [Template Creator](docs/SYSTMONE_TEMPLATE_CREATOR.md) |
 
 ## How it is built
 

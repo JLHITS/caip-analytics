@@ -23,6 +23,12 @@ export const requestSchema = z.strictObject({
     .transform(values => registrationStatuses.filter(status => values.includes(status))).optional(),
   attachment: z.union([attachmentSchema, individualAttachment]).optional(),
   confirm: confirmSchema.optional(),
+  clinical: z.strictObject({
+    ticket:z.string().max(1600), confirmed:z.literal(true),
+    mode:z.enum(['none','exactly','at least','at most','first']),
+    n:z.int().min(1).max(1000), days:z.int().min(1).max(365),
+    when:z.enum(['today','invitation']),
+  }).optional(),
   turns: z.array(z.strictObject({
     text: z.string().trim().min(1).max(1500),
     answerTo: z.enum(questionKeys).nullable(),
@@ -46,17 +52,21 @@ const test = z.union([
   z.strictObject({ operator: z.enum(['under', 'over', 'at least', 'at most']), value }),
   z.strictObject({ between: z.array(value).min(2).max(2) }),
 ]);
-const term = z.union([
+const event = z.union([
   z.strictObject({
     lookup: z.string().min(2).max(72), variants: z.array(z.string().min(2).max(72)).max(6),
     which: z.enum(['any', 'latest', 'earliest']), window,
   }),
   z.strictObject({ list: z.literal('attached'), which: z.enum(['any', 'latest', 'earliest']), window }),
-  z.strictObject({ register: z.enum(Object.keys(registers)) }),
   z.strictObject({
     code: z.enum([...clusters.keys()]), which: z.enum(['any', 'latest', 'earliest']),
     noLater: z.enum([...clusters.keys()].filter(key => key.endsWith('RES'))).nullable(), window,
   }),
+]);
+const term = z.union([
+  event,
+  z.strictObject({ event, count: z.strictObject({ op: z.enum(['exactly', 'at least', 'at most']), n: integer(1, 1000) }) }),
+  z.strictObject({ register: z.enum(Object.keys(registers)) }),
   z.strictObject({
     reading: z.enum(['bmi', 'weight', 'height', ...[...clusters.keys()].filter(key => clusters.get(key).numeric)]),
     which, test, window,
@@ -95,6 +105,7 @@ A period belongs to the criterion it describes, never to the others. Registers h
 For a coded symptom, diagnosis or clinical term not captured precisely by a listed register or cluster, ALWAYS use a lookup term in the correct group. Never ask the user for a cluster name. Set lookup to a short exact contiguous phrase from the user's wording (such as "stomach pain"), using only words they wrote, and variants to up to six short UK clinical synonyms, spelling variants and relevant narrower wording for dictionary search (such as "abdominal pain", "epigastric pain", "stomach ache"). Use noun phrases only. Do not output codes, instructions, explanations, personal details, URLs or diagnoses inferred from symptoms. One concept with variants is one lookup. Distinct conditions can have separate lookups. Keep dates, exclusions, ages and joins intact. When no period is specified use any ever for a recorded symptom. A lookup requires explicit user review. Do not replace a symptom with medicine use, screening, cancer or another proxy. A missing code can be a placeholder. Never use lookup for unsupported numeric, medication or free-text logic.
 For "all dementia patients" use DEM_REG (active GMS, dementia ever recorded), unless the user specifies other criteria. "Not coded as X" means a positive lookup of X under excludeAny, default any ever. For example "all dementia patients that are not coded as digitally excluded" requires DEM_REG and excludeAny with lookup "digitally excluded" and variant "digital exclusion". A local or missing Y code needs this same lookup. Never substitute a related label such as a digital isolation note, access to the internet, exception reporting, consent, a declined contact method or a care plan. If the user explicitly requests individual coding variants instead of a cluster, use lookup for those terms. Never replace an explicit register.
 Only if attachedList is present, use {list:"attached",which,window} exactly once. This is a reviewed CTV3 code set selected separately by the user. For include, add it as its own required group in allOf. For exclude, put it in excludeAny. Apply the requested time and event selection, default any ever. If role conflicts with the request, ask codelist. Never guess the list contents, substitute a cluster, infer current disease from the list or add a duplicate criterion for it. Without an attachment, use lookup for uncatalogued coded terms and never use list:attached. When a clinical phrase is provided after a clarification, search it instead of repeating the question.
+Count recorded events only when explicitly requested. For exactly N, at least N or at most N matching entries, use {event, count:{op,n}}. event must use which any and its own window. Never infer a count from a date or age. First ever is earliest, not a count. Invitations require a specific invitation event, never a vaccination, diagnosis, refusal or generic communication. Never substitute a coded event or age band for programme eligibility. An eligibility definition requires the clinical library. Decline when unsupported.
 Questions you may ask, and when
 ${askWhen}
 QOF v51 2026/27 library, plus smoking status

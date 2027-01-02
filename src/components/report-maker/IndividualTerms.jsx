@@ -71,7 +71,7 @@ function Choice({ item, value, change, onExpired, manual, searching }) {
       const fits = selected.length + fresh.length <= limit;
       if (fits) data.rows.forEach(row => seen.current.add(row.code));
       setName(nextName);
-      change({ selected: fits ? [...selected, ...fresh] : selected, placeholder: false,
+      change({ selected: fits && !item?.requireCodes ? [...selected, ...fresh] : selected, placeholder: false,
         name: nextName, edition: data.edition });
       setResults(data);
       setQuery('');
@@ -111,9 +111,9 @@ function Choice({ item, value, change, onExpired, manual, searching }) {
       {item && results !== item.results && <button type="button" className="rm-reset" onClick={() => { setResults(item.results); setError(''); }}>
         <ArrowLeft size={14} /> Back to suggestions
       </button>}
-      {item && results === null && <p className="rm-attention">The dictionary is unavailable. Retry the search or add a placeholder.</p>}
+      {item && results === null && <p className="rm-attention">The dictionary is unavailable. Retry the search.</p>}
       {results && <p aria-live="polite">{results.total === 0
-        ? 'No matches. Search another term or use a placeholder.'
+        ? item?.requireCodes ? 'No matches. Try a different term.' : 'No matches. Search another term or use a placeholder.'
         : results.total > rows.length ? `Showing ${rows.length} of ${results.total}. Refine the search for more specific terms.`
           : `${rows.length} ${rows.length === 1 ? 'match' : 'matches'} · Review exact terms below`}</p>}
       {(rows.length > 0 || selected.length > 0) && <SelectionActions count={selected.length}
@@ -152,7 +152,8 @@ function Choice({ item, value, change, onExpired, manual, searching }) {
           </button>
         ))}</div>
       </details>}
-      {name && !selected.length && <label className="rm-placeholder">
+      {item?.requireCodes && <p>Select the exact entries to count. A placeholder cannot establish a count or invitation.</p>}
+      {name && !item?.requireCodes && !selected.length && <label className="rm-placeholder">
         <input type="checkbox" checked={placeholder}
           onChange={e => change({ selected: [], name, placeholder: e.target.checked })} />
         <span><strong>Use a placeholder for {name}</strong><br />Keep this report in the joins. Complete it in SystmOne Code Browser before use.</span>
@@ -165,8 +166,8 @@ export default function IndividualTerms({ review, onExpired, cancel, confirm, at
   const [pending, setPending] = useState(0);
   const [role, setRole] = useState('include');
   const [choices, setChoices] = useState(() => (review?.items || [null]).map(item => ({
-    selected: item?.results?.rows || [], edition: item?.results?.edition,
-    placeholder: item?.results?.total === 0, name: item?.name,
+    selected: item?.requireCodes ? [] : item?.results?.rows || [], edition: item?.results?.edition,
+    placeholder: !item?.requireCodes && item?.results?.total === 0, name: item?.name,
   })));
   const complete = !pending && choices.every(c => c.placeholder || c.selected.length);
   const held = choices.some(c => c.placeholder);
@@ -188,7 +189,7 @@ export default function IndividualTerms({ review, onExpired, cancel, confirm, at
         <strong><ListChecks size={18} /> {review ? 'Review clinical terms' : 'Find individual codes'}</strong>
         <button type="button" disabled={busy} onClick={cancel} aria-label="Close individual code review"><X size={18} /></button>
       </div>
-      <p>{review ? 'All suggestions start selected. Untick terms that do not fit your request.' :
+      <p>{review?.items.some(item=>item.requireCodes) ? 'Choose the exact entries for counts and invitations. Review the other suggestions before building.' : review ? 'All suggestions start selected. Untick terms that do not fit your request.' :
         'Search by clinical term or exact code. New matches start selected. Earlier choices carry over. Keep patient details out.'}</p>
       <fieldset className="rm-review-fields" disabled={busy}>
         {choices.map((value, i) => (

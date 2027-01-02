@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowUp, ArrowUpRight, CheckCircle2, CircleHelp, Download, FileArchive, FileSearch,
+  ArrowUp, ArrowUpRight, BookOpenCheck, CheckCircle2, CircleHelp, Download, FileArchive, FileSearch,
   Library, ListChecks, ListFilter, LoaderCircle, Network, RefreshCcw, ShieldCheck, Sparkles, Users,
 } from 'lucide-react';
+import ClinicalReview from './ClinicalReview';
 import IndividualTerms from './IndividualTerms';
 import OpenCodelists, { AttachedList } from './OpenCodelists';
 import ReportInformation from './ReportInformation';
@@ -10,6 +11,7 @@ import { adminFetch } from '../../utils/account.js';
 import { inputWarning, registrationStatuses } from '../../utils/reportRequest';
 
 const examples = [
+  [BookOpenCheck, 'Eligibility review', 'One invite for shingles in the last 7 days and only patients eligible for shingles.'],
   [Users, 'QOF register', 'Build the QOF diabetes register for GMS patients at the run date.'],
   [ListFilter, 'Combined criteria', 'Find current smokers aged 65 or over on the QOF COPD register.'],
   [FileSearch, 'Case finder', 'Create a case finder for clinical review. Include patients aged 18 or over with a latest HbA1c of at least 48 mmol/mol in the last 12 months. Exclude the QOF diabetes register.'],
@@ -106,7 +108,7 @@ export default function ReportChat({ onExpired }) {
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
     messages.current.scrollTop = messages.current.scrollHeight;
-  }, [history, busy, error]);
+  }, [history, busy, error, review]);
 
   function reset() {
     active.current?.abort();
@@ -145,10 +147,10 @@ export default function ReportChat({ onExpired }) {
     input.current.focus({ preventScroll: true });
   }
 
-  async function submit(event, confirmation) {
+  async function submit(event, confirmation, clinical) {
     event?.preventDefault();
     const text = draft.trim();
-    if (!text || !statuses.length || full || browsing || active.current || (review && !confirmation)) return;
+    if (!text || !statuses.length || full || browsing || active.current || (review && !confirmation && !clinical)) return;
     const warning = inputWarning(text);
     if (warning) { setError(warning); return; }
     const turn = { text, answerTo: last?.ask || null, about: last?.about || undefined };
@@ -163,13 +165,14 @@ export default function ReportChat({ onExpired }) {
         method: 'POST', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ turns, unit, statuses: activeOnly ? undefined : statuses,
-          attachment: selection?.request, confirm: confirmation }),
+          attachment: selection?.request, confirm: confirmation, clinical }),
       });
       if (controller.signal.aborted) return;
       if ([401, 403].includes(response.status)) { onExpired(); return; }
       const data = await response.json();
       if (controller.signal.aborted) return;
       if (!response.ok) { setError(data.error || 'That search could not be completed. Try again.'); return; }
+      if (data.clinical) { setReview({clinical:data.clinical}); return; }
       if (data.review) { setReview(data.review); return; }
       if (!data.ask && !data.report) throw new Error();
       setReview(null);
@@ -259,7 +262,8 @@ export default function ReportChat({ onExpired }) {
             <div role="status" className="rm-busy"><LoaderCircle size={17} className="animate-spin" /> Checking your report criteria…</div>
           </>}
         </div>
-        {review && <IndividualTerms review={review} busy={busy} onExpired={onExpired}
+        {review?.clinical && <button type="button" className="rm-secondary" disabled={busy} onClick={() => setReview(null)}>Change request</button>}
+        {review && !review.clinical && <IndividualTerms review={review} busy={busy} onExpired={onExpired}
           cancel={() => { setReview(null); setError(''); }}
           confirm={choice => submit(null, choice)} />}
         {error && <p role="alert">{error}</p>}
@@ -284,11 +288,13 @@ export default function ReportChat({ onExpired }) {
         </form>
         <div id="report-privacy">
           <ShieldCheck size={20} />
-          <p><strong>Keep patient details out of chat.</strong> Only describe groups. Your criteria go to OpenAI for report planning. CAIP does not connect to SystmOne or retrieve records.</p>
+          <p><strong>Keep patient details out of chat.</strong> Only describe groups. Standard requests go to OpenAI. Eligibility reviews use the CAIP library. CAIP does not connect to SystmOne or retrieve records.</p>
         </div>
       </div>
       <div className="rm-side">
-        {report ? <ReportResult report={report} /> : !history.length && !busy && !selection && !browsing && !review
+        {review?.clinical ? <ClinicalReview review={review.clinical} busy={busy}
+          edit={() => { setReview(null); setError(''); }}
+          confirm={choice => submit(null, undefined, choice)} /> : report ? <ReportResult report={report} /> : !history.length && !busy && !selection && !browsing && !review
           ? <QuickStart choose={prompt => { setDraft(prompt); setError(''); input.current.focus(); }} />
           : <aside className="rm-card rm-await"><FileSearch size={25} /><h2>Your report</h2>
             <p>{review ? 'Check each group below your request. Only ticked codes go into the report. You can keep a placeholder for a missing code.' : selection || browsing ? 'Attach your chosen codes or a published list and describe other criteria in chat. Use New report to change an attachment after sending.' : unit === 'hub' ? 'Manual build steps will appear here once the criteria are clear.' : 'Once the criteria are clear, the builder creates the file and checks it against the plan.'}</p></aside>}
