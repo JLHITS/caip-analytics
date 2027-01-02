@@ -5,6 +5,7 @@ import { isPracticeAccessRoute } from '../../utils/practiceAccessRouting';
 import { isQofRoute } from '../../utils/qof/route';
 import GuideLink from '../guides/GuideLink';
 import DataWave from '../home/DataWave';
+import ExperimentalBadge from './ExperimentalBadge';
 
 const national = { dataSource: 'national', mainTab: 'demand-capacity' };
 
@@ -139,7 +140,10 @@ export default function HomeTiles({
           <div className="home-tool home-report-maker" data-tone={reportMaker.tone}>
             <span className="home-icon"><reportMaker.icon aria-hidden="true" /></span>
             <ArrowUpRight className="home-tool-arrow" size={20} aria-hidden="true" />
-            <a className="home-tool-name" href={reportMaker.href} aria-describedby="report-maker-access report-maker-summary">{reportMaker.title}</a>
+            <span className="home-report-title">
+              <a className="home-tool-name" href={reportMaker.href} aria-describedby="report-maker-stage report-maker-access report-maker-summary">{reportMaker.title}</a>
+              <ExperimentalBadge id="report-maker-stage" />
+            </span>
             <span id="report-maker-summary" className="home-tool-summary">Describe a patient group, review the criteria and download a draft SystmOne report.</span>
             <div className="home-report-actions">
               <span id="report-maker-access"><LockKeyhole size={14} aria-hidden="true" /> Admin only</span>

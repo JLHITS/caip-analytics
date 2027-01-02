@@ -147,6 +147,7 @@ describe('SystmOne tools', () => {
   it('opens the template creator, and keeps its work when it is closed', async () => {
     const user = userEvent.setup();
     render(<SystmOneTools />);
+    expect(screen.getByRole('heading', { name: 'SystmOne Report Maker Experimental' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open Report Maker' }).getAttribute('href')).toBe('/systmone-report-maker');
     await user.click(screen.getByRole('button', { name: 'Open template creator' }));
     await user.type(await screen.findByLabelText('Describe a template'), 'Asthma');

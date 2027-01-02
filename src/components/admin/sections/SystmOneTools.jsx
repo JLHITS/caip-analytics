@@ -1,6 +1,7 @@
 import { Suspense, lazy, useState } from 'react';
 import { ExternalLink, Sparkles } from 'lucide-react';
 import { reportMaker } from '../../ui/practiceTools';
+import ExperimentalBadge from '../../ui/ExperimentalBadge';
 import { Button, Loading, Page, Panel } from '../portal/ui';
 
 const TemplateCreator = lazy(() => import('../SystmOneTemplateCreator'));
@@ -17,7 +18,7 @@ export default function SystmOneTools() {
         actions={<Button kind="primary" icon={Sparkles} onClick={() => { setOpened(true); setOpen(true); }}>Open template creator</Button>}
       />
       <Panel
-        title={reportMaker.title} intro={reportMaker.description}
+        title={<>{reportMaker.title} <ExperimentalBadge /></>} intro={reportMaker.description}
         actions={<a className="ap-button ap-button-plain" href={reportMaker.href}><ExternalLink size={15} aria-hidden="true" /> Open Report Maker</a>}
       />
       {opened && (

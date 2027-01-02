@@ -6,6 +6,7 @@ import { useAccount } from '../account/useAccount.js';
 import Brand from '../home/Brand';
 import { reportMaker } from '../ui/practiceTools';
 import ToolHeading from '../ui/ToolHeading';
+import ExperimentalBadge from '../ui/ExperimentalBadge';
 import '../../styles/tools.css';
 import './report-maker.css';
 
@@ -28,7 +29,7 @@ export default function ReportMakerPage() {
         </div>
       </header>
       <main className="home-wrap tool-main">
-        <ToolHeading tool={reportMaker} badge="Admin pilot">
+        <ToolHeading tool={reportMaker} badge={<ExperimentalBadge />}>
           {reportMaker.description}
         </ToolHeading>
         <AdminGate title="Administrator sign-in">

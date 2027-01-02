@@ -18,17 +18,19 @@ const text = () => screen.getByRole('textbox');
 beforeEach(() => { adminFetch.mockReset(); });
 
 describe('Report Maker access', () => {
-  it('shows the admin restriction and a separate public video guide on the homepage', () => {
+  it('labels the experimental admin tool and keeps its video guide separate on the homepage', () => {
     render(<HomeTiles />);
     const link = screen.getByRole('link', { name: 'SystmOne Report Maker' });
     expect(link.getAttribute('href')).toBe('/systmone-report-maker');
-    const lock = within(link.parentElement).getByText('Admin only');
-    expect(link.getAttribute('aria-describedby').split(' ')).toContain(lock.id);
-    const guide = within(link.parentElement).getByRole('link', { name: /SystmOne Report Maker video guide/ });
+    const tile = link.closest('.home-tool');
+    const labels = link.getAttribute('aria-describedby').split(' ');
+    expect(labels).toContain(within(tile).getByText('Experimental').id);
+    expect(labels).toContain(within(tile).getByText('Admin only').id);
+    const guide = within(tile).getByRole('link', { name: /SystmOne Report Maker video guide/ });
     expect(guide.getAttribute('href')).toBe('/guides/systmone-report-maker');
     expect(link.contains(guide)).toBe(false);
     // It sits in the same grid as the other practice tools, not under a heading of its own.
-    expect(link.parentElement.parentElement).toBe(screen.getByRole('button', { name: /QOF Compass/ }).parentElement);
+    expect(tile.parentElement).toBe(screen.getByRole('button', { name: /QOF Compass/ }).parentElement);
     expect(screen.queryByRole('heading', { name: 'Other tools' })).toBeNull();
   });
 
@@ -46,6 +48,7 @@ describe('Report Maker access', () => {
     const user = userEvent.setup();
     render(<ReportMakerPage />);
     expect(await screen.findByRole('heading', { name: 'Administrator sign-in' })).toBeTruthy();
+    expect(screen.getByText('Experimental')).toBeTruthy();
     await server.signIn(user, 'admin@nhs.net');
     expect(await screen.findByRole('textbox', { name: /report/i })).toBeTruthy();
     await user.click(button('Sign out'));
