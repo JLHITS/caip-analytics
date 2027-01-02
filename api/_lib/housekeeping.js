@@ -7,6 +7,10 @@ export const HOUSEKEEPING = [
   { name: 'used and expired sign-in codes', run: remove("DELETE FROM app.sign_in_codes WHERE expires_at < now() - interval '1 day'") },
   { name: 'expired sessions', run: remove('DELETE FROM app.sessions WHERE expires_at < now()') },
   { name: 'finished rate limits', run: remove('DELETE FROM app.rate_limits WHERE resets_at < now()') },
+  {
+    name: 'monthly analyses that were never confirmed',
+    run: remove("DELETE FROM app.analysis_subscriptions WHERE confirmed_at IS NULL AND code_sent_at < now() - interval '7 days'"),
+  },
 ];
 
 /** Run every task. One that fails is reported and does not stop the others. */

@@ -52,15 +52,9 @@ import {
   forecastValues,
   resolveGpAppointmentOrOcValue,
 } from '../utils/demandCapacityMetrics';
+import { calculatePercentile } from '../utils/caipAnalysisPrompt';
 import {
-  buildCAIPPrompts,
-  calculatePercentile,
-  getPreviousMonths,
-} from '../utils/caipAnalysisPrompt';
-import {
-  appendHistoricalMetrics,
   buildPcnAggregates,
-  buildPcnMemberSummaries,
   buildPcnWorkforceRecord,
   calculateCaipPcnWorkforceMetrics,
   calculateCaipPracticeMetrics,
@@ -68,17 +62,9 @@ import {
   calculateNationalUrgency,
   collectPcnNationalArrays,
   collectPracticeNationalArrays,
-  createHistoricalMetricBuckets,
 } from '../utils/caipAnalysisInputs';
-import {
-  saveAnalysis,
-  checkAnalysisStatus,
-  loadArchivedAnalysis,
-  PROMPT_VERSION,
-  ENTIRE_TIMEFRAME_ANALYSIS_KEY,
-} from '../utils/caipAnalysisStorage';
-import { previousMonthLabel } from '../utils/caipAnalysisHistory';
-import { buildAnalysisEmailEvidence, emailCaipAnalysis } from '../utils/caipAnalysisEmail';
+import { generateAnalysis, isAnalysisOutdated, loadAnalyses } from '../utils/caipAnalysis';
+import { emailCaipAnalysis } from '../utils/caipAnalysisEmail';
 import { fetchPracticeScheduleStatus, isSchedulableCode } from '../utils/caipSchedule';
 import { METRIC_SOURCES } from '../constants/caipMetricSources';
 import { resolveTimeRangeMonths, snapshotMonthFor } from '../utils/nationalTimeRange';
@@ -485,19 +471,19 @@ const DashboardContent = ({
 
   // CAIP Analysis state
   const [showAIConsent, setShowAIConsent] = useState(false);
-  const [aiReport, setAiReport] = useState(null);
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiError, setAiError] = useState(null);
   const [showAnalysisInfo, setShowAnalysisInfo] = useState(false);
   const analysisInfoRef = useRef(null);
+  // The analysis everyone sees for the selected practice or PCN, if it has one.
   const [savedAnalysis, setSavedAnalysis] = useState(null);
-  const [hasExistingAnalysis, setHasExistingAnalysis] = useState(false);
+  const aiReport = savedAnalysis?.analysis || null;
+  const hasExistingAnalysis = Boolean(aiReport);
   // The old view has no overview of its own. It starts on Appointments.
   const section = selectedTab === 'overview' || (selectedTab === 'analysis' && !hasExistingAnalysis)
     ? (newView ? 'overview' : 'appointments') : selectedTab;
   const dashboardSection = newView && (section === 'overview' || (!showFullData && NHS_DATA_DATASETS.includes(section)));
   const activeSubTab = dashboardSection ? null : section;
-  const [isAnalysisStale, setIsAnalysisStale] = useState(false);
   const [isAiMinimized, setIsAiMinimized] = useState(false);
   const [showEmailModal, setShowEmailModal] = useState(false);
   // NHS address to email once the running analysis is generated, if requested.
@@ -512,7 +498,6 @@ const DashboardContent = ({
   const [analysisInsights, setAnalysisInsights] = useState(null);
   // Bumped to re-read the saved analysis when a scheduled one finishes.
   const [analysisRefreshToken, setAnalysisRefreshToken] = useState(0);
-  const aiRequestGenerationRef = useRef(0);
   const aiRequestAbortRef = useRef(null);
 
   // ========================================
@@ -1744,81 +1729,25 @@ const DashboardContent = ({
     [appointmentData, selectedMonth],
   );
 
-  // Check for existing CAIP analysis when practice changes
+  // The saved analysis of the selected practice or PCN, and the one before it if
+  // that was archived when this month's data refresh was confirmed.
   useEffect(() => {
-    if (!selectedPractice) {
-      setSavedAnalysis(null);
-      setHasExistingAnalysis(false);
-      setIsAnalysisStale(false);
-      setAiReport(null);
-      return undefined;
-    }
-
-    let cancelled = false;
-    const odsCode = selectedPractice.odsCode;
-    setSavedAnalysis(null);
-    setHasExistingAnalysis(false);
-    setIsAnalysisStale(false);
-    setAiReport(null);
-
-    const checkExisting = async () => {
-      try {
-        let status = await checkAnalysisStatus(
-          odsCode,
-          selectedMonth,
-          ENTIRE_TIMEFRAME_ANALYSIS_KEY
-        );
-        if (cancelled) return;
-
-        // Preserve existing analyses generated before the fixed full-range cache key existed.
-        if (!status.exists) {
-          status = await checkAnalysisStatus(odsCode, latestAvailableMonth);
-          if (cancelled) return;
-        }
-
-        if (status.exists && status.analysis) {
-          setSavedAnalysis(status.analysis);
-          setHasExistingAnalysis(true);
-          setIsAnalysisStale(status.isStale);
-          setAiReport(status.analysis.analysis);
-        } else {
-          setSavedAnalysis(null);
-          setHasExistingAnalysis(false);
-          setIsAnalysisStale(false);
-          setAiReport(null);
-        }
-      } catch {
-        // Silently handle - Firebase may not be configured
-        if (!cancelled) setIsAnalysisStale(false);
-      }
-    };
-
-    checkExisting();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedPractice, selectedMonth, latestAvailableMonth, analysisRefreshToken]);
+    const odsCode = selectedPractice?.odsCode;
+    if (!odsCode || !selectedMonth) return undefined;
+    const controller = new AbortController();
+    loadAnalyses(odsCode, selectedMonth, { signal: controller.signal }).then(({ saved, previous }) => {
+      if (controller.signal.aborted) return;
+      setSavedAnalysis(saved);
+      setPreviousAnalysis(previous);
+    });
+    return () => controller.abort();
+  }, [selectedPractice?.odsCode, selectedMonth, analysisRefreshToken]);
 
   // Monthly schedule status for the selected practice. While this month's
   // scheduled analysis is still being prepared, check back every two minutes and
   // load the analysis as soon as it is saved.
   const scheduleOdsCode = isSchedulableCode(selectedPractice?.odsCode) ? selectedPractice.odsCode : null;
   const scheduledRunStatus = scheduleStatus?.currentRun?.status || null;
-
-  // Last month's analysis for this practice or PCN, if one was archived when
-  // this month's data refresh was confirmed.
-  const previousAnalysisMonth = previousMonthLabel(savedAnalysis?.month || selectedMonth);
-  useEffect(() => {
-    setPreviousAnalysis(null);
-    setShowPreviousAnalysis(false);
-    const code = selectedPractice?.odsCode;
-    if (!code || !previousAnalysisMonth) return undefined;
-    let cancelled = false;
-    loadArchivedAnalysis(code, previousAnalysisMonth).then((archived) => {
-      if (!cancelled) setPreviousAnalysis(archived);
-    });
-    return () => { cancelled = true; };
-  }, [selectedPractice?.odsCode, previousAnalysisMonth]);
 
   // The saved analysis in brief, and how this month's figures moved against
   // those behind last month's. The presentation module (and its markdown
@@ -1905,13 +1834,12 @@ const DashboardContent = ({
   // CAIP ANALYSIS HANDLERS
   // ========================================
 
-  // An analysis belongs to one exact practice-month selection. Abort and
-  // invalidate it immediately when that identity changes so a late response can
-  // never overwrite the next selection's UI.
+  // An analysis belongs to one exact practice-month selection. When that changes,
+  // stop waiting for the one being written, so that a late response can never
+  // overwrite the next selection's UI.
   useEffect(() => {
-    aiRequestGenerationRef.current += 1;
-    aiRequestAbortRef.current?.abort('CAIP analysis selection changed');
-    aiRequestAbortRef.current = null;
+    setSavedAnalysis(null);
+    setPreviousAnalysis(null);
     setIsAiLoading(false);
     setAiError(null);
     setShowAnalysisInfo(false);
@@ -1921,11 +1849,7 @@ const DashboardContent = ({
     setShowPreviousAnalysis(false);
     setPendingAnalysisEmail(null);
 
-    return () => {
-      aiRequestGenerationRef.current += 1;
-      aiRequestAbortRef.current?.abort('CAIP analysis selection changed');
-      aiRequestAbortRef.current = null;
-    };
+    return () => aiRequestAbortRef.current?.abort('CAIP analysis selection changed');
   }, [selectedPractice?.odsCode, selectedMonth]);
 
   // Handle CAIP Analysis button click
@@ -1933,14 +1857,14 @@ const DashboardContent = ({
     if (!selectedPractice) return;
 
     // If already have analysis, switch to analysis tab
-    if (hasExistingAnalysis && aiReport) {
+    if (hasExistingAnalysis) {
       setSelectedTab('analysis');
       return;
     }
 
     // Go straight to consent
     setShowAIConsent(true);
-  }, [selectedPractice, hasExistingAnalysis, aiReport]);
+  }, [selectedPractice, hasExistingAnalysis]);
 
   // Auto-trigger CAIP analysis when arriving via an email deep link (?autoAnalyze=true).
   // Fires once all prerequisites are ready: a practice is selected and workforce is loaded.
@@ -1955,221 +1879,59 @@ const DashboardContent = ({
   // Run CAIP Analysis. `emailTo`, when given, receives the analysis automatically
   // once it has been generated and saved.
   const runCAIPAnalysis = useCallback(async ({ emailTo = null } = {}) => {
-    if (!selectedPractice || !practiceMetrics) return;
+    const odsCode = selectedPractice?.odsCode;
+    if (!odsCode || !practiceMetrics) return;
 
     aiRequestAbortRef.current?.abort('A newer CAIP analysis was started');
     const controller = new AbortController();
     const { signal } = controller;
     aiRequestAbortRef.current = controller;
-    const requestGeneration = aiRequestGenerationRef.current + 1;
-    aiRequestGenerationRef.current = requestGeneration;
-    const analysisPractice = selectedEntityForMonth;
-    const analysisMonth = selectedMonth;
-    const analysisMetrics = practiceMetrics;
-    const isCurrentRequest = () => (
-      !signal.aborted && aiRequestGenerationRef.current === requestGeneration
-    );
 
     setIsAiLoading(true);
     setAiError(null);
     setPendingAnalysisEmail(emailTo);
 
     try {
-      // CAIP needs only this practice's prior points, never national snapshots.
-      const previousMonths = getPreviousMonths(analysisMonth, 3);
-      const historyResult = await requestEntityAppointmentSeries(
-        analysisPractice,
-        previousMonths,
-        { signal },
-      );
-      if (!isCurrentRequest()) return;
-      const historicalMetrics = createHistoricalMetricBuckets();
-      historyResult.series.forEach((point, pointIndex) => {
-        if (point.status !== 'ok' || !point.record) return;
-        const month = getSeriesPointLabel(point, previousMonths[pointIndex]);
-        const metricPoint = buildSeriesMetricPoint(analysisPractice, point.record, month);
-        if (!metricPoint) return;
-        appendHistoricalMetrics(
-          historicalMetrics,
-          metricPoint.metrics,
-          point.record.listSize || null,
-        );
-      });
-
-      // Build system + user prompts (split for OpenAI prompt caching). A PCN is
-      // analysed from its pooled figures, with each member practice's own.
-      const isPcnAnalysis = Boolean(analysisPractice.isPcnAggregate);
-      const { systemPrompt, userPrompt } = buildCAIPPrompts({
-        practiceName: analysisPractice.gpName,
-        listSize: analysisMetrics.listSize || analysisPractice.listSize,
-        metrics: analysisMetrics,
-        nationalArrays: nationalMetricArrays,
-        historicalMetrics,
-        workforceMetrics: analysisWorkforceMetrics,
-        nationalUrgency,
-        hasTelephonyData: analysisMetrics.hasTelephonyData,
-        hasOCData: analysisMetrics.hasOCData,
-        hasWorkforceData: Boolean(analysisWorkforceMetrics),
-        ...(isPcnAnalysis ? {
-          entityType: 'pcn',
-          memberSummaries: buildPcnMemberSummaries({
-            memberOdsCodes: analysisPractice.memberOdsCodes || [],
-            practiceByOds: new Map((appointmentData[analysisMonth]?.practices || []).map(item => [item.odsCode, item])),
-            telephonyByOds,
-            ocByOds,
-            workforceByOds,
-            month: analysisMonth,
-          }),
-        } : {}),
-      });
-
-      // Call OpenAI via server-side API route. Practice context is sent so a
-      // failure alert to the team names the practice it happened to.
-      const response = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemPrompt,
-          userPrompt,
-          practice: {
-            practiceName: analysisPractice.gpName || '',
-            odsCode: analysisPractice.odsCode || '',
-            pcn: analysisPractice.pcnName || '',
-            icb: analysisPractice.icbName || analysisPractice.subICBName || '',
-            month: analysisMonth || '',
-          },
-        }),
-        signal,
-      });
-
-      const data = await response.json().catch(() => ({}));
-      if (!isCurrentRequest()) return;
-
-      if (!response.ok) {
-        // The API route already returns a message that is safe to show.
-        const serverError = new Error(data.error || AI_GENERATION_FALLBACK_ERROR);
-        serverError.userFacing = true;
-        throw serverError;
-      }
-
-      const text = data.text;
-      if (!text) throw new Error('No response generated from AI');
-
-      // Save to Firebase
-      const savedSuccessfully = await saveAnalysis({
-        odsCode: analysisPractice.odsCode,
-        practiceName: analysisPractice.gpName,
-        month: analysisMonth,
-        analysis: text,
-        cacheKey: ENTIRE_TIMEFRAME_ANALYSIS_KEY,
-        scope: 'entire_timeframe',
-        pcnName: analysisPractice.pcnName || '',
-        icbName: analysisPractice.icbName || analysisPractice.subICBName || '',
-      });
+      const analysis = await generateAnalysis(odsCode, selectedMonth, { signal });
 
       // The server emails the saved copy, so once it is saved the requested
       // email goes out even if the selection changes in the meantime.
       if (emailTo) {
-        const emailAnalysis = async () => {
-          if (!savedSuccessfully) {
-            throw new Error('It could not be saved for emailing. Please try again shortly.');
-          }
-          const evidence = await buildAnalysisEmailEvidence(analysisMetrics, nationalMetricArrays, analysisWorkforceMetrics);
-          await emailCaipAnalysis({
-            to: emailTo,
-            odsCode: analysisPractice.odsCode,
-            cacheKey: ENTIRE_TIMEFRAME_ANALYSIS_KEY,
-            evidence,
-            evidenceMonth: analysisMonth,
-          });
-        };
-        emailAnalysis().then(() => {
-          trackEvent('caip_analysis_emailed', { ods_code: analysisPractice.odsCode, trigger: 'auto' });
+        emailCaipAnalysis({ to: emailTo, odsCode }).then(() => {
+          trackEvent('caip_analysis_emailed', { ods_code: odsCode, trigger: 'auto' });
           setToast({ type: 'success', message: `CAIP Analysis generated and emailed to ${emailTo}` });
         }, (emailError) => {
           setToast({ type: 'error', message: `CAIP Analysis generated, but the email was not sent. ${emailError.message}` });
         });
       }
-      if (!isCurrentRequest()) return;
+      if (signal.aborted) return;
 
-      // Update state
-      setAiReport(text);
-      setHasExistingAnalysis(true);
-      setIsAnalysisStale(false);
-      setSavedAnalysis({
-        odsCode: analysisPractice.odsCode,
-        practiceName: analysisPractice.gpName,
-        month: analysisMonth,
-        cacheKey: ENTIRE_TIMEFRAME_ANALYSIS_KEY,
-        scope: 'entire_timeframe',
-        analysis: text,
-        generatedAt: new Date(),
-        promptVersion: PROMPT_VERSION,
-      });
+      setSavedAnalysis(analysis);
       setSelectedTab('analysis');
       setIsAiLoading(false);
       setPendingAnalysisEmail(null);
 
-      // Log if save failed (analysis still shown but may not persist)
-      if (!savedSuccessfully) {
-        console.warn('Analysis displayed but failed to save to Firebase');
-      }
-
-      // Track analytics
-      trackNationalAIAnalysis(analysisPractice.odsCode);
+      trackNationalAIAnalysis(odsCode);
       // With an email requested, its outcome toast confirms both steps.
       if (!emailTo) setToast({ type: 'success', message: 'CAIP Analysis generated successfully' });
-
     } catch (error) {
-      if (error?.name === 'AbortError' || !isCurrentRequest()) return;
+      if (signal.aborted) return;
       console.error('CAIP Analysis error:', error);
 
       // The API route returns a user-safe message and emails the team the real
       // detail. Anything else (network drop, parse error) gets the same generic
       // wording rather than leaking a raw browser error.
-      setAiError(error.userFacing ? error.message : AI_GENERATION_FALLBACK_ERROR);
+      setAiError(error.data?.error || AI_GENERATION_FALLBACK_ERROR);
       setIsAiLoading(false);
       setPendingAnalysisEmail(null);
-    } finally {
-      if (aiRequestAbortRef.current === controller) {
-        aiRequestAbortRef.current = null;
-      }
     }
-  }, [
-    selectedPractice,
-    selectedEntityForMonth,
-    practiceMetrics,
-    nationalMetricArrays,
-    nationalUrgency,
-    analysisWorkforceMetrics,
-    selectedMonth,
-    appointmentData,
-    telephonyByOds,
-    ocByOds,
-    workforceByOds,
-    requestEntityAppointmentSeries,
-    buildSeriesMetricPoint,
-  ]);
+  }, [selectedPractice, practiceMetrics, selectedMonth]);
 
-  // Email the saved analysis on screen. Its figures are included only when the
-  // selected month is the one it describes, matching the report's own rule.
   const handleEmailAnalysis = useCallback(async (to) => {
-    if (!selectedPractice || !savedAnalysis) {
-      throw new Error('Open a practice’s analysis before emailing it.');
-    }
-    const evidenceMonth = savedAnalysis.month && savedAnalysis.month === selectedMonth ? selectedMonth : null;
-    const evidence = evidenceMonth
-      ? await buildAnalysisEmailEvidence(practiceMetrics, nationalMetricArrays, analysisWorkforceMetrics)
-      : [];
-    await emailCaipAnalysis({
-      to,
-      odsCode: savedAnalysis.odsCode || selectedPractice.odsCode,
-      cacheKey: savedAnalysis.cacheKey || ENTIRE_TIMEFRAME_ANALYSIS_KEY,
-      evidence,
-      evidenceMonth,
-    });
-    trackEvent('caip_analysis_emailed', { ods_code: selectedPractice.odsCode, trigger: 'manual' });
-  }, [selectedPractice, savedAnalysis, selectedMonth, practiceMetrics, nationalMetricArrays, analysisWorkforceMetrics]);
+    if (!savedAnalysis) throw new Error('Open a practice’s analysis before emailing it.');
+    await emailCaipAnalysis({ to, odsCode: savedAnalysis.odsCode });
+    trackEvent('caip_analysis_emailed', { ods_code: savedAnalysis.odsCode, trigger: 'manual' });
+  }, [savedAnalysis]);
 
   // ========================================
   // APPOINTMENT SUB-TABS
@@ -5079,7 +4841,7 @@ const DashboardContent = ({
               setShowPreviousAnalysis(true);
               trackEvent('caip_previous_analysis_opened', { ods_code: selectedPractice.odsCode, source: 'report' });
             } : undefined}
-            isStale={isAnalysisStale}
+            isStale={isAnalysisOutdated(savedAnalysis)}
             isMinimized={isAiMinimized}
             onToggleMinimized={() => setIsAiMinimized(!isAiMinimized)}
             onCopy={async () => {

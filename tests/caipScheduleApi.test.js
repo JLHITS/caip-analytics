@@ -2,6 +2,7 @@ import test, { before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { CODE_LIMITS, CONFIRM_LIMITS, MAX_PRACTICES_PER_EMAIL, createCaipScheduleHandler } from '../api/caip-schedule.js';
 import { listActiveSubscriptions, listScheduledPractices } from '../api/_lib/caipScheduleStore.js';
+import { tidyUp } from '../api/_lib/housekeeping.js';
 import { clearAnalyses, statementsDuring, subscribe } from './helpers/analyses.js';
 import { createBrowser } from './helpers/request.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
@@ -222,6 +223,23 @@ test('whether a practice has a monthly analysis is public, answered from the cac
     assert.deepEqual([status, body], [200, { odsCode: 'A81002', scheduled: true, currentRun: null }]);
   }), 0);
   assert.equal((await h.get({ odsCode: 'nope' })).status, 400);
+});
+
+test('an address that never confirmed is forgotten after a week', async () => {
+  const h = start();
+  await h.signUp('jo@nhs.net');
+  await h.signUp('sam@nhs.net');
+  const { unsubscribe_token: token } = await held('sam@nhs.net');
+  await h.post({ action: 'unsubscribe', token });
+  await h.post({ action: 'request-code', email: 'sam@nhs.net', ...PRACTICE });
+  await h.post({ action: 'request-code', email: 'pat@nhs.net', ...PRACTICE });
+  await tidyUp(db);
+  assert.ok(await held('pat@nhs.net'));
+  await db.query("UPDATE app.analysis_subscriptions SET code_sent_at = now() - interval '8 days'");
+  await tidyUp(db);
+  assert.equal(await held('pat@nhs.net'), undefined);
+  assert.ok(await held('jo@nhs.net'));
+  assert.ok(await held('sam@nhs.net'), 'the links in the emails Sam has had still work');
 });
 
 test('requests from other sites, unknown ones and a missing email provider are refused', async (t) => {
