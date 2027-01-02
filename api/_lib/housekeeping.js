@@ -11,6 +11,7 @@ export const HOUSEKEEPING = [
     name: 'monthly analyses that were never confirmed',
     run: remove("DELETE FROM app.analysis_subscriptions WHERE confirmed_at IS NULL AND code_sent_at < now() - interval '7 days'"),
   },
+  { name: 'unfinished uploads', run: remove("DELETE FROM national.upload_parts WHERE created_at < now() - interval '1 day'") },
 ];
 
 /** Run every task. One that fails is reported and does not stop the others. */

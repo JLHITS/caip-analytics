@@ -1,20 +1,13 @@
 // Moves a monthly run of CAIP Analyses along. Vercel calls it every 15 minutes
-// (see `crons` in vercel.json) and sends CRON_SECRET, if there is one.
+// (see `crons` in vercel.json). Without a CRON_SECRET anyone may call it, which is
+// harmless, because it only does what is due.
 //
 // For most of the month there is nothing to do, and the shared cache knows that,
 // so the database is left to sleep.
 
-import { Buffer } from 'node:buffer';
-import { timingSafeEqual } from 'node:crypto';
 import process from 'node:process';
 import { createCaipScheduler, isRunInProgress } from './_lib/caipScheduler.js';
-
-function isAuthorised(req) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return true;
-  const [given, expected] = [req.headers.authorization || '', `Bearer ${secret}`].map((value) => Buffer.from(value));
-  return given.length === expected.length && timingSafeEqual(given, expected);
-}
+import { isFromCron } from './_lib/cron.js';
 
 export function createSchedulerTickHandler({ scheduler = createCaipScheduler() } = {}) {
   return async function handler(req, res) {
@@ -23,7 +16,7 @@ export function createSchedulerTickHandler({ scheduler = createCaipScheduler() }
       res.setHeader('Allow', 'GET, POST');
       return res.status(405).json({ error: 'Method not allowed.' });
     }
-    if (!isAuthorised(req)) return res.status(401).json({ error: 'Unauthorised.' });
+    if (process.env.CRON_SECRET && !isFromCron(req)) return res.status(401).json({ error: 'Unauthorised.' });
     try {
       if (!(await isRunInProgress())) return res.status(200).json({ idle: true });
       const progress = await scheduler.advance();
