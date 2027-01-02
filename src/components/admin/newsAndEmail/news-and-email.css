@@ -1,8 +1,8 @@
 /* The News and email sections of the admin portal. */
 .ne-form { display: grid; justify-items: start; gap: 16px; }
-.ne-form > .ap-field { width: 100%; max-width: 720px; }
+.ne-form > :is(.ap-field, .ap-form-row, form, .ap-notice) { width: 100%; max-width: 720px; }
 .ne-form > .ne-priority { max-width: 220px; }
-.ne-form .ap-check small { display: block; color: var(--muted); font-size: 13px; }
+:is(.ne-form, .ne-emails) small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
 
 .ne-list > li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 24px; padding: 16px 0; border-top: 1px solid #e8edf4; }
 .ne-list > li:first-child { padding-top: 2px; border-top: 0; }
@@ -10,4 +10,16 @@
 .ne-list > li > div:first-child { flex: 1 1 420px; max-width: 78ch; }
 .ne-list strong { font-weight: 650; }
 .ne-list p { margin-top: 4px; white-space: pre-line; overflow-wrap: anywhere; }
+.ne-list .ne-from { color: var(--muted); }
 .ne-facts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 7px; color: var(--muted); font-size: 13px; }
+.ne-stars { display: flex; gap: 2px; color: #c3cdda; }
+.ne-stars [data-given="true"] { color: #b76e00; fill: #f4b740; }
+
+.ne-emails { display: grid; gap: 10px; margin-bottom: 20px; }
+.ne-emails legend { margin-bottom: 8px; font-weight: 600; }
+.ne-audience { display: grid; gap: 4px; }
+.ne-sample { margin-bottom: 12px; color: var(--muted); }
+.ne-preview { display: block; width: 100%; height: 66vh; border: 1px solid var(--edge); border-radius: 10px; background: #fff; }
+.ne-failures { margin-top: 4px; font-size: 13px; }
+.ne-failures summary { color: var(--accent); cursor: pointer; }
+.ne-failures ul { display: grid; gap: 6px; margin-top: 6px; overflow-wrap: anywhere; }

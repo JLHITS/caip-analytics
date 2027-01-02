@@ -59,7 +59,7 @@ export function Choice({ label, value, options, onChange }) {
   const name = useId();
   return (
     <fieldset>
-      <legend className="text-xs font-semibold text-slate-700 mb-1">{label}</legend>
+      <legend className="mb-1 font-semibold">{label}</legend>
       <div className="flex gap-1 p-1 bg-slate-100 rounded-lg">
         {options.map((option) => (
           <label key={option.id} className={`flex-1 text-center px-2 py-1.5 text-xs font-semibold rounded-md cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500 ${value === option.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>

@@ -198,7 +198,7 @@ export default function Composer({ id: startId, initial, saved: startSaved, news
             <div className="grid gap-4">
               <Checks problems={problems} />
               <TestSend adminEmail={adminEmail} disabled={blocked} send={test} />
-              <Button kind="primary" icon={Send} disabled={blocked || uploads.size > 0} onClick={() => setDialog({ name: 'send' })}>Send to every subscriber</Button>
+              <Button kind="primary" icon={Send} className="sm:max-xl:justify-self-start" disabled={blocked || uploads.size > 0} onClick={() => setDialog({ name: 'send' })}>Send to every subscriber</Button>
             </div>
           </Panel>
         </aside>

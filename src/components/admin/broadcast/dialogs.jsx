@@ -55,18 +55,20 @@ export function OpenDialog({ onOpen, onClose }) {
         {emails?.map((item) => {
           const name = item.email.heading || 'Untitled';
           return (
-            <li key={item.id} className="flex flex-wrap items-center gap-3 py-3">
-              <div className="flex-1 min-w-48">
+            <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div>
                 <strong className="block break-words">{name}</strong>
                 <span className="text-slate-600">{statusOf(item)}</span>
               </div>
-              {['sent', 'stopped'].includes(item.status) && item.unsent > 0 && (
-                <ConfirmButton icon={Send} question={`Send it to ${people(item.unsent)} now?`} busy={task.busy === item.id} disabled={Boolean(task.busy)} onConfirm={() => finish(item)}>
-                  Send to the {formatNumber(item.unsent)} who didn’t get it
-                </ConfirmButton>
-              )}
-              <Button icon={item.status === 'draft' ? FolderOpen : Copy} disabled={Boolean(task.busy)} onClick={() => onOpen(item)}>{item.status === 'draft' ? 'Open' : 'Use again'}</Button>
-              {item.status === 'draft' && <ConfirmButton kind="quiet" icon={Trash2} question="Delete this draft?" disabled={Boolean(task.busy)} onConfirm={() => remove(item)} aria-label={`Delete ${name}`}>Delete</ConfirmButton>}
+              <div className="ap-actions">
+                {['sent', 'stopped'].includes(item.status) && item.unsent > 0 && (
+                  <ConfirmButton icon={Send} question={`Send it to ${people(item.unsent)} now?`} busy={task.busy === item.id} disabled={Boolean(task.busy)} onConfirm={() => finish(item)}>
+                    Send to the {formatNumber(item.unsent)} who didn’t get it
+                  </ConfirmButton>
+                )}
+                <Button icon={item.status === 'draft' ? FolderOpen : Copy} disabled={Boolean(task.busy)} onClick={() => onOpen(item)}>{item.status === 'draft' ? 'Open' : 'Use again'}</Button>
+                {item.status === 'draft' && <ConfirmButton kind="quiet" icon={Trash2} question="Delete this draft?" disabled={Boolean(task.busy)} onConfirm={() => remove(item)} aria-label={`Delete ${name}`}>Delete</ConfirmButton>}
+              </div>
             </li>
           );
         })}

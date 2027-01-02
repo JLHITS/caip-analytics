@@ -16,7 +16,7 @@ export default function TestSend({ adminEmail, disabled, send }) {
     });
   };
   return (
-    <form onSubmit={submit} className="space-y-3">
+    <form onSubmit={submit} className="max-w-2xl space-y-3">
       <div className="ap-form-row">
         <Field label="Send a test to"><input type="email" required value={address} onChange={(event) => setAddress(event.target.value)} /></Field>
         <Button type="submit" busy={Boolean(task.busy)} disabled={disabled}>{task.busy ? 'Sending…' : 'Send test'}</Button>

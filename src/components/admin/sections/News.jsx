@@ -108,7 +108,7 @@ export default function News() {
 
   const edit = (item) => {
     task.clear();
-    setEditing({ item, emailId: newEmailId() });
+    setEditing({ item, title: item.id ? 'Change this news' : 'Add news', emailId: newEmailId() });
   };
   const save = (news, emailIt) => task.run('save', async () => {
     const { item } = await change({ action: 'save', item: { ...news, id: editing.item.id } });
@@ -140,7 +140,7 @@ export default function News() {
       {task.message && <Notice tone={task.message.tone}>{task.message.text}</Notice>}
       {!editing && <LoadState loading={loading && !data} error={error} retry={reload} />}
       {editing && (
-        <Panel title={editing.item.id ? 'Change this news' : 'Add news'}>
+        <Panel title={editing.title}>
           <NewsForm item={editing.item} subscribers={data.subscribers} busy={Boolean(task.busy)} save={save} close={() => setEditing(null)} />
         </Panel>
       )}
