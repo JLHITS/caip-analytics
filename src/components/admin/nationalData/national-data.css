@@ -1,0 +1,36 @@
+/* The National data section of the admin portal. */
+.nd-stack { display: grid; justify-items: start; gap: 14px; }
+.nd-stack > :is(.ap-table, .ap-notice, form, ul) { width: 100%; }
+.nd-choices { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 16px; }
+.nd-drop {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: 24px;
+  border: 2px dashed #b9c6d8;
+  border-radius: 12px;
+  background: #f8fafd;
+  color: var(--muted);
+}
+.nd-drop[data-over] { border-color: var(--accent); background: #eefaf7; }
+.nd-files { display: grid; margin-top: 14px; border: 1px solid var(--edge); border-radius: 10px; }
+.nd-files li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding: 11px 14px; }
+.nd-files li + li { border-top: 1px solid #e8edf4; }
+.nd-files li > div { display: grid; justify-items: start; gap: 4px; max-width: 60ch; }
+.nd-files strong { font-weight: 600; overflow-wrap: anywhere; }
+.nd-files select { min-height: 36px; padding: 5px 9px; border: 1px solid #c5d0de; border-radius: 9px; background: #fff; }
+.nd-links { margin-top: 18px; }
+.nd-files-of { margin: 16px 0 12px; }
+.nd-files-of > .ap-field { flex: 0 1 280px; }
+.nd-notes { display: grid; }
+.nd-notes li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 24px; padding: 14px 0; border-top: 1px solid #e8edf4; }
+.nd-notes li > div:first-child { flex: 1 1 420px; max-width: 78ch; }
+.nd-notes strong { font-weight: 650; }
+.nd-notes p { margin-top: 5px; }
+.nd-note-form { display: grid; justify-items: start; gap: 16px; padding: 18px; border-radius: 10px; background: #f6f8fc; }
+.nd-note-form > .ap-field { width: 100%; max-width: 760px; }
+.nd-options legend { font-weight: 600; }
+.nd-options > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 7px 18px; margin-top: 7px; }
+.nd-options { width: 100%; }
+:is(.nd-files, .nd-notes, .nd-options) small { display: block; color: var(--muted); font-size: 13px; }
+.ap-link { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
