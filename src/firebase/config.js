@@ -1,7 +1,7 @@
+// Google Analytics, which is run through Firebase. Nothing else here uses Firebase.
+
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
-import { getAnalytics, logEvent, isSupported } from 'firebase/analytics';
+import { getAnalytics, isSupported, logEvent } from 'firebase/analytics';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -13,42 +13,22 @@ const firebaseConfig = {
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
 };
 
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = getFirestore(app);
-
-// Initialize Analytics (only in browser, not during SSR/build)
+const MOST_WAITING = 100;
 let analytics = null;
-let analyticsState = 'pending';
-const pendingAnalyticsEvents = [];
-const MAX_PENDING_ANALYTICS_EVENTS = 100;
+// Events from before Analytics has started. Null once it has, or if it never will.
+let waiting = firebaseConfig.measurementId ? [] : null;
 
-isSupported().then(supported => {
-  if (supported) {
-    analytics = getAnalytics(app);
-    analyticsState = 'ready';
-    pendingAnalyticsEvents.splice(0).forEach(({ eventName, params }) => {
-      logEvent(analytics, eventName, params);
-    });
-  } else {
-    analyticsState = 'unsupported';
-    pendingAnalyticsEvents.length = 0;
-  }
-}).catch(() => {
-  analyticsState = 'unsupported';
-  pendingAnalyticsEvents.length = 0;
-});
+if (waiting) {
+  isSupported().then((supported) => {
+    if (!supported) return;
+    analytics = getAnalytics(initializeApp(firebaseConfig));
+    waiting.forEach(([eventName, params]) => logEvent(analytics, eventName, params));
+  }).catch(() => {}).finally(() => { waiting = null; });
+}
 
-// Analytics event tracking helper
 export const trackEvent = (eventName, params = {}) => {
-  if (analytics) {
-    logEvent(analytics, eventName, params);
-  } else if (analyticsState === 'pending') {
-    pendingAnalyticsEvents.push({ eventName, params: { ...params } });
-    if (pendingAnalyticsEvents.length > MAX_PENDING_ANALYTICS_EVENTS) {
-      pendingAnalyticsEvents.shift();
-    }
-  }
+  if (analytics) logEvent(analytics, eventName, params);
+  else if (waiting && waiting.length < MOST_WAITING) waiting.push([eventName, { ...params }]);
 };
 
 // Pre-defined tracking functions for common events
@@ -60,6 +40,5 @@ export const trackExport = (type) => trackEvent('export', { type });
 export const trackImport = () => trackEvent('import_dashboard');
 export const trackDisclaimerAccepted = () => trackEvent('disclaimer_accepted');
 export const trackShareCreated = (type) => trackEvent('share_created', { type });
-export const trackAIAnalysis = () => trackEvent('ai_analysis_requested');
 export const trackNationalAIAnalysis = (odsCode) => trackEvent('national_ai_analysis_requested', { ods_code: odsCode });
 export const trackCoffeeClick = (source) => trackEvent('coffee_click', { source });
