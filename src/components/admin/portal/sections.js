@@ -4,7 +4,7 @@
 import { lazy } from 'react';
 import {
   Activity, Building2, CalendarClock, Database, FileCode2, Gamepad2, History, LayoutDashboard,
-  Mail, MailCheck, Megaphone, PenLine, Settings, Sparkles, Star, Users,
+  Mail, MailCheck, Megaphone, MonitorPlay, PenLine, Sparkles, Star, Users,
 } from 'lucide-react';
 
 export const GROUPS = [
@@ -44,13 +44,13 @@ export const GROUPS = [
     label: 'Tools',
     sections: [
       { path: 'systmone', label: 'SystmOne tools', icon: FileCode2, page: lazy(() => import('../sections/SystmOneTools')) },
+      { path: 'surgeryscreen', label: 'SurgeryScreen', icon: MonitorPlay, page: lazy(() => import('../sections/SurgeryScreen')) },
     ],
   },
   {
     label: 'Administration',
     sections: [
       { path: 'people', label: 'People', icon: Users, page: lazy(() => import('../sections/People')) },
-      { path: 'settings', label: 'Settings', icon: Settings, page: lazy(() => import('../sections/SiteSettings')) },
       { path: 'activity', label: 'Activity log', icon: History, page: lazy(() => import('../sections/ActivityLog')) },
     ],
   },

@@ -82,7 +82,7 @@ export async function saveDataNote(db, admin, note) {
       values,
     );
   if (!row) throw new DataNoteError('That note has been deleted.');
-  await recordAction(db, admin, note.id ? 'data note changed' : 'data note added', row.title, { months: row.months });
+  await recordAction(db, admin, note.id ? 'Changed a data note' : 'Added a data note', row.title, { months: row.months });
   return fromRow(row);
 }
 
@@ -92,5 +92,5 @@ export async function deleteDataNote(db, admin, id) {
     [Number(id) || 0],
   );
   if (!row) throw new DataNoteError('That note has already been deleted.');
-  await recordAction(db, admin, 'data note deleted', row.title, { months: row.months });
+  await recordAction(db, admin, 'Deleted a data note', row.title, { months: row.months });
 }

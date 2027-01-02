@@ -24,10 +24,10 @@ describe('Admin portal', () => {
     const menu = await screen.findByRole('navigation', { name: 'Admin sections' });
     const link = (name) => within(menu).getByRole('link', { name });
     expect(link('Testimonials').getAttribute('aria-current')).toBe('page');
-    await user.click(link('Settings'));
-    expect(window.location.pathname).toBe('/admin/settings');
-    expect(link('Settings').getAttribute('aria-current')).toBe('page');
-    expect(document.title).toBe('Settings | CAIP Admin');
+    await user.click(link('Activity log'));
+    expect(window.location.pathname).toBe('/admin/activity');
+    expect(link('Activity log').getAttribute('aria-current')).toBe('page');
+    expect(document.title).toBe('Activity log | CAIP Admin');
   });
 
   it('gives every section its own address', () => {

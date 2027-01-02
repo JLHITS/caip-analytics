@@ -1,6 +1,7 @@
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
 import process from 'node:process';
+import adminHandler from '../api/admin/surgeryscreen.js';
 import handler from '../api/surgeryscreen.js';
 import { refreshSurgeryScreen } from '../api/_lib/surgeryScreen/published.js';
 import { saveSetting } from '../api/_lib/settings.js';
@@ -51,6 +52,29 @@ test('a change to the list of practices takes effect at once', async () => {
   assert.equal(JSON.parse((await get('practices/B00002.json')).body).odsCode, 'B00002');
   await enable('');
   assert.deepEqual(JSON.parse((await get('index.json')).body).practices, []);
+});
+
+test('administrators choose practices and PCNs, and see what was found for each', async () => {
+  const browser = await signedInBrowser(db, 'an.admin@nhs.net', 'admin');
+  const change = async (body) => (await browser.call(adminHandler, { method: 'POST', body })).body;
+  await enable('nonsense, C99999');
+  await change({ add: 'u00001' });
+  const { chosen } = await change({ remove: 'nonsense' });
+  assert.deepEqual(chosen, [
+    { code: 'U00001', isPcn: true, name: 'Example PCN', practices: 3, latestMonth: '2026-06' },
+    { code: 'C99999', isPcn: false, name: null, practices: 0, latestMonth: null },
+  ]);
+  assert.deepEqual((await browser.call(adminHandler)).body.chosen, chosen);
+  assert.equal(JSON.parse((await get('index.json')).body).practices.length, 3);
+
+  const { chosen: both } = await change({ add: 'A00001' });
+  assert.deepEqual(both.map(({ code, name, practices }) => [code, name, practices]), [
+    ['U00001', 'Example PCN', 3], ['A00001', 'A00001 Surgery', 1], ['C99999', null, 0],
+  ]);
+  for (const body of [{}, { add: 'not a code' }, { add: 'A00001 B00002' }]) {
+    assert.equal((await browser.call(adminHandler, { method: 'POST', body })).status, 400);
+  }
+  assert.equal((await createBrowser().call(adminHandler)).status, 401);
 });
 
 test('any site may read the files, and nothing else is served', async () => {
