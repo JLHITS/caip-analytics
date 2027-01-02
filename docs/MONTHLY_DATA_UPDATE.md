@@ -57,6 +57,8 @@ Once all five are in, the page shows the checks. Press **Publish**.
 
 Add it the same way. CAIP asks before replacing the file it has, checks the new figures, and waits for you to publish the correction.
 
+If you correct **patient list sizes**, add that file first and confirm the replacement. If CAIP already has telephony for that month, it asks for the telephony workbook again. You can use the same workbook. CAIP recalculates the rates using the new list sizes. Check the results before pressing **Publish**.
+
 ### Going back
 
 **On the dashboards** lists every release. **Go back to this** shows an earlier one at once, and you can return to the latest the same way. No data is lost either way.

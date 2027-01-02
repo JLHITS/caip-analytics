@@ -279,6 +279,27 @@ describe('files added by hand', () => {
     assert.match(telephony.problem, /list sizes have changed/);
   });
 
+  test('correcting published list sizes can reuse the same telephony workbook once', async (t) => {
+    const month = '2026-10';
+    t.after(async () => {
+      await save('population', month);
+      await save('telephony', month);
+    });
+    await assert.rejects(add('telephony', { month }), /already has this October 2026 file/);
+    const options = { codes: sampleCodes(40).reverse() };
+    const { runId } = await add('population', { month, options, replace: true });
+    await assert.rejects(add('telephony', { month, options: { scale: 1.1 } }), { status: 409 });
+    assert.equal((await add('telephony', { month })).runId, runId);
+    const { rows: [practice] } = await db.query(
+      "SELECT list_size FROM national.telephony WHERE month = '2026-10-01' AND ods_code = 'A00001'",
+    );
+    assert.equal(practice.list_size, 7040);
+    await assert.rejects(add('telephony', { month }), /already has this October 2026 file/);
+    assert.equal((await advanceRun(db, runId, { by: 'owner@nhs.net' })).did, 'finished');
+    assert.equal((await advanceRun(db, runId, { by: 'owner@nhs.net' })).did, null);
+    assert.equal((await readRun(db, runId)).status, 'ready');
+  });
+
   test('a month too far ahead, a file already held and an unknown file are turned down', async () => {
     await assert.rejects(add('workforce', { month: '2026-12' }), /is for December 2026\. November 2026 has to come first/);
     await assert.rejects(add('appointments', { month: '2026-10' }), /already has this October 2026 file/);

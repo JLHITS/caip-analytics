@@ -132,6 +132,16 @@ const heldFile = async (db, { dataset, month }) => (await db.query(
   'SELECT source_sha256 FROM national.dataset_months WHERE dataset = $1 AND month = $2', [dataset, monthToDate(month)],
 )).rows[0] || null;
 
+// An unchanged calls workbook produces new rates after a list-size correction.
+// Accept it only while this month's run is asking for it again.
+const needsTelephonyAgain = async (db, month) => (await db.query(`
+  SELECT 1 FROM national.import_runs runs
+  JOIN national.import_files lists ON lists.run_id = runs.id AND lists.dataset = 'population'
+  JOIN national.import_files calls ON calls.run_id = runs.id AND calls.dataset = 'telephony'
+  WHERE runs.month = $1 AND runs.status = 'fetching'
+    AND lists.status = 'imported' AND calls.status IN ('waiting', 'failed')
+`, [monthToDate(month)])).rows.length > 0;
+
 /**
  * Import a file an administrator supplied. It may be for the next month, or a
  * corrected one for a month already on the dashboards, which has to be confirmed
@@ -156,8 +166,11 @@ export async function addDataFile(db, { dataset: chosen, fileName, content, adde
     throw new RunError(`${fileName} is for ${label}. ${isoMonthToLabel(next)} has to come first.`);
   }
   const held = file.month === next ? null : await heldFile(db, file);
-  if (held?.source_sha256 === file.source.sha256) throw new RunError(`CAIP already has this ${label} file.`);
-  if (held && !replace) {
+  if (held?.source_sha256 === file.source.sha256) {
+    if (dataset !== 'telephony' || !await needsTelephonyAgain(db, file.month)) {
+      throw new RunError(`CAIP already has this ${label} file.`);
+    }
+  } else if (held && !replace) {
     throw new RunError(`CAIP already has ${datasetName(file.dataset).toLowerCase()} for ${label}, from a different file.`, 409);
   }
   const runId = await openRun(db, {
