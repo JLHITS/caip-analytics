@@ -25,7 +25,7 @@ This is CAIP.app's one monthly email. Every subscribe button on the site (home p
 The browser says only which practice or PCN and which month. The server builds the prompt from the published national data, asks OpenAI, saves the answer, records the use and returns it. So nobody can use CAIP's OpenAI account for anything else, or save their own words as a practice's analysis.
 
 - One analysis is kept for each practice. A new one takes its place, unless that is for a later month.
-- If the saved one is already up to date (this month or later, and the current prompt), it is returned and nothing is paid for.
+- If the saved one is already up to date (this month or later, and the current prompt), it is returned and nothing is paid for. To have one written again, delete it in the admin portal first.
 - If two people ask for the same practice at once, it is written once and both get it.
 - The limits only exist to stop a script: 100 an hour from one network address and 1,000 a day in all. They are at the top of `caipAnalysisWriter.js`.
 - If OpenAI fails, the visitor is asked to try again later and the team is emailed the reason, about once every 15 minutes while the same problem lasts.
@@ -91,7 +91,7 @@ The **Analyses** section shows the model in use, every saved analysis, and how m
 
 ## One prompt for every analysis
 
-`api/_lib/caipNationalData.js` gathers the figures from the published data files, and `src/utils/caipAnalysisPrompt.js` writes the prompt, whether someone pressed Generate or a monthly run is under way. The pooling, distributions and member summaries are in `src/utils/caipAnalysisInputs.js`, which the dashboard also uses for its own figures. Keep that shared path when the prompt or its inputs change, and raise `PROMPT_VERSION` in `src/constants/caipAnalysisVersion.js` so that saved analyses from the old prompt are offered a refresh.
+`api/_lib/caipNationalData.js` gathers the figures from the published data files, and `src/utils/caipAnalysisPrompt.js` writes the prompt, whether someone pressed Generate or a monthly run is under way. The pooling, distributions and member summaries are in `src/utils/caipAnalysisInputs.js`, which the dashboard also uses for its own figures. Keep that shared path when the prompt or its inputs change, and raise `PROMPT_VERSION` in `src/constants/caipAnalysisVersion.js` so that pages say when an analysis came from the old one.
 
 ## Letting the database sleep
 
