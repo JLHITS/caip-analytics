@@ -48,11 +48,11 @@ export function Button({ kind = 'plain', icon: Icon, busy = false, disabled, cla
 }
 
 /** For anything that can't be undone: the first press asks, the second does it. */
-export function ConfirmButton({ question, onConfirm, children, kind = 'plain', ...rest }) {
+export function ConfirmButton({ question, onConfirm, children, kind = 'plain', 'aria-label': name, ...rest }) {
   const [asking, setAsking] = useState(false);
   return (
     <Button
-      {...rest} kind={asking ? 'danger' : kind} onBlur={() => setAsking(false)}
+      {...rest} aria-label={asking ? undefined : name} kind={asking ? 'danger' : kind} onBlur={() => setAsking(false)}
       onClick={() => { if (asking) onConfirm(); setAsking(!asking); }}
     >
       {asking ? question : children}

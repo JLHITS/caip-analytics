@@ -74,7 +74,10 @@ export default async function handler(req, res) {
     await wakeScheduledCheck();
     return res.status(200).json(result);
   } catch (error) {
-    if (error instanceof RunError) return res.status(error.status).json({ error: error.message, canReplace: error.status === 409 });
+    if (error instanceof RunError) {
+      const { message, status } = error;
+      return res.status(status).json({ error: message, canReplace: status === 409, needsDataset: status === 422 });
+    }
     console.error('A data file could not be added:', error);
     return res.status(500).json({ error: `The file could not be added. ${error.message}` });
   }

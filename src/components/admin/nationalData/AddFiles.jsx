@@ -8,7 +8,7 @@ import { DATASETS, datasetName, monthName } from './datasets.js';
 
 /** One file on its way in: what happened to it, and any decision it is waiting for. */
 function AddedFile({ item, add, busy }) {
-  const { name, size, state, result, problem, canReplace, isUnknown } = item;
+  const { name, size, state, result, problem, canReplace, needsDataset } = item;
   return (
     <li>
       <div>
@@ -23,7 +23,7 @@ function AddedFile({ item, add, busy }) {
         {state === 'failed' && canReplace && (
           <Button disabled={busy} onClick={() => add(item, { ...item.choices, replace: true })}>Replace it with this file</Button>
         )}
-        {state === 'failed' && isUnknown && (
+        {state === 'failed' && needsDataset && (
           <select aria-label={`Dataset for ${name}`} value="" disabled={busy} onChange={(event) => add(item, { dataset: event.target.value })}>
             <option value="">Choose which dataset it is…</option>
             {DATASETS.map((dataset) => <option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}
@@ -53,9 +53,8 @@ export default function AddFiles({ task, finish, reload }) {
       update(item.id, { state: 'added', result });
       return result;
     } catch (error) {
-      update(item.id, {
-        state: 'failed', problem: error.message, canReplace: Boolean(error.data?.canReplace), isUnknown: /does not recognise/.test(error.message),
-      });
+      const { canReplace = false, needsDataset = false } = error.data || {};
+      update(item.id, { state: 'failed', problem: error.message, canReplace, needsDataset });
       return null;
     }
   }

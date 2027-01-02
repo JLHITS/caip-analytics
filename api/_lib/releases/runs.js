@@ -19,7 +19,7 @@ import { readSettings } from '../settings.js';
 import { refreshSite } from '../site.js';
 import { refreshSurgeryScreen } from '../surgeryScreen/published.js';
 import { checkMonth } from './checks.js';
-import { RELEASE_DATASET_IDS, addMonths, datasetName } from './datasets.js';
+import { RELEASE_DATASET_IDS, addMonths, datasetForFileName, datasetName } from './datasets.js';
 import { FileProblem, readDataFile, saveDataFile } from './importFile.js';
 import { NhsSiteError, downloadFile } from './nhsSite.js';
 
@@ -137,7 +137,11 @@ const heldFile = async (db, { dataset, month }) => (await db.query(
  * corrected one for a month already on the dashboards, which has to be confirmed
  * with `replace`. Returns `{ runId, dataset, month }`.
  */
-export async function addDataFile(db, { dataset, fileName, content, addedBy, replace = false }) {
+export async function addDataFile(db, { dataset: chosen, fileName, content, addedBy, replace = false }) {
+  const dataset = chosen || datasetForFileName(fileName);
+  if (!dataset) {
+    throw new RunError(`CAIP does not recognise ${fileName}. Use the name NHS England gave it, or choose which dataset it is.`, 422);
+  }
   let file;
   try {
     file = readDataFile({ dataset, fileName, content });
