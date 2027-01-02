@@ -4,11 +4,11 @@ import './adminCharts';
 import {
   Clock, Coffee, DoorOpen, Flag, Flame, Gamepad2, HeartPulse, RefreshCw, Skull, Trophy, Zap,
 } from 'lucide-react';
-import { callAdminApi } from '../../utils/account';
+import { callPrivateApi } from '../../utils/account';
 import { useLoad } from './portal/hooks';
 import { Button, LoadState, Page } from './portal/ui';
 
-const loadFigures = () => callAdminApi('/api/admin/games');
+const loadFigures = () => callPrivateApi('/api/admin/games');
 
 const GAMES = [
   { id: '3d', label: 'Surgery Runner 3D', color: '#0d9488' },

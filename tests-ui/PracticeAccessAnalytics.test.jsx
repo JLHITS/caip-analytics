@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ callAdminApi: vi.fn() }));
+const mocks = vi.hoisted(() => ({ callPrivateApi: vi.fn() }));
 vi.mock('../src/utils/account', () => mocks);
 import PracticeAccessAnalytics from '../src/components/admin/PracticeAccessAnalytics';
 
@@ -56,9 +56,9 @@ const NOTHING = {
   practices: [], feedback: [], selfVerifications: [], events: [],
 };
 
-beforeEach(() => mocks.callAdminApi.mockReset().mockResolvedValue(FIGURES));
+beforeEach(() => mocks.callPrivateApi.mockReset().mockResolvedValue(FIGURES));
 
-const asked = () => mocks.callAdminApi.mock.calls.map(([address]) => address);
+const asked = () => mocks.callPrivateApi.mock.calls.map(([address]) => address);
 const STAT = { selector: '.admin-stat-label span' };
 const stat = async (label) => (await screen.findByText(label, STAT)).closest('.admin-stat').textContent;
 const list = (title) => [...screen.getByRole('heading', { name: title }).parentElement.querySelectorAll('dl > div')]
@@ -128,21 +128,21 @@ describe('Practice Website Inspector analytics', () => {
     const user = userEvent.setup();
     const { rerender } = render(<PracticeAccessAnalytics dateRange={SEPTEMBER} refreshKey={1} />);
     await stat('Browsers');
-    mocks.callAdminApi.mockRejectedValue(new Error('The inspector’s activity could not be read. Please try again.'));
+    mocks.callPrivateApi.mockRejectedValue(new Error('The inspector’s activity could not be read. Please try again.'));
     rerender(<PracticeAccessAnalytics dateRange={SEPTEMBER} refreshKey={2} />);
     expect((await screen.findByRole('alert')).textContent).toContain('could not be read');
     expect(await stat('Browsers')).toContain('1,240');
 
     rerender(<PracticeAccessAnalytics dateRange={ALL_TIME} refreshKey={2} />);
     await waitFor(() => expect(screen.queryByText('Browsers', STAT)).toBeNull());
-    mocks.callAdminApi.mockResolvedValue(FIGURES);
+    mocks.callPrivateApi.mockResolvedValue(FIGURES);
     await user.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await stat('Browsers')).toContain('1,240');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('is plain about a period in which nothing happened', async () => {
-    mocks.callAdminApi.mockResolvedValue(NOTHING);
+    mocks.callPrivateApi.mockResolvedValue(NOTHING);
     render(<PracticeAccessAnalytics dateRange={SEPTEMBER} refreshKey={1} />);
     expect(await stat('Completed')).toContain('– completion');
     for (const text of [

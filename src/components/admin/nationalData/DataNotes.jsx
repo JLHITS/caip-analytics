@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { OC_SUPPLIERS, isOcPlaceholderSupplier, resolveOcSupplier } from '../../../constants/ocSuppliers.js';
-import { callAdminApi } from '../../../utils/account.js';
+import { callPrivateApi } from '../../../utils/account.js';
 import { useLoad, useTask } from '../portal/hooks.js';
 import { Button, ConfirmButton, LoadState, Notice, Panel } from '../portal/ui';
 import { DATASETS, datasetName, monthName } from './datasets.js';
@@ -65,18 +65,18 @@ function NoteForm({ note: original, months, systems, task, save, close }) {
 
 /** NHS England's remarks about a month, which the dashboards show beside its figures. */
 export default function DataNotes() {
-  const { data, error, loading, reload } = useLoad(useCallback(() => callAdminApi(PATH), []));
+  const { data, error, loading, reload } = useLoad(useCallback(() => callPrivateApi(PATH), []));
   const [editing, setEditing] = useState(null);
   const [showAll, setShowAll] = useState(false);
   const task = useTask();
   const save = (note) => task.run('save', async () => {
-    await callAdminApi(PATH, { note });
+    await callPrivateApi(PATH, { note });
     setEditing(null);
     await reload();
     return 'Saved. The dashboards show it now.';
   });
   const remove = (note) => task.run(`delete-${note.id}`, async () => {
-    await callAdminApi(PATH, { id: note.id }, { method: 'DELETE' });
+    await callPrivateApi(PATH, { id: note.id }, { method: 'DELETE' });
     await reload();
     return 'The note was deleted.';
   });

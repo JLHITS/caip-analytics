@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { Activity } from 'lucide-react';
-import { callAdminApi } from '../../../utils/account.js';
+import { callPrivateApi } from '../../../utils/account.js';
 import { formatBytes, formatNumber, formatTime } from '../portal/format.js';
 import { useLoad, useTask } from '../portal/hooks.js';
 import { Button, LoadState, Meter, Notice, Page, Panel, Status, Table } from '../portal/ui';
@@ -31,8 +31,8 @@ function Overall({ latest }) {
 
 function PlanChoice({ value, task, reload }) {
   const choose = (event) => task.run('plan', async () => {
-    await callAdminApi('/api/admin/settings', { name: 'neonPlan', value: event.target.value });
-    await callAdminApi(PATH, {});
+    await callPrivateApi('/api/admin/settings', { name: 'neonPlan', value: event.target.value });
+    await callPrivateApi(PATH, {});
     await reload();
     return 'The plan has been changed and everything checked again.';
   });
@@ -94,10 +94,10 @@ const TABLE_COLUMNS = [
 
 /** How the Neon database is doing, how much of its plan is used, and what has gone wrong lately. */
 export default function DatabaseHealth({ go }) {
-  const { data: state, error, loading, reload } = useLoad(useCallback(() => callAdminApi(PATH), []));
+  const { data: state, error, loading, reload } = useLoad(useCallback(() => callPrivateApi(PATH), []));
   const task = useTask();
   const checkNow = () => task.run('check', async () => {
-    await callAdminApi(PATH, {});
+    await callPrivateApi(PATH, {});
     await reload();
     return 'Everything has been checked again.';
   });

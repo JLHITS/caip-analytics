@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Eye, Send } from 'lucide-react';
-import { callAdminApi } from '../../../utils/account.js';
+import { callPrivateApi } from '../../../utils/account.js';
 import TestSend from '../broadcast/TestSend';
 import { callToSend } from '../broadcast/api.js';
 import { Dialog } from '../broadcast/ui';
@@ -14,7 +14,7 @@ const PATH = '/api/send-monthly-update';
 const newsItems = (count) => `${formatNumber(count)} news item${count === 1 ? '' : 's'}`;
 
 function Preview({ month, onClose }) {
-  const { data: email, error, loading, reload } = useLoad(useCallback(() => callAdminApi('/api/preview-monthly-update', { month }), [month]));
+  const { data: email, error, loading, reload } = useLoad(useCallback(() => callPrivateApi('/api/preview-monthly-update', { month }), [month]));
   return (
     <Dialog title={email?.subject || `${month} update`} wide onClose={onClose}>
       <LoadState loading={loading} error={error} retry={reload} />
@@ -41,10 +41,10 @@ function Audience({ counts: { targeted, genericVariants, skippedForAnalysis, alr
 
 /** Try the update for a month, then send it. */
 function SendMonth({ month, adminEmail, onSent }) {
-  const { data: counts, error, loading, reload } = useLoad(useCallback(() => callAdminApi(PATH, { month, dryRun: true }), [month]));
+  const { data: counts, error, loading, reload } = useLoad(useCallback(() => callPrivateApi(PATH, { month, dryRun: true }), [month]));
   const task = useTask();
   const test = async (address) => {
-    const { email } = await callAdminApi('/api/send-test-email', { type: 'monthly-update', email: address, month });
+    const { email } = await callPrivateApi('/api/send-test-email', { type: 'monthly-update', email: address, month });
     return `Test ${month} update sent to ${email}.`;
   };
   const send = () => task.run('send', async () => {

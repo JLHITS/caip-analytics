@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
-import { callAdminApi } from '../../../utils/account';
+import { callPrivateApi } from '../../../utils/account';
 import FirstRows from '../portal/FirstRows';
 import { downloadText, formatNumber, formatTime } from '../portal/format';
 import { useLoad } from '../portal/hooks';
 import { Button, LoadState, Page, Panel, Table } from '../portal/ui';
 
-const loadPractices = async () => (await callAdminApi('/api/admin/usage?show=practices')).practices;
+const loadPractices = async () => (await callPrivateApi('/api/admin/usage?show=practices')).practices;
 
 const COLUMNS = [
   { key: 'practiceName', label: 'Practice', render: (practice) => practice.practiceName || 'Unknown' },

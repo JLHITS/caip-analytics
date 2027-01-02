@@ -1,10 +1,10 @@
-import { callAdminApi } from '../../utils/account.js';
+import { callPrivateApi } from '../../utils/account.js';
 import { useTask } from './portal/hooks.js';
 
 const API = '/api/caip-admin';
 
-export const loadAnalyses = () => callAdminApi(`${API}?view=analyses`);
-export const loadRuns = () => callAdminApi(`${API}?view=runs`);
+export const loadAnalyses = () => callPrivateApi(`${API}?view=analyses`);
+export const loadRuns = () => callPrivateApi(`${API}?view=runs`);
 
 /**
  * `useTask` for a panel of saved analyses or monthly runs. `change(name, request,
@@ -15,7 +15,7 @@ export function useChange(reload) {
   const { run, ...task } = useTask();
   const change = (name, request, describe) => run(name, async () => {
     try {
-      return describe(await callAdminApi(API, request));
+      return describe(await callPrivateApi(API, request));
     } finally {
       await reload();
     }

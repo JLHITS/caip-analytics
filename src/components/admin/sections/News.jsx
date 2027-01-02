@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { callAdminApi } from '../../../utils/account.js';
+import { callPrivateApi } from '../../../utils/account.js';
 import { forgetSite } from '../../../utils/site.js';
 import { sendToEveryone } from '../broadcast/api.js';
 import { newsEmail } from '../broadcast/starters.js';
@@ -14,10 +14,10 @@ import '../newsAndEmail/news-and-email.css';
 const PATH = '/api/admin/news';
 const BLANK = { headline: '', body: '', active: true, priority: 0 };
 
-const loadNews = () => callAdminApi(PATH);
+const loadNews = () => callPrivateApi(PATH);
 
 async function change(body) {
-  const answer = await callAdminApi(PATH, body);
+  const answer = await callPrivateApi(PATH, body);
   forgetSite();
   return answer;
 }

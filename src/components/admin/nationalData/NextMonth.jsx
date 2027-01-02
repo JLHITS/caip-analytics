@@ -1,5 +1,5 @@
 import { CalendarClock, Download, Loader2 } from 'lucide-react';
-import { callAdminApi } from '../../../utils/account.js';
+import { callPrivateApi } from '../../../utils/account.js';
 import { formatNumber, formatTime } from '../portal/format.js';
 import { Button, Panel, Status, Table } from '../portal/ui';
 import { datasetName, monthName } from './datasets.js';
@@ -54,12 +54,12 @@ export default function NextMonth({ state, run, task, fetchAll, reload }) {
   const canFetch = needed.length === 0 && (!run || run.files.some(({ status }) => status === 'waiting'));
 
   const check = () => task.run('check', async () => {
-    await callAdminApi('/api/admin/national-data', { action: 'check' });
+    await callPrivateApi('/api/admin/national-data', { action: 'check' });
     await reload();
     return 'Checked GOV.UK and NHS England just now.';
   });
   const setChoice = (name, value) => task.run(name, async () => {
-    await callAdminApi('/api/admin/settings', { name, value });
+    await callPrivateApi('/api/admin/settings', { name, value });
     await reload();
   });
 

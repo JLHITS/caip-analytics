@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { RefreshCw, UserPlus } from 'lucide-react';
-import { callAdminApi } from '../../../utils/account';
+import { callPrivateApi } from '../../../utils/account';
 import { useSettled } from '../dashboard/figures';
 import { formatNumber, formatTime } from '../portal/format';
 import { useLoad, useTask } from '../portal/hooks';
@@ -67,11 +67,11 @@ function Actions({ admin, person, task, change }) {
 export default function People({ admin }) {
   const [search, setSearch] = useState('');
   const wanted = useSettled(search.trim());
-  const load = useCallback(() => callAdminApi(`/api/admin/people?${new URLSearchParams({ search: wanted })}`), [wanted]);
+  const load = useCallback(() => callPrivateApi(`/api/admin/people?${new URLSearchParams({ search: wanted })}`), [wanted]);
   const { data, loading, error, reload } = useLoad(load);
   const task = useTask();
   const change = (action, details, done, name = action) => task.run(name, async () => {
-    await callAdminApi('/api/admin/people', { action, ...details });
+    await callPrivateApi('/api/admin/people', { action, ...details });
     await reload();
     return done;
   });

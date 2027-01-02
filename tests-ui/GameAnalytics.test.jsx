@@ -4,8 +4,8 @@ import { Chart } from 'chart.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { summarisePlays } from '../src/games/surgery-runner-3d/playStats';
 
-const callAdminApi = vi.hoisted(() => vi.fn());
-vi.mock('../src/utils/account', () => ({ callAdminApi }));
+const callPrivateApi = vi.hoisted(() => vi.fn());
+vi.mock('../src/utils/account', () => ({ callPrivateApi }));
 vi.mock('react-chartjs-2', () => ({
   Bar: ({ data, 'aria-label': label }) => <div role="img" aria-label={label} data-chart={JSON.stringify(data)} />,
 }));
@@ -27,13 +27,13 @@ const figures = {
   },
 };
 
-beforeEach(() => callAdminApi.mockReset().mockResolvedValue(figures));
+beforeEach(() => callPrivateApi.mockReset().mockResolvedValue(figures));
 
 describe('Game analytics', () => {
   it('shows Surgery Runner 3D first and charts both games together', async () => {
     render(<GameAnalytics />);
     const table = within(await screen.findByRole('region', { name: 'Level by level figures' }));
-    expect(callAdminApi).toHaveBeenCalledWith('/api/admin/games');
+    expect(callPrivateApi).toHaveBeenCalledWith('/api/admin/games');
     expect(screen.getByRole('button', { name: 'Surgery Runner 3D' }).getAttribute('aria-pressed')).toBe('true');
     const row = within(table.getByRole('row', { name: /Morning Surgery/ }));
     expect(row.getAllByRole('cell').map((c) => c.textContent)).toEqual(['2', '50%', '1.0']);
@@ -70,14 +70,14 @@ describe('Game analytics', () => {
 
   it('keeps the figures on show when a refresh fails, and recovers', async () => {
     const user = userEvent.setup();
-    callAdminApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
+    callPrivateApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
     render(<GameAnalytics />);
     expect((await screen.findByRole('alert')).textContent).toContain('The figures could not be loaded.');
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('ADA')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
 
-    callAdminApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
+    callPrivateApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByRole('alert');
     expect(screen.getByText('ADA')).toBeTruthy();

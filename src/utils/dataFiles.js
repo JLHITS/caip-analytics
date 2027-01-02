@@ -2,7 +2,7 @@
 // request may be, so they go in parts.
 
 import { ApiError } from './api.js';
-import { adminFetch, callAdminApi } from './account.js';
+import { adminFetch, callPrivateApi } from './account.js';
 
 const PATH = '/api/admin/national-data-file';
 const PART_SIZE = 4_000_000;
@@ -39,5 +39,5 @@ export async function uploadDataFile(file) {
       await sendPart(upload, part, content.slice(part * PART_SIZE, (part + 1) * PART_SIZE));
     }
   }));
-  return (choices = {}) => callAdminApi(PATH, { upload, parts, fileName: file.name, ...choices });
+  return (choices = {}) => callPrivateApi(PATH, { upload, parts, fileName: file.name, ...choices });
 }

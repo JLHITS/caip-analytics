@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { callAdminApi } from '../../../utils/account';
+import { callPrivateApi } from '../../../utils/account';
 import { formatTime } from '../portal/format';
 import { useLoad, useTask } from '../portal/hooks';
 import { Button, LoadState, Notice, Page, Panel, Table } from '../portal/ui';
 
-const loadPage = (before) => callAdminApi(`/api/admin/activity${before ? `?before=${before}` : ''}`);
+const loadPage = (before) => callPrivateApi(`/api/admin/activity${before ? `?before=${before}` : ''}`);
 const loadNewest = () => loadPage();
 
 const inWords = (key) => key.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);

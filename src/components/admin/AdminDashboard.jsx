@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Activity, Building2, Calendar, RefreshCw, Sparkles, Stethoscope } from 'lucide-react';
-import { callAdminApi } from '../../utils/account';
+import { callPrivateApi } from '../../utils/account';
 import { ANALYTICS_PRESETS, describeRange, resolveAnalyticsRange } from '../../utils/adminDashboardAnalytics';
 import { useSettled } from './dashboard/figures';
 import LocalTools from './dashboard/LocalTools';
@@ -17,7 +17,7 @@ const VIEWS = [
   { key: 'inspector', label: 'Practice Website Inspector', description: 'Inspections & engagement' },
 ];
 
-const loadOverview = () => callAdminApi('/api/admin/usage?show=overview');
+const loadOverview = () => callPrivateApi('/api/admin/usage?show=overview');
 
 /** What needs an administrator anywhere in CAIP, with a way to the page that deals with it. */
 function Alerts({ alerts, go }) {

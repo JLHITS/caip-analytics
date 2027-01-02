@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { callAdminApi } from '../../../utils/account.js';
+import { callPrivateApi } from '../../../utils/account.js';
 import AddFiles from '../nationalData/AddFiles';
 import { MonthsHeld, Releases } from '../nationalData/DataHeld';
 import DataNotes from '../nationalData/DataNotes';
@@ -14,7 +14,7 @@ const PATH = '/api/admin/national-data';
 
 /** NHS England's monthly data: what is due, what is being brought in and what is on the dashboards. */
 export default function NationalData() {
-  const { data: state, error, loading, reload } = useLoad(useCallback(() => callAdminApi(PATH), []));
+  const { data: state, error, loading, reload } = useLoad(useCallback(() => callPrivateApi(PATH), []));
   const task = useTask();
 
   // Work through a run a file at a time. If this page is closed, the scheduled
@@ -22,17 +22,17 @@ export default function NationalData() {
   const finish = async (runId) => {
     let step;
     do {
-      ({ step } = await callAdminApi(PATH, { action: 'advance', runId }));
+      ({ step } = await callPrivateApi(PATH, { action: 'advance', runId }));
       await reload();
     } while (step.did && step.did !== 'published');
   };
   const fetchAll = () => task.run('fetch', async () => {
-    const { runId } = await callAdminApi(PATH, { action: 'fetch' });
+    const { runId } = await callPrivateApi(PATH, { action: 'fetch' });
     await reload();
     await finish(runId);
   });
   const act = (action, details, done, name = action) => task.run(name, async () => {
-    await callAdminApi(PATH, { action, ...details });
+    await callPrivateApi(PATH, { action, ...details });
     if (action === 'retry') await finish(details.runId);
     await reload();
     return done;

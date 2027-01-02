@@ -1,12 +1,12 @@
 import { RefreshCw, Star, Trash2 } from 'lucide-react';
-import { callAdminApi } from '../../../utils/account.js';
+import { callPrivateApi } from '../../../utils/account.js';
 import { formatNumber, formatTime } from '../portal/format.js';
 import { useLoad, useTask } from '../portal/hooks.js';
 import { Button, ConfirmButton, LoadState, Notice, Page, Panel, Status } from '../portal/ui';
 import '../newsAndEmail/news-and-email.css';
 
 const PATH = '/api/admin/testimonials';
-const loadTestimonials = async () => (await callAdminApi(PATH)).testimonials;
+const loadTestimonials = async () => (await callPrivateApi(PATH)).testimonials;
 
 const Stars = ({ count }) => (
   <span className="ne-stars" role="img" aria-label={`${count} out of 5 stars`}>
@@ -43,7 +43,7 @@ export default function Testimonials() {
   const { data: testimonials, error, loading, reload } = useLoad(loadTestimonials);
   const task = useTask();
   const remove = ({ id }) => task.run(id, async () => {
-    await callAdminApi(PATH, { id }, { method: 'DELETE' });
+    await callPrivateApi(PATH, { id }, { method: 'DELETE' });
     await reload();
     return 'The testimonial was deleted.';
   });

@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { Activity, CheckCircle2, Download, Eye, Users, XCircle } from 'lucide-react';
-import { callAdminApi } from '../../utils/account';
+import { callPrivateApi } from '../../utils/account';
 import { StatCard } from './dashboard/parts';
 import { formatNumber, formatPercent, formatTime } from './portal/format';
 import { useLoad } from './portal/hooks';
@@ -253,7 +253,7 @@ function Details({ totals, breakdowns, practices, feedback, selfVerifications, e
 export default function PracticeAccessAnalytics({ dateRange: { start, end, allTime }, refreshKey }) {
   const address = `/api/practice-access-events?${new URLSearchParams({ ...(allTime ? {} : { from: start }), to: end })}`;
   const wanted = useMemo(() => ({ address, refreshKey }), [address, refreshKey]);
-  const load = useCallback(async () => ({ figures: await callAdminApi(wanted.address), address: wanted.address }), [wanted]);
+  const load = useCallback(async () => ({ figures: await callPrivateApi(wanted.address), address: wanted.address }), [wanted]);
   const { data, loading, error, reload } = useLoad(load);
   // If these could not be loaded, those of another period must not pass for them.
   const figures = error && data?.address !== address ? null : data?.figures;

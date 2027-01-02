@@ -2,8 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ callAdminApi: vi.fn(), downloadText: vi.fn() }));
-vi.mock('../src/utils/account', () => ({ callAdminApi: mocks.callAdminApi }));
+const mocks = vi.hoisted(() => ({ callPrivateApi: vi.fn(), downloadText: vi.fn() }));
+vi.mock('../src/utils/account', () => ({ callPrivateApi: mocks.callPrivateApi }));
 vi.mock('../src/components/admin/portal/format', async (original) => ({ ...await original(), downloadText: mocks.downloadText }));
 import PracticeUsage from '../src/components/admin/sections/PracticeUsage';
 
@@ -15,7 +15,7 @@ const names = () => screen.getAllByRole('rowheader').map((cell) => cell.textCont
 
 beforeEach(() => {
   mocks.downloadText.mockReset();
-  mocks.callAdminApi.mockReset().mockResolvedValue({ practices: PRACTICES });
+  mocks.callPrivateApi.mockReset().mockResolvedValue({ practices: PRACTICES });
 });
 
 describe('Practice usage', () => {
@@ -52,7 +52,7 @@ describe('Practice usage', () => {
 
   it('draws the 200 most recent until all are asked for', async () => {
     const user = userEvent.setup();
-    mocks.callAdminApi.mockResolvedValue({
+    mocks.callPrivateApi.mockResolvedValue({
       practices: Array.from({ length: 205 }, (_, index) => ({ ...PRACTICES[0], odsCode: `A${10000 + index}` })),
     });
     render(<PracticeUsage />);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { callAdminApi } from '../../../utils/account';
+import { callPrivateApi } from '../../../utils/account';
 import { useLoad } from '../portal/hooks';
 
 /** Where to ask for a selection: see api/admin/usage.js. */
@@ -18,7 +18,7 @@ function addressOf({ range, ...selection }) {
  */
 export function useFigures(selection) {
   const load = useCallback(
-    async () => ({ ...await callAdminApi(addressOf(selection)), selection }),
+    async () => ({ ...await callPrivateApi(addressOf(selection)), selection }),
     [selection],
   );
   const { data, loading, error, reload } = useLoad(load);

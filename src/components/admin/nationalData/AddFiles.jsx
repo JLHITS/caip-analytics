@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { FileUp, Link2 } from 'lucide-react';
-import { callAdminApi } from '../../../utils/account.js';
+import { callPrivateApi } from '../../../utils/account.js';
 import { uploadDataFile } from '../../../utils/dataFiles.js';
 import { formatBytes } from '../portal/format.js';
 import { Button, Panel, Status } from '../portal/ui';
@@ -83,7 +83,7 @@ export default function AddFiles({ task, finish, reload }) {
   });
 
   const addLinks = () => task.run('links', async () => {
-    const { message } = await callAdminApi('/api/admin/national-data', { action: 'links', urls: links.split(/\s+/) });
+    const { message } = await callPrivateApi('/api/admin/national-data', { action: 'links', urls: links.split(/\s+/) });
     setLinks('');
     await reload();
     return message;

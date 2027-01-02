@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import AccountButton from '../src/components/account/AccountButton';
 import AdminGate from '../src/components/account/AdminGate';
 import DetailsForm from '../src/components/account/DetailsForm';
-import { adminFetch, callAdminApi, checkAccount, getAccount } from '../src/utils/account.js';
+import { adminFetch, callPrivateApi, checkAccount, getAccount } from '../src/utils/account.js';
 import { searchOrganisations } from '../src/data/organisations.js';
 import { REGISTERED, accountServer } from './accountServer';
 
@@ -127,7 +127,7 @@ describe('Knowing who is signed in', () => {
     const refusal = () => Response.json({ error: 'Please sign in.', code: 'signed-out' }, { status: 401 });
     accountServer({ 'admin@nhs.net': { isAdmin: true } }, { signedInAs: 'admin@nhs.net', others: refusal });
     await checkAccount();
-    await expect(callAdminApi('/api/anything')).rejects.toThrow('Please sign in.');
+    await expect(callPrivateApi('/api/anything')).rejects.toThrow('Please sign in.');
     expect(getAccount()).toBeNull();
     await checkAccount({ now: true });
     expect(getAccount()).toBeTruthy();

@@ -1,5 +1,5 @@
 import { Download, PenLine, RefreshCw } from 'lucide-react';
-import { callAdminApi } from '../../../utils/account.js';
+import { callPrivateApi } from '../../../utils/account.js';
 import MonthlyUpdate from '../newsAndEmail/MonthlyUpdate';
 import FirstRows from '../portal/FirstRows';
 import { downloadText, formatNumber, formatTime } from '../portal/format.js';
@@ -7,7 +7,7 @@ import { useLoad } from '../portal/hooks.js';
 import { Button, LoadState, Page, Panel, Stat, Stats, Status, Table } from '../portal/ui';
 import '../newsAndEmail/news-and-email.css';
 
-const loadSubscribers = () => callAdminApi('/api/subscriptions-list');
+const loadSubscribers = () => callPrivateApi('/api/subscriptions-list');
 
 const STATUSES = {
   active: { tone: 'success', label: 'Verified' },

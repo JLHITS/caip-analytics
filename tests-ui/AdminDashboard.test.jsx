@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ callAdminApi: vi.fn() }));
+const mocks = vi.hoisted(() => ({ callPrivateApi: vi.fn() }));
 vi.mock('../src/utils/account', () => mocks);
 vi.mock('react-chartjs-2', () => ({
   Bar: ({ data, 'aria-label': label }) => (
@@ -64,7 +64,7 @@ function serve(address) {
   };
 }
 
-const asked = (show) => mocks.callAdminApi.mock.calls.map(([address]) => address).filter((address) => address.includes(`show=${show}`));
+const asked = (show) => mocks.callPrivateApi.mock.calls.map(([address]) => address).filter((address) => address.includes(`show=${show}`));
 const activityChart = () => screen.queryByRole('img', { name: 'Data look-ups and AI analyses over time' });
 const chart = () => JSON.parse(activityChart().getAttribute('data-chart'));
 const september = (data = chart()) => data.datasets.map((series) => series.data[data.labels.indexOf('Sep 2026')]);
@@ -74,7 +74,7 @@ const press = (user, name) => user.click(screen.getByRole('button', { name, exac
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-09-28T14:00:00Z'));
-  mocks.callAdminApi.mockReset().mockImplementation(async (address) => serve(address));
+  mocks.callPrivateApi.mockReset().mockImplementation(async (address) => serve(address));
 });
 afterEach(() => vi.useRealTimers());
 
@@ -179,7 +179,7 @@ describe('Admin dashboard reporting', () => {
     await waitFor(() => expect(started()).toBe('Started1inspections'));
     await press(user, 'All time');
     await waitFor(() => expect(started()).toBe('Started2inspections'));
-    expect(mocks.callAdminApi.mock.calls.map(([address]) => address).filter((address) => address.includes('practice-access')))
+    expect(mocks.callPrivateApi.mock.calls.map(([address]) => address).filter((address) => address.includes('practice-access')))
       .toEqual(['/api/practice-access-events?from=2026-04-01&to=2026-09-28', '/api/practice-access-events?to=2026-09-28']);
   });
 
@@ -226,7 +226,7 @@ describe('Admin dashboard reporting', () => {
 
   it('keeps the last successful snapshot on refresh errors instead of showing false zeroes', async () => {
     const user = await mount();
-    mocks.callAdminApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
+    mocks.callPrivateApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
     await press(user, 'Refresh dashboard');
     expect((await screen.findByRole('alert')).textContent).toContain('last successful snapshot');
     expect(september()).toEqual([2, 1]);
@@ -235,7 +235,7 @@ describe('Admin dashboard reporting', () => {
 
   it('never passes off one period’s figures as another’s when they cannot be loaded', async () => {
     const user = await mount();
-    mocks.callAdminApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
+    mocks.callPrivateApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
     await press(user, '7 days');
     expect((await screen.findByRole('alert')).textContent).toContain('The figures could not be loaded.');
     expect(activityChart()).toBeNull();
@@ -245,7 +245,7 @@ describe('Admin dashboard reporting', () => {
   });
 
   it('shows an initial loading failure without inventing empty lifetime or activity totals', async () => {
-    mocks.callAdminApi.mockRejectedValueOnce(new Error('We couldn’t reach CAIP. Check your connection and try again.'));
+    mocks.callPrivateApi.mockRejectedValueOnce(new Error('We couldn’t reach CAIP. Check your connection and try again.'));
     render(<AdminDashboard />);
     expect((await screen.findByRole('alert')).textContent).toContain('couldn’t be loaded');
     expect(screen.queryByRole('region', { name: 'Lifetime national usage' })).toBeNull();

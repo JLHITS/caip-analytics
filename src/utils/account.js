@@ -93,7 +93,6 @@ export async function callPrivateApi(path, body, options) {
     throw error;
   }
 }
-export const callAdminApi = callPrivateApi;
 
 /** `fetch` for the admin portal, for code that needs the whole response. */
 export async function adminFetch(resource, options = {}) {

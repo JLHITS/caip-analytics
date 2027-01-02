@@ -1,12 +1,12 @@
 import { isoMonthToLabel } from '../../../data/appointmentTrendSchema.js';
 import { searchOrganisations } from '../../../data/organisations';
-import { callAdminApi } from '../../../utils/account';
+import { callPrivateApi } from '../../../utils/account';
 import PracticeLookup from '../../ui/PracticeLookup';
 import { useLoad, useTask } from '../portal/hooks';
 import { ConfirmButton, LoadState, Notice, Page, Panel, Status, Table } from '../portal/ui';
 
 const ENDPOINT = '/api/admin/surgeryscreen';
-const loadChosen = async () => (await callAdminApi(ENDPOINT)).chosen;
+const loadChosen = async () => (await callPrivateApi(ENDPOINT)).chosen;
 
 /** PCNs and practices together, as the search box wants them. */
 async function search(query) {
@@ -27,7 +27,7 @@ export default function SurgeryScreen() {
   const { data: chosen, loading, error, reload } = useLoad(loadChosen);
   const task = useTask();
   const change = (details, done) => task.run('change', async () => {
-    await callAdminApi(ENDPOINT, details);
+    await callPrivateApi(ENDPOINT, details);
     await reload();
     return done;
   });
