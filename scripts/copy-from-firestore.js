@@ -86,6 +86,25 @@ export async function copyCollection({ db, firestore, Timestamp, job, log = () =
   }
 }
 
+/**
+ * Copy one collection and check that nothing was missed: there should be as many
+ * rows as documents. `missing` is how many there are not. If any, the next run
+ * copies the collection from the beginning, even with --new.
+ */
+export async function copyAndCheck({ db, firestore, job, ...rest }) {
+  const source = sourceOf(firestore, job);
+  const before = await countOf(source);
+  const copied = await copyCollection({ db, firestore, job, ...rest });
+  if (!job.held) return { ...copied, missing: 0 };
+
+  // One added or deleted during the copy may not be held, so the lower count matters.
+  const documents = Math.min(before, await countOf(source));
+  const { rows: [{ count: held }] } = await db.query(`SELECT count(*) AS count FROM ${job.held}`);
+  const missing = Math.max(0, documents - copied.leftOut - held);
+  if (missing) await db.query('UPDATE app.firestore_copies SET position = NULL, finished_at = NULL WHERE collection = $1', [copied.name]);
+  return { ...copied, documents, held, missing };
+}
+
 async function main() {
   const only = process.argv.find((argument) => argument.startsWith('--only='))?.slice('--only='.length).split(',');
   const jobs = COLLECTIONS.filter((job) => !only || only.includes(nameOf(job)));
@@ -114,15 +133,13 @@ async function main() {
         console.log(`${nameOf(job)}: copied before`);
         continue;
       }
-      const { name, read, leftOut } = await copyCollection({ db, firestore, Timestamp, job, log: console.log });
-      // Proof that nothing was missed: as many rows as there are documents.
-      const expected = await countOf(sourceOf(firestore, job));
-      const held = job.held ? (await db.query(`SELECT count(*) AS count FROM ${job.held}`)).rows[0].count : null;
-      const missing = held === null ? 0 : Math.max(0, expected - leftOut - held);
+      const { name, read, leftOut, documents, held, missing } = await copyAndCheck({
+        db, firestore, Timestamp, job, log: console.log,
+      });
       short += missing;
       console.log(
         `${name}: read ${read}${leftOut ? `, left out ${leftOut}` : ''}`
-        + `${held === null ? '' : `, now ${held} rows for ${expected} documents`}${missing ? `, ${missing} MISSING` : ''}`,
+        + `${job.held ? `, now ${held} rows for ${documents} documents` : ''}${missing ? `, ${missing} MISSING` : ''}`,
       );
     }
   } finally {
