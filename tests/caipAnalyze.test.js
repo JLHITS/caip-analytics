@@ -7,7 +7,7 @@ import { saveAnalysis, savedAnalysis } from '../api/_lib/caipAnalyses.js';
 import { EVERYONE_LIMIT, VISITOR_LIMIT, createAnalysisWriter } from '../api/_lib/caipAnalysisWriter.js';
 import { PROMPT_VERSION } from '../src/constants/caipAnalysisVersion.js';
 import {
-  ANALYSIS_TEXT, LAST_MONTH, MONTH, clearAnalyses, fakeOpenAI, loadContext, publishBothMonths,
+  ANALYSIS_TEXT, LAST_MONTH, MONTH, clearAnalyses, countedAnalyses, fakeOpenAI, loadContext, publishBothMonths,
 } from './helpers/analyses.js';
 import { createBrowser } from './helpers/request.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
@@ -22,24 +22,22 @@ before(async () => {
 });
 beforeEach(() => clearAnalyses(db));
 
-/** The endpoint with OpenAI, email and the usage records replaced. */
+/** The endpoint with OpenAI and email replaced. */
 function start({ openai = fakeOpenAI(), env = {} } = {}) {
   const sent = [];
-  const recorded = [];
   const handler = createAnalyzeHandler({
     analysisFor: createAnalysisWriter({
       env: { OPENAI_KEY: 'sk-test', OPENAI_MODEL: 'gpt-5.4', OPENAI_REASONING_EFFORT: 'xhigh', ...env },
       fetchImpl: openai.fetchImpl,
       send: async (message) => { sent.push(message); },
       loadContext,
-      usage: { recordAnalysis: async (_, details) => { recorded.push(details); } },
       lookAgainMs: 5,
     }),
   });
   const ask = (odsCode, month = MONTH, { browser = createBrowser(), ...options } = {}) => (
     browser.call(handler, { method: 'POST', body: { odsCode, month }, ...options })
   );
-  return { handler, ask, openai, sent, recorded };
+  return { handler, ask, openai, sent };
 }
 
 const save = (odsCode, month, details = {}) => saveAnalysis(db, {
@@ -70,9 +68,9 @@ test('the browser names a practice and a month; the server writes the prompt, sa
   assert.ok(saved.evidence.length > 10, 'with the figures it was written from');
   const page = await createBrowser().call(analyses, { query: { odsCode: 'A00001', month: MONTH } });
   assert.deepEqual(page.body.saved, result.body.analysis, 'everyone who opens the page sees it at once');
-  assert.deepEqual(h.recorded, [{
+  assert.deepEqual(await countedAnalyses(db), [{
     odsCode: 'A00001', practiceName: 'A00001 SURGERY', pcnName: 'EXAMPLE PCN', icbName: 'Example Sub-ICB', month: MONTH,
-    scope: 'entire_timeframe', promptVersion: PROMPT_VERSION,
+    scope: 'entire_timeframe', promptVersion: PROMPT_VERSION, source: null,
   }]);
 });
 
@@ -108,7 +106,7 @@ test('when several people ask at once, it is written once and they all get it', 
   release(null);
   assert.deepEqual((await answers).map(({ status, body }) => [status, body.analysis.analysis]), Array(3).fill([200, ANALYSIS_TEXT]));
   assert.equal(h.openai.created.length, 1);
-  assert.equal(h.recorded.length, 1);
+  assert.equal((await countedAnalyses(db)).length, 1);
 
   const other = start();
   await Promise.all([other.ask('B00002'), other.ask('C00003')]);

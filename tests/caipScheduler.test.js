@@ -7,7 +7,8 @@ import { jobsInFull, runsInFull } from '../api/_lib/caipRunStore.js';
 import { createCaipScheduler, isRunInProgress } from '../api/_lib/caipScheduler.js';
 import { PROMPT_VERSION } from '../src/constants/caipAnalysisVersion.js';
 import {
-  ANALYSIS_TEXT, LAST_MONTH, MONTH, clearAnalyses, fakeOpenAI, loadContext, publishBothMonths, statementsDuring, subscribe,
+  ANALYSIS_TEXT, LAST_MONTH, MONTH, clearAnalyses, countedAnalyses, fakeOpenAI, loadContext, openedBefore, publishBothMonths,
+  statementsDuring, subscribe,
 } from './helpers/analyses.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
 
@@ -38,10 +39,9 @@ const save = (odsCode, month, details = {}) => saveAnalysis(db, {
 });
 
 /** A scheduler with everything outside the database replaced, and what it did. */
-function start({ openai = fakeOpenAI(), latest = { id: '2026-10', label: MONTH }, popularPractices = async () => [], env = {}, send } = {}) {
+function start({ openai = fakeOpenAI(), latest = { id: '2026-10', label: MONTH }, env = {}, send } = {}) {
   const sent = [];
   const loads = [];
-  const recorded = [];
   const scheduler = createCaipScheduler({
     env: { OPENAI_KEY: 'sk-test', OPENAI_MODEL: 'gpt-6.2-astra', OPENAI_REASONING_EFFORT: 'high', ...env },
     fetchImpl: openai.fetchImpl,
@@ -49,10 +49,9 @@ function start({ openai = fakeOpenAI(), latest = { id: '2026-10', label: MONTH }
     appUrl: 'https://caip.app',
     loadContext: (options) => { loads.push(options.month); return loadContext(options); },
     loadLatestMonth: async () => latest,
-    usage: { popularPractices, recordAnalysis: async (_, details) => { recorded.push(details); } },
     emailGapMs: 0,
   });
-  return { ...scheduler, openai, sent, loads, recorded, latest };
+  return { ...scheduler, openai, sent, loads, latest };
 }
 
 const theRun = async () => (await runsInFull(db))[0];
@@ -111,7 +110,7 @@ test('the whole run: write in the background, save, email each subscriber once, 
   );
   assert.ok(saved.evidence.length > 10);
   assert.equal((await analysesFor('A00001', MONTH)).saved.analysis, ANALYSIS_TEXT, 'the page shows it');
-  assert.deepEqual(h.recorded, [{
+  assert.deepEqual(await countedAnalyses(db), [{
     odsCode: 'A00001', practiceName: 'A00001 SURGERY', pcnName: 'EXAMPLE PCN', icbName: 'Example ICB', month: MONTH,
     scope: 'entire_timeframe', promptVersion: PROMPT_VERSION, source: 'scheduled',
   }], 'it is counted once');
@@ -184,19 +183,13 @@ test('two administrators who start a run at the same moment start one', async ()
 });
 
 test('the most-viewed practices are prepared without emailing anyone', async () => {
-  const asked = [];
-  const popularPractices = async (_, options) => {
-    asked.push(options);
-    return [
-      { odsCode: 'A00001', practiceName: 'A00001 SURGERY', views: 90 },
-      { odsCode: 'C00003', practiceName: 'C00003 SURGERY', views: 40 },
-      { odsCode: 'not a code', practiceName: 'Odd', views: 5 },
-    ];
-  };
-  const h = start({ popularPractices });
+  await openedBefore(db, 'Y99999', 500, 61);
+  await openedBefore(db, 'A00001', 90);
+  await openedBefore(db, 'C00003', 40, 59);
+  await openedBefore(db, 'not a code', 30);
+  await openedBefore(db, 'B00001', 5);
+  const h = start();
   const run = await h.startRun({ month: MONTH, popularCount: 2 });
-  assert.equal(asked[0].limit, 2);
-  assert.equal(Math.round((Date.now() - asked[0].since) / 86_400_000), 60);
   assert.deepEqual([run.popularRequested, run.popularCount, run.practiceCount], [2, 1, 3], 'A00001 is followed already');
   assert.equal((await jobs()).C00003.reason, 'popular');
 
@@ -256,7 +249,7 @@ test('an analysis the practice already generated this month is sent rather than 
   assert.deepEqual([progress.reused, progress.submitted, progress.emailed], [1, 1, 2]);
   assert.deepEqual(h.openai.asked(), ['B00002'], 'one from an older prompt is written again');
   assert.equal((await jobs()).A00001.reused, true);
-  assert.equal(h.recorded.length, 0, 'it was counted when it was written');
+  assert.deepEqual(await countedAnalyses(db), [], 'it was counted when it was written');
   assert.deepEqual(addresses(h.sent), ['jo@nhs.net', 'sam@nhs.net']);
   assert.ok((await savedAnalysis(db, 'A00001')).evidence.length > 0, 'the email carries this month’s figures');
 

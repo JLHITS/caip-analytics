@@ -87,10 +87,24 @@ export async function subscribe(db, email, odsCode, { status = 'active', practic
 export async function clearAnalyses(db) {
   await db.exec(`
     TRUNCATE app.analyses, app.archived_analyses, app.analysis_subscriptions, app.analysis_runs,
-      app.analysis_jobs, app.analysis_emails, app.rate_limits, app.audit_log
+      app.analysis_jobs, app.analysis_emails, app.rate_limits, app.audit_log, app.practice_usage, app.usage_events
   `);
   for (const key of db.cache.values.keys()) if (key.startsWith('analyses:')) db.cache.values.delete(key);
 }
+
+/** Record that a practice has been opened `times` times, the last of them `daysAgo`. */
+export const openedBefore = (db, odsCode, times, daysAgo = 1) => db.query(
+  `INSERT INTO app.practice_usage (ods_code, practice_name, look_ups, last_used_at)
+   VALUES ($1, $1 || ' SURGERY', $2, now() - make_interval(days => $3))`,
+  [odsCode, times, daysAgo],
+);
+
+/** The analyses counted in the usage records. */
+export const countedAnalyses = async (db) => (await db.query(`
+  SELECT ods_code AS "odsCode", practice_name AS "practiceName", pcn_name AS "pcnName", icb_name AS "icbName",
+    month, scope, prompt_version AS "promptVersion", source
+  FROM app.usage_events WHERE kind = 'analysis' ORDER BY created_at
+`)).rows;
 
 /** Count the statements that reach the database while `work` runs. */
 export async function statementsDuring(db, work) {

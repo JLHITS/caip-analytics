@@ -24,8 +24,6 @@ import {
   ArrowUpDown, ArrowUp, ArrowDown, ChevronUp, Copy, Minimize2, Maximize2, Share2
 } from 'lucide-react';
 
-import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp } from 'firebase/firestore';
-
 // PDF.js setup
 import { GlobalWorkerOptions } from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -70,7 +68,7 @@ import { calculateLinearForecast, getNextMonthNames, isGP } from './utils/calcul
 import { parseCSV, extractTextFromPDF } from './utils/parsers';
 import { validateHeaders } from './utils/validators';
 import { exportDemandCapacityToExcel, restoreDemandCapacityFromExcel, validateExcelFile, generateExcelFilename } from './utils/excelUtils';
-import { createFirebaseShare, loadFirebaseShare, maybeCleanupExpiredShares } from './utils/shareUtils';
+import { openSharedDashboard, shareDashboard } from './utils/shareUtils';
 import {
   canEnterPracticeAccessRoute,
   isPracticeAccessRoute,
@@ -98,8 +96,10 @@ import {
 // Asset imports
 import logo from './assets/logo.png';
 import favicon from './assets/favicon.ico?url';
-import { db, trackDataSourceSelected, trackTabView, trackPracticeLookup, trackDisclaimerAccepted } from './firebase/config';
+import { trackDataSourceSelected, trackTabView, trackPracticeLookup, trackDisclaimerAccepted } from './firebase/config';
 import { LOCAL_TOOL_IDS, trackLocalToolEvent } from './utils/localToolAnalytics';
+import { forgetSite, getSite } from './utils/site';
+import { recordLookUp } from './utils/usage';
 import { isNationalMaintenance } from './utils/splashScreen';
 
 // Sample data imports
@@ -277,7 +277,6 @@ export default function App() {
   const [sharedPractice, setSharedPractice] = useState(null);
   const [sharedBookmarks, setSharedBookmarks] = useState([]);
   const [sharedUsageStats, setSharedUsageStats] = useState({ totalChecks: 0, recentPractices: [] });
-  const latestUsageRef = useRef(sharedUsageStats);
   const usageSessionRef = useRef(new Set());
   const lastUsageAtRef = useRef(0);
 
@@ -285,13 +284,6 @@ export default function App() {
   const [showComparison, setShowComparison] = useState(false);
   const [comparisonId, setComparisonId] = useState(null);
   const [showComparisonBuilder, setShowComparisonBuilder] = useState(false);
-  const usageDocRef = useMemo(() => doc(db, 'usageStatsV3', 'global'), []);
-  const usagePermissionWarnedRef = useRef(false);
-
-  const isPermissionDenied = (error) => (
-    error?.code === 'permission-denied' ||
-    /missing or insufficient permissions/i.test(error?.message || '')
-  );
 
   // Load shared bookmarks from localStorage
   useEffect(() => {
@@ -310,11 +302,6 @@ export default function App() {
     setSharedBookmarks(newBookmarks);
     localStorage.setItem('sharedPracticeBookmarks', JSON.stringify(newBookmarks));
   };
-
-  // Keep a ref of the latest usage stats for fallback calculations
-  useEffect(() => {
-    latestUsageRef.current = sharedUsageStats;
-  }, [sharedUsageStats]);
 
   // Load shared usage stats (times used + recents) from localStorage
   useEffect(() => {
@@ -383,41 +370,6 @@ export default function App() {
     setShowTestimonial(false);
   };
 
-  // Load usage stats from Firestore (preserve existing totalChecks)
-  useEffect(() => {
-    const fetchUsageFromServer = async () => {
-      try {
-        const usageDoc = await getDoc(usageDocRef);
-        if (usageDoc.exists()) {
-          const serverTotal = usageDoc.data()?.totalChecks || 0;
-          setSharedUsageStats((prev = { totalChecks: 0, recentPractices: [] }) => {
-            const merged = {
-              ...prev,
-              totalChecks: Math.max(prev.totalChecks || 0, serverTotal)
-            };
-            localStorage.setItem('sharedPracticeUsageV3', JSON.stringify(merged));
-            return merged;
-          });
-        } else {
-          // Initialize server doc with local total if it doesn't exist
-          await setDoc(usageDocRef, { totalChecks: latestUsageRef.current.totalChecks || 0 });
-        }
-      } catch (error) {
-        if (isPermissionDenied(error)) {
-          if (!usagePermissionWarnedRef.current) {
-            usagePermissionWarnedRef.current = true;
-            console.warn('Usage stats read blocked by Firestore rules.');
-          }
-          return;
-        }
-        console.error('Failed to fetch usage stats from server:', error);
-      }
-    };
-
-    fetchUsageFromServer();
-  }, [usageDocRef]);
-
-
   // Update shared usage stats and persist to localStorage
   const recordPracticeUsage = (practice) => {
     if (!practice || !practice.odsCode) return;
@@ -433,13 +385,14 @@ export default function App() {
     sessionStorage.setItem('usageRecordedOdsV3', JSON.stringify(Array.from(usageSessionRef.current)));
     sessionStorage.setItem('lastUsageAtV3', String(now));
 
+    const icbName = practice.icbName || practice.subICBName || '';
     setSharedUsageStats((prev = { totalChecks: 0, recentPractices: [] }) => {
       const newRecentPractices = [
         {
           odsCode: practice.odsCode,
           name: practice.gpName,
           pcnName: practice.pcnName,
-          icbName: practice.icbName || practice.subICBName || ''
+          icbName
         },
         ...(prev.recentPractices || []).filter(p => p.odsCode !== practice.odsCode)
       ].slice(0, 5);
@@ -453,52 +406,7 @@ export default function App() {
       return updatedStats;
     });
 
-    const syncUsageToServer = async () => {
-      try {
-        await updateDoc(usageDocRef, { totalChecks: increment(1), updatedAt: serverTimestamp() });
-      } catch (error) {
-        if (isPermissionDenied(error)) return;
-        try {
-          const fallbackTotal = (latestUsageRef.current.totalChecks || 0) + 1;
-          await setDoc(usageDocRef, { totalChecks: fallbackTotal, updatedAt: serverTimestamp() }, { merge: true });
-        } catch (err) {
-          if (isPermissionDenied(err)) return;
-          console.error('Failed to sync usage stats to server:', err);
-        }
-      }
-    };
-
-    syncUsageToServer();
-
-    const syncPracticeUsage = async () => {
-      try {
-        const practiceRef = doc(db, 'practiceUsage', practice.odsCode);
-        await setDoc(practiceRef, {
-          odsCode: practice.odsCode,
-          gpName: practice.gpName,
-          pcnName: practice.pcnName || '',
-          icbName: practice.icbName || practice.subICBName || '',
-          lastUsed: serverTimestamp(),
-          count: increment(1),
-        }, { merge: true });
-      } catch (error) {
-        if (isPermissionDenied(error)) return;
-        console.error('Failed to sync practice usage:', error);
-      }
-    };
-
-    syncPracticeUsage();
-
-    // Append an immutable usage event for the admin analytics dashboard. This
-    // is time-stamped per look-up so usage can be charted across any timeframe.
-    import('./utils/caipAnalysisStorage').then(({ logUsageEvent }) => {
-      logUsageEvent({
-        odsCode: practice.odsCode,
-        gpName: practice.gpName,
-        pcnName: practice.pcnName || '',
-        icbName: practice.icbName || practice.subICBName || '',
-      });
-    }).catch(() => {});
+    recordLookUp({ odsCode: practice.odsCode, practiceName: practice.gpName, pcnName: practice.pcnName, icbName });
   };
 
   const [selectedMonth, setSelectedMonth] = useState('All');
@@ -517,7 +425,7 @@ export default function App() {
   const [showGame, setShowGame] = useState(false);
   const [caipAnalysisCount, setCaipAnalysisCount] = useState(0);
   const [shareUrl, setShareUrl] = useState(null);
-  const [shareType, setShareType] = useState('firebase');
+  const [shareType, setShareType] = useState('link');
   const [shareExpiresAt, setShareExpiresAt] = useState(null);
   const [showShareOptions, setShowShareOptions] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
@@ -532,12 +440,19 @@ export default function App() {
   const [initialNationalOdsCode, setInitialNationalOdsCode] = useState(null);
   const [initialNationalAutoAnalyze, setInitialNationalAutoAnalyze] = useState(false);
 
-  // Fetch CAIP analysis count when About modal opens
+  // The site's totals, for the About window. Opening it asks for them again,
+  // because a tab may stay open for days.
   useEffect(() => {
-    if (!showAbout) return;
-    import('./utils/caipAnalysisStorage').then(({ getLifetimeStats }) => {
-      getLifetimeStats().then(stats => setCaipAnalysisCount(stats.totalAnalyses)).catch(() => {});
-    });
+    if (showAbout) forgetSite();
+    getSite().then(({ totals }) => {
+      setCaipAnalysisCount(totals.totalAnalyses);
+      setSharedUsageStats((prev) => {
+        // This browser's own look-ups may be ahead of the total just read.
+        const merged = { ...prev, totalChecks: Math.max(prev.totalChecks || 0, totals.totalChecks) };
+        localStorage.setItem('sharedPracticeUsageV3', JSON.stringify(merged));
+        return merged;
+      });
+    }).catch(() => {});
   }, [showAbout]);
 
   // Set the favicon and one-time application setup on mount.
@@ -556,9 +471,6 @@ export default function App() {
 
     // Scroll to top on mount to ensure tab menu is visible
     window.scrollTo(0, 0);
-
-    // Cleanup expired shares probabilistically
-    maybeCleanupExpiredShares();
   }, []);
 
   // Keep page metadata aligned with the active tool without relying on a
@@ -738,7 +650,7 @@ export default function App() {
       try {
         setIsProcessing(true);
         const shareId = match[1];
-        const shareData = await loadFirebaseShare(shareId);
+        const shareData = await openSharedDashboard(shareId);
 
         if (shareData.type === 'demand-capacity') {
           setProcessedData(shareData.processedData);
@@ -1952,7 +1864,7 @@ export default function App() {
     }
   };
 
-  // Generate Firebase share link
+  // Generate share link
   const handleGenerateShareLink = async () => {
     try {
       setShareLoading(true);
@@ -1979,11 +1891,11 @@ export default function App() {
         rawCombinedData,
       };
 
-      const { shareUrl: generatedUrl, expiresAt } = await createFirebaseShare(shareData, 'demand-capacity');
+      const { shareUrl: generatedUrl, expiresAt } = await shareDashboard(shareData, 'demand-capacity');
 
       await navigator.clipboard.writeText(generatedUrl);
 
-      setShareType('firebase');
+      setShareType('link');
       setShareUrl(generatedUrl);
       setShareExpiresAt(expiresAt);
       setShowShareOptions(false);
@@ -3398,7 +3310,7 @@ export default function App() {
         isOpen={shareUrl !== null || shareType === 'excel'}
         onClose={() => {
           setShareUrl(null);
-          setShareType('firebase');
+          setShareType('link');
           setShareExpiresAt(null);
         }}
         shareUrl={shareUrl}

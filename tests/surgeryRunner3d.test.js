@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { COINS_PER_LIFE, START_LIVES } from '../src/games/surgery-runner-3d/engine/constants.js';
 import { LEVELS, WORLDS, levelById } from '../src/games/surgery-runner-3d/engine/levels.js';
@@ -167,11 +166,4 @@ test('a checkpoint keeps what was collected and does not hand it out again', () 
   step(sim);
   assert.deepEqual([sim.score, sim.taken[0], sim.events.some((e) => e.type === 'check')], [700, 1, false]);
   assert.ok(sim.clock > 30);
-});
-
-test('the 3D score board has its own rules and collection', () => {
-  const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
-  const board = readFileSync(new URL('../src/games/surgery-runner-3d/ui/leaderboard.js', import.meta.url), 'utf8');
-  assert.match(rules, /match \/surgeryRunner3dScores\/\{doc\}/);
-  assert.match(board, /'surgeryRunner3dScores'/);
 });

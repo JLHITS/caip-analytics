@@ -39,12 +39,12 @@ import {
   runsToReplace,
   subscribersWaiting,
 } from './caipRunStore.js';
-import { ODS_CODE_PATTERN, listScheduledPractices } from './caipScheduleStore.js';
+import { listScheduledPractices } from './caipScheduleStore.js';
 import { getDb } from './db/client.js';
 import { getCaipAiConfig } from './openaiBackground.js';
 import { getAppUrl, sendEmail } from './sendEmail.js';
 import { clearCache, readCache, writeCache } from './sharedCache.js';
-import * as usageRecords from './usage.js';
+import { popularPractices } from './usage.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -72,11 +72,9 @@ const alreadyStarted = (month, status) => new SchedulerError(
 );
 
 /** The practices and PCNs people open most, for preparing in advance. */
-export async function mostViewed(db, limit, usage = usageRecords) {
-  if (!limit) return [];
-  const practices = await usage.popularPractices(db, { since: new Date(Date.now() - POPULAR_SINCE_MS), limit });
-  return practices.filter(({ odsCode }) => ODS_CODE_PATTERN.test(odsCode));
-}
+export const mostViewed = (db, limit) => (
+  popularPractices(db, { since: new Date(Date.now() - POPULAR_SINCE_MS), limit })
+);
 
 // Whether a run is going is kept in the shared cache, so that the timer does not
 // wake the database every 15 minutes for the weeks when none is.
@@ -93,7 +91,7 @@ export async function isRunInProgress() {
   return (await readCache(RUNNING_KEY))?.running ?? noteWhetherRunning(getDb());
 }
 
-/** `fetchImpl` is for OpenAI and `send` for email; tests replace these, the national data and the usage records. */
+/** `fetchImpl` is for OpenAI and `send` for email; tests replace these and the national data. */
 export function createCaipScheduler({
   env = process.env,
   fetchImpl = fetch,
@@ -101,10 +99,9 @@ export function createCaipScheduler({
   appUrl = getAppUrl(),
   loadContext = undefined,
   loadLatestMonth = loadLatestDataMonth,
-  usage = usageRecords,
   emailGapMs = undefined,
 } = {}) {
-  const runner = createJobRunner({ env, fetchImpl, loadContext, usage });
+  const runner = createJobRunner({ env, fetchImpl, loadContext });
   const mailer = createAnalysisMailer({ env, send, appUrl, gapMs: emailGapMs });
 
   const somethingChanged = (db) => Promise.all([
@@ -134,7 +131,7 @@ export function createCaipScheduler({
 
     const scheduled = await listScheduledPractices(db);
     const followed = new Set(scheduled.map(({ odsCode }) => odsCode));
-    const others = (await mostViewed(db, popularCount, usage)).filter(({ odsCode }) => !followed.has(odsCode));
+    const others = (await mostViewed(db, popularCount)).filter(({ odsCode }) => !followed.has(odsCode));
     // Last month's figures are what this month's are compared with.
     await fillInEvidence(db, { except: month }, { loadContext });
 

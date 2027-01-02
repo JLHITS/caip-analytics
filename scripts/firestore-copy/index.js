@@ -26,10 +26,12 @@
 
 import { ANALYSIS_COLLECTIONS } from './analyses.js';
 import { retired } from './retired.js';
+import { usageSharingGames } from './usageSharingGames.js';
 
 export const COLLECTIONS = [
   ...ANALYSIS_COLLECTIONS,
   // Invitation codes from the trial of CAIP Analysis, and the first telephony counter.
   retired('beta-access-codes'),
   retired('telephonyStats'),
+  ...usageSharingGames,
 ];

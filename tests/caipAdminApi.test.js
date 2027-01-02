@@ -8,7 +8,7 @@ import { archivedAnalysis, saveAnalysis } from '../api/_lib/caipAnalyses.js';
 import { analysesFor, scheduleStatus } from '../api/_lib/caipAnalysisIndex.js';
 import { createCaipScheduler } from '../api/_lib/caipScheduler.js';
 import {
-  LAST_MONTH, MONTH, clearAnalyses, fakeOpenAI, loadContext, publishBothMonths, statementsDuring, subscribe,
+  LAST_MONTH, MONTH, clearAnalyses, fakeOpenAI, loadContext, openedBefore, publishBothMonths, statementsDuring, subscribe,
 } from './helpers/analyses.js';
 import { createBrowser, signedInBrowser } from './helpers/request.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
@@ -30,17 +30,11 @@ beforeEach(() => clearAnalyses(db));
 function start({ loadLatestMonth = async () => ({ id: '2026-10', label: MONTH }) } = {}) {
   const openai = fakeOpenAI();
   const sent = [];
-  const usage = {
-    popularPractices: async (_, { limit }) => [
-      { odsCode: 'A00001', practiceName: 'A00001 SURGERY', views: 90 }, { odsCode: 'C00003', practiceName: 'C00003 SURGERY', views: 40 },
-    ].slice(0, limit),
-    recordAnalysis: async () => {},
-  };
   const scheduler = createCaipScheduler({
     env: ENVIRONMENT, fetchImpl: openai.fetchImpl, send: async (message) => { sent.push(message); },
-    appUrl: 'https://caip.app', loadContext, loadLatestMonth, usage, emailGapMs: 0,
+    appUrl: 'https://caip.app', loadContext, loadLatestMonth, emailGapMs: 0,
   });
-  const handler = createCaipAdminHandler({ scheduler, loadLatestMonth, usage });
+  const handler = createCaipAdminHandler({ scheduler, loadLatestMonth });
   return {
     handler, scheduler, openai, sent,
     get: (view, browser = admin) => browser.call(handler, { query: { view } }),
@@ -133,12 +127,14 @@ test('one practice’s analysis, or every one, can be deleted', async () => {
 test('a monthly run can be started, checked, cancelled and seen', async () => {
   const h = start();
   await save('B00002', LAST_MONTH);
+  await openedBefore(db, 'A00001', 90);
+  await openedBefore(db, 'C00003', 40);
   const jo = await subscribe(db, 'jo@nhs.net', 'A00001');
   await subscribe(db, 'sam@nhs.net', 'A00001');
 
   const before = (await h.get('runs')).body;
   assert.deepEqual([before.latestMonth, before.savedAnalyses, before.runs, before.jobs], [MONTH, 1, [], []]);
-  assert.deepEqual(before.mostViewed.map(({ odsCode }) => odsCode), ['A00001', 'C00003']);
+  assert.deepEqual(before.mostViewed.map(({ practiceName, views }) => [practiceName, views]), [['A00001 SURGERY', 90], ['C00003 SURGERY', 40]]);
 
   for (const body of [{ month: 'Oct 26' }, { month: MONTH, popularCount: 501 }, { month: MONTH, popularCount: 1.5 }, { month: MONTH, popularCount: '5' }]) {
     assert.equal((await h.post({ action: 'start-run', ...body })).status, 400, JSON.stringify(body));

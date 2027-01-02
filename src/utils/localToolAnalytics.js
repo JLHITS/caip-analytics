@@ -1,26 +1,9 @@
 import { trackEvent } from '../firebase/config';
-import { logToolUsageEvent } from './caipAnalysisStorage';
+import { LOCAL_TOOL_IDS, isLocalToolAction, safeToken } from '../constants/localTools.js';
+import { recordToolUse } from './usage';
 
-export const LOCAL_TOOL_IDS = Object.freeze({
-  TRIAGE: 'triage',
-  FOLLOW_UP: 'follow_up',
-  GSF: 'gsf',
-  DEMAND_CAPACITY: 'local_demand_capacity',
-  PRACTICE_ACCESS: 'practice_access',
-  QOF: 'qof_compass',
-});
+export { LOCAL_TOOL_IDS };
 
-const VALID_TOOLS = new Set(Object.values(LOCAL_TOOL_IDS));
-const VALID_ACTIONS = new Set([
-  'opened',
-  'analysis_completed',
-  'report_exported',
-  'dashboard_imported',
-  'dashboard_shared',
-  'ai_analysis_requested',
-  'guide_opened',
-  'rpt_downloaded',
-]);
 const SAFE_GA_PARAM_KEYS = new Set([
   'file_count',
   'row_count',
@@ -30,12 +13,6 @@ const SAFE_GA_PARAM_KEYS = new Set([
   'type',
 ]);
 const EVENT_NAME_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
-const SAFE_TOKEN_PATTERN = /^[a-z0-9_-]{1,40}$/;
-
-const safeToken = (value) => {
-  const token = String(value || '').trim().toLowerCase();
-  return SAFE_TOKEN_PATTERN.test(token) ? token : '';
-};
 
 const safeGaParams = (params) => Object.fromEntries(
   Object.entries(params || {}).filter(([key, value]) => (
@@ -45,8 +22,8 @@ const safeGaParams = (params) => Object.fromEntries(
 );
 
 /**
- * Record one privacy-safe local-tool action in both Google Analytics and the
- * append-only Firestore stream used by the in-app admin dashboard.
+ * Record one privacy-safe local-tool action in both Google Analytics and CAIP's
+ * own count, which the admin dashboard shows.
  *
  * This helper intentionally accepts only known tools/actions and a small
  * allow-list of aggregate GA parameters. File names, organisation codes,
@@ -61,7 +38,7 @@ export function trackLocalToolEvent({
   system = '',
   params = {},
 }) {
-  if (!VALID_TOOLS.has(tool) || !VALID_ACTIONS.has(action)) {
+  if (!isLocalToolAction(tool, action)) {
     if (import.meta.env.DEV) {
       console.warn('[Local Tool Analytics] Ignored invalid event.', { tool, action });
     }
@@ -82,7 +59,7 @@ export function trackLocalToolEvent({
     ...safeGaParams(params),
   });
 
-  void logToolUsageEvent({
+  recordToolUse({
     tool,
     action,
     surface: normalizedSurface,

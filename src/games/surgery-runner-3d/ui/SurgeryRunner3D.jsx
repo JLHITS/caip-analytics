@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -44,6 +44,7 @@ import { ENDING, POWERS, STORY } from './text.js';
 import { HARD_BLURBS, HARD_CAFE, HARD_ENDING, HARD_STORY } from './quips.js';
 import Face from './Face.jsx';
 import { Game } from './game.js';
+import { submitScore, topScores } from './leaderboard.js';
 import './surgery-runner-3d.css';
 
 const num = (n) => Math.round(n).toLocaleString('en-GB');
@@ -557,17 +558,9 @@ function Scores({ game, save }) {
   const [status, setStatus] = useState('');
   const score = careerScore(save);
   const levels = Object.keys(save.done).length;
-  const load = useCallback(async () => {
-    try {
-      const { topScores } = await import('./leaderboard.js');
-      setRows(await topScores());
-    } catch {
-      setRows('offline');
-    }
-  }, []);
   useEffect(() => {
-    load();
-  }, [load]);
+    topScores().then(setRows, () => setRows('offline'));
+  }, []);
   const send = async (e) => {
     e.preventDefault();
     const clean = cleanName(name);
@@ -575,10 +568,8 @@ function Scores({ game, save }) {
     setStatus('sending');
     game.setName(clean);
     try {
-      const { submitScore } = await import('./leaderboard.js');
-      await submitScore({ name: clean, score, levels });
+      setRows(await submitScore({ name: clean, score, levels }));
       setStatus('sent');
-      load();
     } catch {
       setStatus('failed');
     }

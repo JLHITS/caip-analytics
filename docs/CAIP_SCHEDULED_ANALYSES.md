@@ -18,7 +18,7 @@ This is CAIP.app's one monthly email. Every subscribe button on the site (home p
 | Monthly runs | `api/_lib/caipScheduler.js` decides what happens, `caipRunJobs.js` writes, `caipRunEmails.js` sends, `caipRunStore.js` records |
 | The timer | `/api/caip-scheduler-tick`, every 15 minutes (`crons` in `vercel.json`) |
 | Admin portal | Analyses and Monthly runs, through `/api/caip-admin` |
-| Tables | `db/migrations/0006_analyses.sql` |
+| Tables | `db/migrations/0007_analyses.sql` |
 
 ## Generating one on the dashboard
 

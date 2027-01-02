@@ -30,6 +30,6 @@ if (process.env.VERCEL_ENV === 'production') {
   // Filling the database for the first time. Both are safe to repeat, and both go
   // once the move is finished.
   run(process.execPath, ['scripts/national-data.js', 'setup', '--through=2026-10']);
-  run(process.execPath, ['scripts/copy-from-firestore.js', '--count'], { optional: true });
+  run(process.execPath, ['scripts/copy-from-firestore.js', '--new'], { optional: true });
 }
 run('npm', ['run', 'build']);
