@@ -1,265 +1,105 @@
-import { randomBytes } from 'crypto';
-import { FieldValue } from 'firebase-admin/firestore';
-import { getAdminDb } from './firebaseAdmin.js';
-import { isNhsEmail } from './nhsEmail.js';
+// The people who get CAIP's updates and news by email. Someone signs up with an
+// NHS address, confirms it with the link we send, and can leave with the link at
+// the foot of every email.
 
-const SUBS_COLLECTION = 'emailSubscriptions';
-const DISPATCH_COLLECTION = 'notificationDispatches';
+import { randomBytes } from 'node:crypto';
+import { escapeHtml } from './emailTemplates.js';
 
-export function normaliseEmail(raw) {
-  return String(raw || '').trim().toLowerCase();
+const newToken = (bytes) => randomBytes(bytes).toString('hex');
+
+export const normaliseEmail = (value) => String(value ?? '').trim().toLowerCase();
+
+/** What someone is signing up for, as the email that asks them to confirm it puts it. */
+export const signUpSummary = ({ odsCode, practiceName }) => (
+  `<strong>Practice:</strong> ${escapeHtml(practiceName ? `${practiceName} (${odsCode})` : odsCode)}<br><strong>Monthly data updates &amp; news</strong> from caip.app`
+);
+
+/**
+ * Put someone on the list, or change the practice of someone who is already on
+ * it. Returns the token for the link that confirms it. Links sent before stop working.
+ */
+export async function subscribe(db, { email, odsCode, practiceName, signupSource }) {
+  const { rows: [{ verification_token: token }] } = await db.query(`
+    INSERT INTO app.email_subscribers AS held
+      (email, ods_code, practice_name, signup_source, verification_token, unsubscribe_tokens)
+    VALUES ($1, $2, $3, $4, $5, ARRAY[$6])
+    ON CONFLICT (email) DO UPDATE SET
+      status = CASE held.status WHEN 'active' THEN 'active' ELSE 'pending' END,
+      ods_code = excluded.ods_code,
+      practice_name = coalesce(excluded.practice_name, CASE held.ods_code WHEN excluded.ods_code THEN held.practice_name END),
+      signup_source = excluded.signup_source,
+      verification_token = excluded.verification_token,
+      legacy = held.legacy - 'practices' - 'practiceNames',
+      updated_at = now()
+    RETURNING verification_token
+  `, [email, odsCode, practiceName || null, signupSource, newToken(16), newToken(24)]);
+  return token;
 }
 
-export function isValidEmail(email) {
-  return isNhsEmail(email);
+/** Someone opened the link that confirms their address. It works once. False if it isn't one of ours. */
+export async function confirmSubscription(db, token) {
+  const { rowCount } = await db.query(`
+    UPDATE app.email_subscribers SET
+      status = 'active', verification_token = NULL, updated_at = now(),
+      verified_at = CASE status WHEN 'active' THEN verified_at ELSE now() END
+    WHERE verification_token = $1
+  `, [token]);
+  return rowCount > 0;
 }
 
-export function generateToken(bytes = 24) {
-  return randomBytes(bytes).toString('hex');
+/** Stop emailing whoever this link belongs to. False if it isn't one of ours. */
+export async function unsubscribe(db, token) {
+  const { rowCount } = await db.query(`
+    UPDATE app.email_subscribers SET
+      status = 'unsubscribed', unsubscribed_at = now(), updated_at = now(), verification_token = NULL,
+      ods_code = NULL, practice_name = NULL, legacy = legacy - 'practices' - 'practiceNames'
+    WHERE $1 = ANY(unsubscribe_tokens)
+  `, [token]);
+  return rowCount > 0;
+}
+
+/** Everyone who should get emails: `[{ id, email, odsCode }]`. */
+export async function activeSubscribers(db) {
+  const { rows } = await db.query(`
+    SELECT id, email, ods_code AS "odsCode" FROM app.email_subscribers WHERE status = 'active' ORDER BY created_at, id
+  `);
+  return rows;
 }
 
 /**
- * Resolve a subscriber's effective ODS code, supporting both the new
- * single-practice schema and the legacy `practices: [code]` array.
+ * The ones who asked for a topic on CAIP's first sign-up form, which let people
+ * choose: `news-blast`, `all-data`, or `data-release` for one practice.
  */
-export function getSubscriberOds(sub) {
-  if (!sub) return null;
-  if (sub.odsCode) return String(sub.odsCode).toUpperCase();
-  if (Array.isArray(sub.practices) && sub.practices.length > 0) {
-    return String(sub.practices[0]).toUpperCase();
-  }
-  return null;
+export async function subscribersTo(db, { topic, odsCode }) {
+  const { rows } = await db.query(`
+    SELECT id FROM app.email_subscribers
+    WHERE status = 'active' AND CASE $1
+      WHEN 'news-blast' THEN legacy->>'subscribedToNews' = 'true'
+      WHEN 'all-data' THEN legacy->>'subscribedToAllDataReleases' = 'true'
+      WHEN 'data-release' THEN legacy->>'subscribedToAllDataReleases' = 'true' OR ods_code = $2 OR legacy->'practices' ? $2
+    END
+  `, [topic, odsCode]);
+  return rows;
 }
 
-/**
- * Resolve a subscriber's display name, supporting both schemas.
- */
-export function getSubscriberPracticeName(sub) {
-  if (!sub) return null;
-  return sub.practiceName || sub.practiceNames?.[0] || null;
+/** Everyone who has ever signed up, newest first, for the admin portal. */
+export async function listSubscribers(db) {
+  const { rows } = await db.query(`
+    SELECT id, email, status, ods_code AS "odsCode", practice_name AS "practiceName", signup_source AS "signupSource",
+      created_at AS "createdAt", verified_at AS "verifiedAt", unsubscribed_at AS "unsubscribedAt"
+    FROM app.email_subscribers ORDER BY created_at DESC, id
+  `);
+  return rows;
 }
 
-/**
- * Create or update a subscription keyed by email. The simplified schema is
- * one subscription = "CAIP.app updates & news" tied to a single ODS code.
- * Always creates a fresh verification token so old confirm links are dead.
- */
-export async function upsertSubscription({
-  email,
-  odsCode,
-  practiceName,
-  signupSource = 'unknown',
-}) {
-  const db = getAdminDb();
-  const normalised = normaliseEmail(email);
-  const ods = String(odsCode || '').trim().toUpperCase();
-
-  const existingSnap = await db.collection(SUBS_COLLECTION)
-    .where('email', '==', normalised)
-    .limit(1)
-    .get();
-
-  const verificationToken = generateToken(16);
-  const now = FieldValue.serverTimestamp();
-
-  if (!existingSnap.empty) {
-    const docRef = existingSnap.docs[0].ref;
-    const existing = existingSnap.docs[0].data();
-    await docRef.update({
-      odsCode: ods || existing.odsCode || null,
-      practiceName: practiceName || existing.practiceName || null,
-      // Keep legacy fields synced so older readers still see something useful
-      practices: ods ? [ods] : (existing.practices || []),
-      verificationToken,
-      updatedAt: now,
-      metadata: { signupSource },
-    });
-    return { id: docRef.id, email: normalised, verificationToken, alreadyExisted: true, verified: existing.verified === true };
-  }
-
-  const unsubscribeToken = generateToken(24);
-  const docRef = await db.collection(SUBS_COLLECTION).add({
-    email: normalised,
-    verified: false,
-    verificationToken,
-    unsubscribeToken,
-    odsCode: ods || null,
-    practiceName: practiceName || null,
-    practices: ods ? [ods] : [],
-    createdAt: now,
-    verifiedAt: null,
-    lastNotifiedAt: {},
-    metadata: { signupSource },
-  });
-  return { id: docRef.id, email: normalised, verificationToken, alreadyExisted: false, verified: false };
-}
-
-export async function findByVerificationToken(token) {
-  if (!token) return null;
-  const db = getAdminDb();
-  const snap = await db.collection(SUBS_COLLECTION)
-    .where('verificationToken', '==', token)
-    .limit(1)
-    .get();
-  if (snap.empty) return null;
-  const doc = snap.docs[0];
-  return { id: doc.id, ...doc.data() };
-}
-
-export async function markVerified(docId) {
-  const db = getAdminDb();
-  await db.collection(SUBS_COLLECTION).doc(docId).update({
-    verified: true,
-    verifiedAt: FieldValue.serverTimestamp(),
-    verificationToken: FieldValue.delete(),
-  });
-}
-
-export async function findByUnsubscribeToken(token) {
-  if (!token) return null;
-  const db = getAdminDb();
-  const snap = await db.collection(SUBS_COLLECTION)
-    .where('unsubscribeToken', '==', token)
-    .limit(1)
-    .get();
-  if (snap.empty) return null;
-  const doc = snap.docs[0];
-  return { id: doc.id, ...doc.data() };
-}
-
-/**
- * Soft unsubscribe: mark unverified and clear practice fields so no further
- * emails are sent. Preserves the doc as an audit trail.
- */
-export async function unsubscribeById(docId) {
-  const db = getAdminDb();
-  await db.collection(SUBS_COLLECTION).doc(docId).update({
-    verified: false,
-    odsCode: null,
-    practiceName: null,
-    practices: [],
-    unsubscribedAt: FieldValue.serverTimestamp(),
-  });
-}
-
-/**
- * All verified subscribers (newest first), with practice fields normalised.
- */
-export async function listVerifiedSubscribers() {
-  const db = getAdminDb();
-  const snap = await db.collection(SUBS_COLLECTION)
-    .where('verified', '==', true)
-    .get();
-  return snap.docs.map(d => {
-    const data = d.data();
-    return {
-      id: d.id,
-      email: data.email,
-      odsCode: getSubscriberOds(data),
-      practiceName: data.practiceName || null,
-      unsubscribeToken: data.unsubscribeToken,
-    };
-  });
-}
-
-/**
- * Return verified subscribers matching the given criteria.
- *   type: 'data-release'   → practice subs for odsCode OR subscribedToAllDataReleases
- *   type: 'news-blast'     → subscribedToNews === true
- *   type: 'all-data'       → subscribedToAllDataReleases === true
- */
-export async function querySubscribers({ type, odsCode = null }) {
-  const db = getAdminDb();
-  const snap = await db.collection(SUBS_COLLECTION).where('verified', '==', true).get();
-  const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-
-  if (type === 'news-blast') {
-    return all.filter(s => s.subscribedToNews);
-  }
-  if (type === 'all-data') {
-    return all.filter(s => s.subscribedToAllDataReleases);
-  }
-  if (type === 'data-release') {
-    return all.filter(s =>
-      s.subscribedToAllDataReleases ||
-      (odsCode && Array.isArray(s.practices) && s.practices.includes(odsCode))
-    );
-  }
-  return [];
-}
-
-export async function countSubscribers() {
-  const db = getAdminDb();
-  const snap = await db.collection(SUBS_COLLECTION).get();
-  let verified = 0, unverified = 0, withOds = 0;
-  snap.docs.forEach(d => {
-    const s = d.data();
-    if (s.verified) verified++; else unverified++;
-    if (s.verified && getSubscriberOds(s)) withOds++;
-  });
-  return { total: snap.size, verified, unverified, withOds };
-}
-
-export async function listAllSubscribers() {
-  const db = getAdminDb();
-  const snap = await db.collection(SUBS_COLLECTION).orderBy('createdAt', 'desc').get();
-  return snap.docs.map(d => {
-    const data = d.data();
-    return {
-      id: d.id,
-      email: data.email,
-      verified: data.verified,
-      odsCode: getSubscriberOds(data),
-      practiceName: data.practiceName || null,
-      createdAt: data.createdAt?.toMillis?.() ?? null,
-      verifiedAt: data.verifiedAt?.toMillis?.() ?? null,
-      signupSource: data.metadata?.signupSource || null,
-    };
-  });
-}
-
-export async function logDispatch(entry) {
-  const db = getAdminDb();
-  const docRef = await db.collection(DISPATCH_COLLECTION).add({
-    ...entry,
-    createdAt: FieldValue.serverTimestamp(),
-  });
-  return docRef.id;
-}
-
-export async function updateDispatch(dispatchId, updates) {
-  const db = getAdminDb();
-  await db.collection(DISPATCH_COLLECTION).doc(dispatchId).update({
-    ...updates,
-    completedAt: FieldValue.serverTimestamp(),
-  });
-}
-
-export async function listDispatches(limit = 20) {
-  const db = getAdminDb();
-  const snap = await db.collection(DISPATCH_COLLECTION)
-    .orderBy('createdAt', 'desc')
-    .limit(limit)
-    .get();
-  return snap.docs.map(d => {
-    const data = d.data();
-    return {
-      id: d.id,
-      ...data,
-      createdAt: data.createdAt?.toMillis?.() ?? null,
-      completedAt: data.completedAt?.toMillis?.() ?? null,
-    };
-  });
-}
-
-export async function markLastNotified(docIds, field) {
-  if (!docIds.length) return;
-  const db = getAdminDb();
-  const batch = db.batch();
-  const now = FieldValue.serverTimestamp();
-  docIds.forEach(id => {
-    const ref = db.collection(SUBS_COLLECTION).doc(id);
-    batch.update(ref, { [`lastNotifiedAt.${field}`]: now });
-  });
-  await batch.commit();
+export async function subscriberTotals(db) {
+  const { rows: [totals] } = await db.query(`
+    SELECT
+      count(*) FILTER (WHERE status = 'active') AS verified,
+      count(*) FILTER (WHERE status = 'pending') AS pending,
+      count(*) FILTER (WHERE status = 'unsubscribed') AS unsubscribed,
+      count(ods_code) FILTER (WHERE status = 'active') AS "withPractice"
+    FROM app.email_subscribers
+  `);
+  return totals;
 }

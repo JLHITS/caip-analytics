@@ -34,7 +34,8 @@ export function useLoad(load) {
  *   task.run('delete-4', async () => { await …; return 'Deleted.'; });
  *
  * `busy` is the name of the change under way, and `message` what to tell the
- * administrator: `{ tone: 'success' | 'error', text }`.
+ * administrator: `{ tone, text }`. Work that only partly succeeded can return
+ * that itself, with the tone `warning`.
  */
 export function useTask() {
   const [busy, setBusy] = useState('');
@@ -44,8 +45,8 @@ export function useTask() {
     setBusy(name);
     setMessage(null);
     try {
-      const text = await work();
-      if (text) setMessage({ tone: 'success', text });
+      const done = await work();
+      if (done) setMessage(typeof done === 'string' ? { tone: 'success', text: done } : done);
       return true;
     } catch (error) {
       setMessage({ tone: 'error', text: error.message });

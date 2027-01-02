@@ -74,11 +74,20 @@ export const newsIdsIn = (doc) => [...walk(doc)].filter((node) => node?.type ===
 export const picturesIn = (doc) => [...walk(doc)].filter((node) => node?.type === 'picture' || node?.type === 'pictureText');
 const textIn = (node) => [...walk(node)].map((item) => (item?.type === 'text' ? item.text : '')).join('');
 
+/** Something the administrator can put right. The message is shown as it is. */
+export class EmailError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.name = 'EmailError';
+    this.status = status;
+  }
+}
+
 /** The fields an email is made of. Anything else in the request is dropped. */
 export function readEmail(value) {
   const source = value && typeof value === 'object' ? value : {};
   const doc = source.doc?.type === 'doc' && Array.isArray(source.doc.content) ? source.doc : { type: 'doc', content: [] };
-  if (JSON.stringify(doc).length > MAX_EMAIL_CHARS) throw Object.assign(new Error('This email is too long.'), { status: 400, expose: true });
+  if (JSON.stringify(doc).length > MAX_EMAIL_CHARS) throw new EmailError('This email is too long.');
   return {
     label: Object.hasOwn(LABELS, source.label) ? source.label : 'update',
     heading: plain(source.heading).slice(0, 200),

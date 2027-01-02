@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Star, Heart, CheckCircle, Loader2, Send, X } from 'lucide-react';
 import { NHS_BLUE } from '../../constants/colors';
-import { submitTestimonial } from '../../utils/caipAnalysisStorage';
+import { submitTestimonial } from '../../utils/testimonials';
 
 // Power-user thank-you prompt. Triggered (from App.jsx) once a browser has
 // opened CAIP.app more than five times. Collects a star rating, a written
@@ -30,14 +30,6 @@ const TestimonialModal = ({ isOpen, onClose, onSubmitted, timesUsed }) => {
     setError(null);
     try {
       await submitTestimonial({ stars, text, displayConsent, name, role });
-
-      // Best-effort email notification — never block/fail the submission on it.
-      fetch('/api/send-testimonial', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stars, text, displayConsent, name, role }),
-      }).catch(() => {});
-
       setSubmitted(true);
       setTimeout(() => (onSubmitted ? onSubmitted() : onClose()), 2500);
     } catch (submitError) {

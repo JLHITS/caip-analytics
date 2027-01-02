@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ImageUp, X } from 'lucide-react';
 import { pictureUrl } from '../../../../api/_lib/broadcastEmail.js';
+import { Button, Notice } from '../portal/ui';
 import { hideImage, listImages } from './api.js';
 import { ACCEPTED_IMAGES, measureImage } from './images.js';
 import { CAIP_PICTURES } from './starters.js';
-import { Dialog, Field, INPUT, Message, SECONDARY } from './ui.jsx';
+import { Dialog, Field } from './ui.jsx';
 
 function Thumbnail({ picture, onChoose, onHide }) {
   const name = picture.name || 'Picture';
@@ -66,7 +67,7 @@ export default function PictureDialog({ onFiles, onChoose, onClose, single }) {
           <span className="text-sm text-slate-700"><strong className="block text-slate-900">Choose a picture from this computer</strong>Or drop it here. You can also paste a screenshot straight into the email.</span>
         </button>
         <input ref={file} type="file" accept={ACCEPTED_IMAGES} multiple={!single} hidden aria-label="Picture file" onChange={(event) => take(event.target.files)} />
-        {error && <Message>{error}</Message>}
+        {error && <Notice tone="error">{error}</Notice>}
 
         <section>
           <h3 className="text-sm font-bold mb-2">CAIP pictures</h3>
@@ -78,9 +79,9 @@ export default function PictureDialog({ onFiles, onChoose, onClose, single }) {
             <ul className="grid grid-cols-2 sm:grid-cols-3 gap-3">{uploads.map((picture) => <Thumbnail key={picture.id} picture={picture} onChoose={onChoose} onHide={hide} />)}</ul>
           </section>
         )}
-        <form onSubmit={useAddress} className="flex items-end gap-2">
-          <div className="flex-1"><Field label="Or use a picture that’s already online"><input value={address} onChange={(event) => { setAddress(event.target.value); setError(''); }} placeholder="https://…" className={INPUT} /></Field></div>
-          <button type="submit" className={SECONDARY}>Use it</button>
+        <form onSubmit={useAddress} className="ap-form-row">
+          <Field label="Or use a picture that’s already online"><input value={address} onChange={(event) => { setAddress(event.target.value); setError(''); }} placeholder="https://…" /></Field>
+          <Button type="submit">Use it</Button>
         </form>
       </div>
     </Dialog>

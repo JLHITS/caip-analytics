@@ -113,10 +113,3 @@ test('the browser and serverless copies stay in step', () => {
     .replace(/^\/\*\*[\s\S]*?\*\/\r?\n/, '');
   assert.equal(strip('src/utils/nhsEmail.js'), strip('api/_lib/nhsEmail.js'));
 });
-
-test('the subscription store shares the same rule', async () => {
-  const { isValidEmail } = await import('../api/_lib/subscriptionStore.js');
-  assert.equal(isValidEmail('george.gilby@stoke.nhs.uk'), true);
-  assert.equal(isValidEmail('george.gilby@nhs.net'), true);
-  assert.equal(isValidEmail('someone@gmail.com'), false);
-});

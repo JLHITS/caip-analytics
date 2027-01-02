@@ -48,8 +48,8 @@ as it was.
 2. Create an API key with **Sending access** and add it to Vercel as
    `RESEND_API_KEY`.
 3. Leave `BREVO_API_KEY` in place so the fallback stays armed.
-4. Redeploy, then send a test from the admin panel (Email → send test email) or
-   `POST /api/send-test-email`.
+4. Redeploy, then send yourself a test from **Admin > News and email > Test
+   emails**.
 
 Confirm which provider actually delivered: `sendEmail` returns
 `{ id, provider }`, and every fallback logs
@@ -87,7 +87,9 @@ five emails per second (two concurrent, 400ms apart), comfortably inside the
 10 requests-per-second cap that both Resend and Brevo apply. Each recipient is
 retried up to three times with exponential backoff, honouring `Retry-After`
 when a provider sets it; failures are collected per recipient and never abort
-the run.
+the run. Emails to subscribers use it through `sendMailing` in
+[`api/_lib/mailings.js`](../api/_lib/mailings.js), which also remembers who has
+had each one. See [EMAIL_EDITOR.md](EMAIL_EDITOR.md).
 
 `isEmailConfigured()` reports whether any provider key is present — use it for
 "is email available?" checks instead of testing a specific key.

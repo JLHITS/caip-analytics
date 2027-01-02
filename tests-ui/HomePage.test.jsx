@@ -5,8 +5,8 @@ import HomePage from '../src/components/home/HomePage';
 import HomeTiles from '../src/components/ui/HomeTiles';
 import { SiteHeader } from '../src/components/home/SiteChrome';
 
-vi.mock('../src/utils/newsStorage', () => ({
-  listActiveNews: vi.fn(async () => [{ headline: 'October release' }, { headline: 'Analysis updates' }]),
+vi.mock('../src/utils/site', () => ({
+  getSite: vi.fn(async () => ({ news: [{ id: 'a', headline: 'October release' }, { id: 'b', headline: 'Analysis updates' }] })),
 }));
 vi.mock('../src/firebase/config', () => ({ trackEvent: vi.fn() }));
 vi.mock('../src/components/modals/CaipScheduleModal', () => ({
@@ -209,5 +209,26 @@ describe('Home navigation and motion', () => {
     expect(screen.getByText('October release')).toBeTruthy();
     await user.click(button('Monthly analysis'));
     expect(screen.getByRole('dialog').textContent).toBe('Choose a practice');
+  });
+
+  it('opens at the news, and at the item a link in an email is about', async () => {
+    const scrolled = [];
+    Element.prototype.scrollIntoView = function () { scrolled.push(this.id); };
+    try {
+      for (const [address, headline, goesTo] of [
+        ['/?news=b#caip-news', 'Analysis updates', ['caip-news']],
+        ['/?news=deleted#caip-news', 'October release', ['caip-news']],
+        ['/', 'October release', []],
+      ]) {
+        window.history.replaceState(null, '', address);
+        const { unmount } = render(<HomePage disclaimerAccepted />);
+        expect(await screen.findByText(headline)).toBeTruthy();
+        expect(scrolled.splice(0)).toEqual(goesTo);
+        expect(document.activeElement.id).toBe(goesTo[0] || '');
+        unmount();
+      }
+    } finally {
+      delete Element.prototype.scrollIntoView;
+    }
   });
 });

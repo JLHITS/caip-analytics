@@ -437,6 +437,8 @@ body:has(.home-dialog[open]) { overflow: hidden; }
   border-top: 1px solid var(--edge);
   padding-block: 48px 60px;
 }
+/* Focus comes here from a link to the news, never by tabbing. */
+.home-news:focus { outline: none; }
 .home-news :is(article, .home-subscribe) > h3 { font-size: 21px; line-height: 1.35; letter-spacing: -.03em; font-weight: 680; }
 .home-news :is(article, .home-subscribe, [aria-live]) > p { margin-block: 10px 18px; font-size: 15px; line-height: 1.7; color: var(--muted); }
 .home-news article > button { font-size: 14px; gap: 8px; color: #1258af; }

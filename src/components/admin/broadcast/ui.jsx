@@ -2,10 +2,6 @@ import { cloneElement, useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { CAIP_LINKS } from './starters.js';
 
-export const INPUT = 'w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400';
-export const PRIMARY = 'inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-slate-800 text-white hover:bg-slate-900 transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
-export const SECONDARY = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
-
 export function Dialog({ title, wide, onClose, children }) {
   const ref = useRef(null);
   const id = useId();
@@ -37,12 +33,10 @@ export function Dialog({ title, wide, onClose, children }) {
 export function Field({ label, hint, children }) {
   const id = useId();
   return (
-    <div>
-      <label className="block">
-        <span className="block text-xs font-semibold text-slate-700 mb-1">{label}</span>
-        {hint ? cloneElement(children, { 'aria-describedby': id }) : children}
-      </label>
-      {hint && <p id={id} className="text-xs text-slate-500 mt-1">{hint}</p>}
+    <div className="ap-field">
+      <label htmlFor={id}>{label}</label>
+      {cloneElement(children, { id, 'aria-describedby': hint ? `${id}-hint` : undefined })}
+      {hint && <small id={`${id}-hint`}>{hint}</small>}
     </div>
   );
 }
@@ -53,7 +47,7 @@ export function LinkField({ label = 'Link', hint, value, onChange, ...props }) {
   return (
     <>
       <Field label={label} hint={hint}>
-        <input {...props} type="text" inputMode="url" autoComplete="off" list={list} value={value} onChange={(event) => onChange(event.target.value)} placeholder="caip.app/qof-compass" className={INPUT} />
+        <input {...props} type="text" inputMode="url" autoComplete="off" list={list} value={value} onChange={(event) => onChange(event.target.value)} placeholder="caip.app/qof-compass" />
       </Field>
       <datalist id={list}>{CAIP_LINKS.map((item) => <option key={item.href} value={item.href}>{item.label}</option>)}</datalist>
     </>
@@ -65,7 +59,7 @@ export function Choice({ label, value, options, onChange }) {
   const name = useId();
   return (
     <fieldset>
-      <legend className="text-xs font-semibold text-slate-700 mb-1">{label}</legend>
+      <legend className="mb-1 font-semibold">{label}</legend>
       <div className="flex gap-1 p-1 bg-slate-100 rounded-lg">
         {options.map((option) => (
           <label key={option.id} className={`flex-1 text-center px-2 py-1.5 text-xs font-semibold rounded-md cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500 ${value === option.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
@@ -75,11 +69,5 @@ export function Choice({ label, value, options, onChange }) {
         ))}
       </div>
     </fieldset>
-  );
-}
-
-export function Message({ type = 'error', children }) {
-  return (
-    <p role={type === 'error' ? 'alert' : 'status'} className={`text-sm rounded-lg px-3 py-2 ${type === 'error' ? 'bg-red-50 text-red-800' : type === 'warning' ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800'}`}>{children}</p>
   );
 }

@@ -1,43 +1,30 @@
-import { findByUnsubscribeToken, unsubscribeById } from './_lib/subscriptionStore.js';
+// The unsubscribe links in emails to subscribers.
+//
+//   GET  /api/unsubscribe?token=…   changes nothing: it opens the page that asks
+//   POST /api/unsubscribe { token } unsubscribes
+//
+// Email security scanners, such as Safe Links in NHSmail, open every link in a
+// message, so opening one must never unsubscribe anybody. The POST comes from the
+// button on that page, or from an inbox's own unsubscribe button (RFC 8058), which
+// puts the token in the address.
+
+import { getDb } from './_lib/db/client.js';
 import { getAppUrl } from './_lib/sendEmail.js';
+import { unsubscribe } from './_lib/subscriptionStore.js';
 
-/**
- * Handle unsubscribe links from emails.
- *
- * GET /api/unsubscribe?token=xxx[&email=yyy]
- *   → NON-destructive. Redirects to the in-app confirmation screen
- *     (`${APP_URL}/?unsubscribe=token`) which requires an explicit click.
- *     A GET must never opt anyone out: email link scanners and mail-client
- *     prefetchers (e.g. NHSmail / Microsoft Defender Safe Links) issue GETs
- *     to every URL in a message and would otherwise mass-unsubscribe a whole
- *     send in one sweep.
- *
- * POST /api/unsubscribe { token, email? }
- *   → Performs the unsubscribe. Used by the confirmation screen's button and
- *     by RFC 8058 one-click List-Unsubscribe-Post clients.
- */
 export default async function handler(req, res) {
-  const appUrl = getAppUrl();
-  const token = req.query?.token || req.body?.token;
-
-  // GET = a link was opened/scanned. Never mutate state here; hand off to the
-  // app's confirmation screen so a real human has to confirm.
+  const token = String(req.query?.token || req.body?.token || '');
   if (req.method !== 'POST') {
-    if (!token) return res.redirect(302, `${appUrl}/?unsubscribeResult=invalid`);
-    return res.redirect(302, `${appUrl}/?unsubscribe=${encodeURIComponent(token)}`);
+    return res.redirect(302, `${getAppUrl()}/?${token ? `unsubscribe=${encodeURIComponent(token)}` : 'unsubscribeResult=invalid'}`);
   }
-
   if (!token) return res.status(400).json({ error: 'Token required' });
-
   try {
-    const sub = await findByUnsubscribeToken(token);
-    if (!sub) {
-      return res.status(404).json({ error: 'This unsubscribe link is invalid or has already been used.' });
-    }
-    await unsubscribeById(sub.id);
-    return res.status(200).json({ ok: true });
-  } catch (err) {
-    console.error('Unsubscribe error:', err);
-    return res.status(500).json({ error: 'Unsubscribe failed' });
+    const found = await unsubscribe(getDb(), token);
+    return found
+      ? res.status(200).json({ ok: true })
+      : res.status(404).json({ error: 'This unsubscribe link is invalid or has already been used.' });
+  } catch (error) {
+    console.error('Someone could not be unsubscribed:', error);
+    return res.status(503).json({ error: 'Something went wrong, so you are still subscribed. Please try again in a moment.' });
   }
 }
