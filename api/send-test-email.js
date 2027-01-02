@@ -1,120 +1,41 @@
+// POST /api/send-test-email { type, email, month? }  One of CAIP's emails, filled in
+// with a sample practice. Nothing is recorded. Administrators only.
+
 import { requireAdmin } from './_lib/auth/guards.js';
-import { getAppUrl, sendEmail } from './_lib/sendEmail.js';
-import {
-  verificationEmail,
-  practiceDataEmail,
-  newsBlastEmail,
-  allDataReleaseEmail,
-  monthlyUpdateEmail,
-} from './_lib/emailTemplates.js';
-import { listActiveNewsAdmin } from './_lib/newsStoreAdmin.js';
+import { EmailError } from './_lib/broadcastEmail.js';
+import { getDb } from './_lib/db/client.js';
+import { checkMonth, sendTestCopy } from './_lib/mailings.js';
+import { activeNews } from './_lib/news.js';
+import { SAMPLES } from './_lib/sampleEmails.js';
+import { sendEmail } from './_lib/sendEmail.js';
 
-const VALID_TYPES = ['verification', 'practice-data', 'news-blast', 'all-data', 'monthly-update'];
+const SAMPLE_MONTH = 'April 2026';
 
-const TEMPLATE_LABELS = {
-  verification: 'Verification email',
-  'practice-data': 'Practice data release email',
-  'news-blast': 'News blast email',
-  'all-data': 'All-data digest email',
-  'monthly-update': 'Monthly update email',
-};
-
-function normaliseEmail(raw) {
-  return String(raw || '').trim().toLowerCase();
-}
-
-function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
-}
-
-async function buildTemplate(type, appUrl, email, options = {}) {
-  switch (type) {
-    case 'verification':
-      return verificationEmail({
-        appUrl,
-        verificationToken: 'test-verification-token',
-        summary:
-          '<strong>Practice:</strong> Riverside Medical Centre (C84025) - with AI analysis<br><strong>News &amp; platform updates</strong>',
-      });
-    case 'practice-data':
-      return practiceDataEmail({
-        appUrl,
-        practiceName: 'Riverside Medical Centre',
-        odsCode: 'C84025',
-        dataset: 'appointments',
-        month: 'April 2026',
-        wantsAIAnalysis: true,
-        unsubscribeToken: 'test-unsubscribe-token',
-        email,
-      });
-    case 'news-blast':
-      return newsBlastEmail({
-        appUrl,
-        headline: 'Test update from CAIP Analytics',
-        newsBody:
-          'This is a test platform update sent from the admin panel.\n\nUse this to confirm the layout, branding, and delivery are working as expected.',
-        unsubscribeToken: 'test-unsubscribe-token',
-        email,
-      });
-    case 'all-data':
-      return allDataReleaseEmail({
-        appUrl,
-        dataset: 'appointments',
-        month: 'April 2026',
-        unsubscribeToken: 'test-unsubscribe-token',
-        email,
-      });
-    case 'monthly-update': {
-      const newsItems = await listActiveNewsAdmin();
-      return monthlyUpdateEmail({
-        appUrl,
-        month: options.month || 'March 2026',
-        practiceName: options.practiceName || 'Riverside Medical Centre',
-        odsCode: (options.odsCode || 'C84025').toUpperCase(),
-        newsItems,
-        unsubscribeToken: 'test-unsubscribe-token',
-        email,
-      });
+export function createTestEmailHandler({ send = sendEmail } = {}) {
+  return async function handler(req, res) {
+    if (!await requireAdmin(req, res)) return undefined;
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json({ error: 'Method not allowed.' });
     }
-    default:
-      throw new Error('Unsupported test email type.');
-  }
+    const { type, email, month } = req.body || {};
+    if (!Object.hasOwn(SAMPLES, type)) return res.status(400).json({ error: `type must be one of: ${Object.keys(SAMPLES).join(', ')}` });
+    try {
+      const details = {
+        month: checkMonth(month || SAMPLE_MONTH),
+        newsItems: type === 'monthly-update' ? await activeNews(getDb()) : [],
+      };
+      const sent = await sendTestCopy(email, (to) => {
+        const { subject, ...rest } = SAMPLES[type].write({ ...details, email: to });
+        return { subject: `[TEST] ${subject}`, ...rest };
+      }, send);
+      return res.status(200).json({ ok: true, email: sent.to, type, label: SAMPLES[type].label });
+    } catch (error) {
+      if (error instanceof EmailError) return res.status(error.status).json({ error: error.message });
+      console.error('A test email could not be made:', error);
+      return res.status(500).json({ error: 'The test email could not be sent. Please try again.' });
+    }
+  };
 }
 
-export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-  if (!await requireAdmin(req, res)) return;
-
-  const { type, email, month, practiceName, odsCode } = req.body || {};
-  if (!VALID_TYPES.includes(type)) {
-    return res.status(400).json({ error: `type must be one of: ${VALID_TYPES.join(', ')}` });
-  }
-
-  const normalisedEmail = normaliseEmail(email);
-  if (!isValidEmail(normalisedEmail)) {
-    return res.status(400).json({ error: 'Please provide a valid email address.' });
-  }
-
-  try {
-    const template = await buildTemplate(type, getAppUrl(), normalisedEmail, { month, practiceName, odsCode });
-    await sendEmail({
-      to: normalisedEmail,
-      subject: `[TEST] ${template.subject}`,
-      html: template.html,
-      text: template.text,
-    });
-
-    return res.status(200).json({
-      ok: true,
-      email: normalisedEmail,
-      type,
-      label: TEMPLATE_LABELS[type],
-    });
-  } catch (err) {
-    console.error('send-test-email error', err);
-    return res.status(500).json({ error: err.message || 'Failed to send test email.' });
-  }
-}
+export default createTestEmailHandler();

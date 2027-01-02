@@ -20,7 +20,8 @@ import { randomBytes } from 'node:crypto';
 import { getAdminDb } from './firebaseAdmin.js';
 import { getAppUrl, sendEmail } from './sendEmail.js';
 import { analysisEmail } from './analysisEmail.js';
-import { listActiveNewsAdmin } from './newsStoreAdmin.js';
+import { getDb as getDatabase } from './db/client.js';
+import { activeNews as listActiveNews } from './news.js';
 import { PROMPT_VERSION } from '../../src/constants/caipAnalysisVersion.js';
 import { analysisHistoryId, analysisMonthId, previousMonthLabel } from '../../src/utils/caipAnalysisHistory.js';
 import { compareAnalysisEvidence } from '../../src/utils/nationalAnalysisPresentation.js';
@@ -170,7 +171,7 @@ export function createCaipScheduler({
   send = sendEmail,
   loadContext = loadCaipNationalContext,
   loadLatestMonth = loadLatestDataMonth,
-  loadNews = () => listActiveNewsAdmin(getDb()),
+  loadNews = () => listActiveNews(getDatabase()),
   appUrl = getAppUrl(),
   logger = console,
   emailGapMs = EMAIL_GAP_MS,

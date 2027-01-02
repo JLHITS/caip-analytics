@@ -1,49 +1,27 @@
-import { requireAdmin } from './_lib/auth/guards.js';
-import { getAppUrl } from './_lib/sendEmail.js';
-import { monthlyUpdateEmail } from './_lib/emailTemplates.js';
-import { listActiveNewsAdmin } from './_lib/newsStoreAdmin.js';
+// POST /api/preview-monthly-update { month }  The monthly update as a sample
+// practice would get it, with the news on the home page now. Administrators only.
 
-/**
- * POST /api/preview-monthly-update
- * Body: { month, practiceName?, odsCode? }
- *
- * Returns the rendered HTML + subject + plain-text for the monthly update
- * email so the admin panel can show an in-browser preview. Uses real news
- * items currently active on caip.app. Practice info defaults to a sample
- * if none is supplied.
- */
+import { requireAdmin } from './_lib/auth/guards.js';
+import { EmailError } from './_lib/broadcastEmail.js';
+import { getDb } from './_lib/db/client.js';
+import { checkMonth } from './_lib/mailings.js';
+import { activeNews } from './_lib/news.js';
+import { SAMPLES } from './_lib/sampleEmails.js';
+
 export default async function handler(req, res) {
+  if (!await requireAdmin(req, res)) return undefined;
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
-    return res.status(405).json({ error: 'Method not allowed' });
+    return res.status(405).json({ error: 'Method not allowed.' });
   }
-  if (!await requireAdmin(req, res)) return;
-
-  const { month, practiceName, odsCode } = req.body || {};
-  if (!month || typeof month !== 'string') {
-    return res.status(400).json({ error: 'month is required.' });
-  }
-
   try {
-    const newsItems = await listActiveNewsAdmin();
-    const tpl = monthlyUpdateEmail({
-      appUrl: getAppUrl(),
-      month,
-      practiceName: practiceName || 'Riverside Medical Centre',
-      odsCode: (odsCode || 'C84025').toUpperCase(),
-      newsItems,
-      unsubscribeToken: 'preview-token',
-      email: 'preview@example.nhs.uk',
-    });
-
-    return res.status(200).json({
-      subject: tpl.subject,
-      html: tpl.html,
-      text: tpl.text,
-      newsItemsIncluded: newsItems.length,
-    });
-  } catch (err) {
-    console.error('preview-monthly-update error', err);
-    return res.status(500).json({ error: err.message || 'Failed to render preview.' });
+    const month = checkMonth(req.body?.month);
+    const newsItems = await activeNews(getDb());
+    const email = SAMPLES['monthly-update'].write({ month, newsItems, email: 'preview@example.nhs.uk' });
+    return res.status(200).json({ ...email, newsItemsIncluded: newsItems.length });
+  } catch (error) {
+    if (error instanceof EmailError) return res.status(error.status).json({ error: error.message });
+    console.error('The monthly update could not be previewed:', error);
+    return res.status(500).json({ error: 'The preview could not be made. Please try again.' });
   }
 }

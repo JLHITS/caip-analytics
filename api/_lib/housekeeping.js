@@ -9,6 +9,7 @@ export const HOUSEKEEPING = [
   { name: 'finished rate limits', run: remove('DELETE FROM app.rate_limits WHERE resets_at < now()') },
   { name: 'expired shared dashboards', run: remove('DELETE FROM app.shared_dashboards WHERE expires_at < now()') },
   { name: 'expired comparisons', run: remove('DELETE FROM app.comparison_sets WHERE expires_at < now()') },
+  { name: 'who was sent emails over a year ago', run: remove("DELETE FROM app.email_deliveries WHERE updated_at < now() - interval '1 year'") },
   { name: 'unfinished uploads', run: remove("DELETE FROM national.upload_parts WHERE created_at < now() - interval '1 day'") },
 ];
 

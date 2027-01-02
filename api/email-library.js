@@ -1,6 +1,3 @@
-import { requireAdmin } from './_lib/auth/guards.js';
-import { createEmailLibrary } from './_lib/emailLibraryStore.js';
-
 // Pictures and saved emails for the admin email editor. Administrators only.
 //
 //   GET  ?view=images                                pictures already uploaded
@@ -10,44 +7,42 @@ import { createEmailLibrary } from './_lib/emailLibraryStore.js';
 //   POST { action: 'save-draft', id, email }
 //   POST { action: 'delete-draft', id }
 
-export function createEmailLibraryHandler({ authenticate = requireAdmin, library = createEmailLibrary(), logger = console } = {}) {
-  return async function handler(req, res) {
-    const admin = await authenticate(req, res);
-    if (!admin) return undefined;
-    res.setHeader('Cache-Control', 'private, no-store');
-    const by = admin.email;
+import { requireAdmin } from './_lib/auth/guards.js';
+import { EmailError } from './_lib/broadcastEmail.js';
+import { getDb } from './_lib/db/client.js';
+import { deleteDraft, hideImage, listEmails, listImages, saveDraft, saveImage } from './_lib/emailLibraryStore.js';
 
-    try {
-      if (req.method === 'GET') {
-        if (req.query?.view === 'images') return res.status(200).json({ images: await library.listImages() });
-        if (req.query?.view === 'emails') return res.status(200).json({ emails: await library.listEmails() });
-        return res.status(400).json({ error: 'view must be images or emails.' });
-      }
-      if (req.method !== 'POST') {
-        res.setHeader('Allow', 'GET, POST');
-        return res.status(405).json({ error: 'Method not allowed.' });
-      }
-      const { action, id, ...body } = req.body || {};
-      switch (action) {
-        case 'upload-image':
-          return res.status(200).json({ image: await library.saveImage({ data: body.data, name: body.name, by }) });
-        case 'hide-image':
-          await library.hideImage(id);
-          return res.status(200).json({ ok: true });
-        case 'save-draft':
-          return res.status(200).json(await library.saveDraft({ id, email: body.email, by }));
-        case 'delete-draft':
-          await library.deleteDraft(id);
-          return res.status(200).json({ ok: true });
-        default:
-          return res.status(400).json({ error: 'Unknown action.' });
-      }
-    } catch (error) {
-      if (error.expose) return res.status(error.status).json({ error: error.message });
-      logger.error('email-library error', error);
-      return res.status(500).json({ error: 'Something went wrong. Try again.' });
+const VIEWS = {
+  images: async (db) => ({ images: await listImages(db) }),
+  emails: async (db) => ({ emails: await listEmails(db) }),
+};
+
+const ACTIONS = {
+  'upload-image': async (db, admin, { data, name }) => ({ image: await saveImage(db, { data, name, by: admin.email }) }),
+  'hide-image': async (db, admin, { id }) => { await hideImage(db, id); return { ok: true }; },
+  'save-draft': (db, admin, { id, email }) => saveDraft(db, { id, email, by: admin.email }),
+  'delete-draft': async (db, admin, { id }) => { await deleteDraft(db, admin, id); return { ok: true }; },
+};
+
+export default async function handler(req, res) {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return undefined;
+  try {
+    if (req.method === 'GET') {
+      const { view } = req.query;
+      if (!Object.hasOwn(VIEWS, view)) return res.status(400).json({ error: 'Ask for images or emails.' });
+      return res.status(200).json(await VIEWS[view](getDb()));
     }
-  };
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'GET, POST');
+      return res.status(405).json({ error: 'Method not allowed.' });
+    }
+    const { action, ...details } = req.body || {};
+    if (!Object.hasOwn(ACTIONS, action)) return res.status(400).json({ error: 'Unknown request.' });
+    return res.status(200).json(await ACTIONS[action](getDb(), admin, details));
+  } catch (error) {
+    if (error instanceof EmailError) return res.status(error.status).json({ error: error.message });
+    console.error('Email library request failed:', error);
+    return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  }
 }
-
-export default createEmailLibraryHandler();

@@ -1,32 +1,19 @@
 // Pictures and saved emails for the admin email editor.
-//
-// Both live in Firestore, written only by the Admin SDK. A picture is one
-// document holding its bytes, so it must fit Firestore's 1 MiB limit; the
-// editor shrinks pictures before sending them here. Its id is a hash of the
-// bytes, so an address never changes what it shows and the same picture is
-// stored once. Pictures are never deleted, only hidden from the library,
-// because emails already in people's inboxes still point at them.
+
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { getAdminDb } from './firebaseAdmin.js';
-import { readEmail } from './broadcastEmail.js';
+import { recordAction } from './auditLog.js';
+import { EmailError, readEmail } from './broadcastEmail.js';
+import { isBeingSent, stillToSend } from './mailings.js';
 
-const IMAGES = 'emailImages';
-const EMAILS = 'savedEmails';
+// The editor shrinks pictures before sending them here.
 export const MAX_IMAGE_BYTES = 900_000;
 const MAX_IMAGE_SIDE = 4000;
 
-class EmailLibraryError extends Error {
-  constructor(message, status = 400) {
-    super(message);
-    this.status = status;
-    this.expose = true;
-  }
-}
+const isImageId = (value) => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+const isEmailId = (value) => typeof value === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(value);
 
-export const isImageId = (value) => /^[0-9a-f]{32}$/.test(String(value));
-const isEmailId = (value) => /^[A-Za-z0-9-]{8,64}$/.test(String(value));
-const text = (value, max) => String(value ?? '').trim().slice(0, max);
+/* -------------------------------- Pictures -------------------------------- */
 
 /** The real type and size of a picture, read from its bytes rather than its name. */
 export function inspectImage(bytes) {
@@ -49,96 +36,118 @@ export function inspectImage(bytes) {
   return null;
 }
 
-const imageDetails = (id, data) => ({
-  id, src: `/api/email-image?id=${id}`, name: data.name || '', width: data.width, height: data.height, createdAt: data.createdAt || null,
-});
+const IMAGE = `id, '/api/email-image?id=' || id AS src, name, width, height, created_at AS "createdAt"`;
 
-export function createEmailLibrary({ getDb = getAdminDb, now = Date.now } = {}) {
-  const images = () => getDb().collection(IMAGES);
-  const emails = () => getDb().collection(EMAILS);
+/** Keep a picture, sent as base64. The same picture is only ever kept once. */
+export async function saveImage(db, { data, name, by }) {
+  if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new EmailError('That file isn’t a picture we can use.');
+  const bytes = Buffer.from(data, 'base64');
+  if (bytes.length > MAX_IMAGE_BYTES) throw new EmailError('That picture is too big to email. Use one under 900 KB.', 413);
+  const image = inspectImage(bytes);
+  if (!image?.width || !image.height) throw new EmailError('That file isn’t a picture we can use. Use a PNG, JPEG or GIF.');
+  if (Math.max(image.width, image.height) > MAX_IMAGE_SIDE) throw new EmailError(`That picture is too large. Keep it under ${MAX_IMAGE_SIDE} pixels a side.`);
+  const { rows: [saved] } = await db.query(
+    `INSERT INTO app.email_images (id, type, width, height, name, bytes, created_by)
+     VALUES ($1, $2, $3, $4, $5, decode($6, 'base64'), $7)
+     ON CONFLICT (id) DO UPDATE SET
+       hidden = false, name = excluded.name, created_at = excluded.created_at, created_by = excluded.created_by
+     RETURNING ${IMAGE}`,
+    [
+      createHash('sha256').update(bytes).digest('hex').slice(0, 32),
+      image.type, image.width, image.height, String(name ?? '').trim().slice(0, 120), bytes.toString('base64'), by,
+    ],
+  );
+  return saved;
+}
 
-  return {
-    async saveImage({ data, name, by }) {
-      if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new EmailLibraryError('That file isn’t a picture we can use.');
-      const bytes = Buffer.from(data, 'base64');
-      if (bytes.length > MAX_IMAGE_BYTES) throw new EmailLibraryError('That picture is too big to email. Use one under 900 KB.', 413);
-      const image = inspectImage(bytes);
-      if (!image?.width || !image.height) throw new EmailLibraryError('That file isn’t a picture we can use. Use a PNG, JPEG or GIF.');
-      if (Math.max(image.width, image.height) > MAX_IMAGE_SIDE) throw new EmailLibraryError(`That picture is too large. Keep it under ${MAX_IMAGE_SIDE} pixels a side.`);
-      const id = createHash('sha256').update(bytes).digest('hex').slice(0, 32);
-      const record = { ...image, name: text(name, 120), size: bytes.length, createdAt: now(), createdBy: text(by, 200), hidden: false, data: bytes };
-      await images().doc(id).set(record);
-      return imageDetails(id, record);
-    },
+/** A picture's `{ type, bytes }`, or null. It travels as base64, which is smaller than Postgres's own way of writing bytes. */
+export async function readImage(db, id) {
+  if (!isImageId(id)) return null;
+  const { rows: [image] } = await db.query("SELECT type, encode(bytes, 'base64') AS data FROM app.email_images WHERE id = $1", [id]);
+  return image ? { type: image.type, bytes: Buffer.from(image.data, 'base64') } : null;
+}
 
-    async readImage(id) {
-      if (!isImageId(id)) return null;
-      const snap = await images().doc(id).get();
-      if (!snap.exists) return null;
-      const { data, type } = snap.data();
-      return { type, bytes: Buffer.from(data) };
-    },
+export async function listImages(db) {
+  return (await db.query(`SELECT ${IMAGE} FROM app.email_images WHERE NOT hidden ORDER BY created_at DESC LIMIT 100`)).rows;
+}
 
-    async listImages() {
-      // `select` leaves the picture bytes behind.
-      const snap = await images().orderBy('createdAt', 'desc').select('name', 'width', 'height', 'createdAt', 'hidden').limit(100).get();
-      return snap.docs.map((doc) => ({ doc, data: doc.data() })).filter(({ data }) => !data.hidden).map(({ doc, data }) => imageDetails(doc.id, data));
-    },
+/** Take a picture out of the library. Emails that use it still show it. */
+export async function hideImage(db, id) {
+  const { rowCount } = await db.query('UPDATE app.email_images SET hidden = true WHERE id = $1', [String(id)]);
+  if (rowCount === 0) throw new EmailError('We couldn’t find that picture.', 404);
+}
 
-    async hideImage(id) {
-      if (!isImageId(id)) throw new EmailLibraryError('We couldn’t find that picture.', 404);
-      await images().doc(id).update({ hidden: true });
-    },
+/* ------------------------------- Saved emails ------------------------------ */
 
-    async listEmails() {
-      const snap = await emails().orderBy('updatedAt', 'desc').limit(60).get();
-      return snap.docs.map((doc) => {
-        const { email, ...data } = doc.data();
-        return { id: doc.id, ...data, email: JSON.parse(email) };
-      });
-    },
+// `stopped` is an email that was cut short while it was going out.
+const SAVED = `
+  saved.id, saved.email, saved.created_at AS "createdAt", saved.updated_at AS "updatedAt", saved.updated_by AS "updatedBy",
+  saved.sent_at AS "sentAt", saved.targeted, saved.sent,
+  CASE WHEN saved.status = 'sending' AND NOT ${isBeingSent('saved.id')} THEN 'stopped' ELSE saved.status END AS status,
+  (SELECT count(*) FROM ${stillToSend('saved.id')}) AS unsent`;
 
-    /** Saves a draft. A sent email is a record of what went out, so it can't be changed. */
-    async saveDraft({ id, email, by }) {
-      if (!isEmailId(id)) throw new EmailLibraryError('This draft couldn’t be saved.');
-      const clean = readEmail(email);
-      const ref = emails().doc(id);
-      const at = now();
-      await getDb().runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        if (snap.exists && snap.data().status !== 'draft') throw new EmailLibraryError('This email has already been sent. Start a new one from it to make changes.', 409);
-        tx.set(ref, { status: 'draft', heading: clean.heading, email: JSON.stringify(clean), createdAt: snap.exists ? snap.data().createdAt : at, updatedAt: at, updatedBy: text(by, 200) });
-      });
-      return { id, updatedAt: at };
-    },
+/** Drafts and sent emails, the latest first. */
+export async function listEmails(db) {
+  return (await db.query(`SELECT ${SAVED} FROM app.saved_emails AS saved ORDER BY saved.updated_at DESC LIMIT 60`)).rows;
+}
 
-    async deleteDraft(id) {
-      if (!isEmailId(id)) throw new EmailLibraryError('We couldn’t find that draft.', 404);
-      const ref = emails().doc(id);
-      await getDb().runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        if (snap.exists && snap.data().status !== 'draft') throw new EmailLibraryError('Sent emails are kept as a record.', 409);
-        tx.delete(ref);
-      });
-    },
+/** One saved email, or null. */
+export async function readSavedEmail(db, id) {
+  return (await db.query(`SELECT ${SAVED} FROM app.saved_emails AS saved WHERE saved.id = $1`, [String(id)])).rows[0] || null;
+}
 
-    /** Marks the email as going out, and refuses if it already has. This is what stops a second press sending it twice. */
-    async claimForSending({ id, email, by }) {
-      if (!isEmailId(id)) throw new EmailLibraryError('Save this email before sending it.');
-      const ref = emails().doc(id);
-      const at = now();
-      await getDb().runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        const status = snap.exists ? snap.data().status : 'draft';
-        if (status === 'sent') throw new EmailLibraryError('This email has already been sent.', 409);
-        if (status === 'sending') throw new EmailLibraryError('This email is already being sent. Check recent dispatches on the Subscribers tab.', 409);
-        tx.set(ref, { status: 'sending', heading: email.heading, email: JSON.stringify(email), createdAt: snap.exists ? snap.data().createdAt : at, updatedAt: at, updatedBy: text(by, 200) });
-      });
-    },
+/** Save a draft. A sent email is a record of what went out, so it can't be changed. */
+export async function saveDraft(db, { id, email, by }) {
+  if (!isEmailId(id)) throw new EmailError('This draft couldn’t be saved.');
+  const { rows: [saved] } = await db.query(
+    `INSERT INTO app.saved_emails AS held (id, email, updated_by) VALUES ($1, $2::json, $3)
+     ON CONFLICT (id) DO UPDATE SET email = excluded.email, updated_by = excluded.updated_by, updated_at = now()
+     WHERE held.status = 'draft'
+     RETURNING id, updated_at AS "updatedAt"`,
+    [id, JSON.stringify(readEmail(email)), by],
+  );
+  if (!saved) throw new EmailError('This email has already been sent. Start a new one from it to make changes.', 409);
+  return saved;
+}
 
-    /** Nobody received it, so it goes back to being a draft that can be sent again. */
-    releaseToDraft: (id) => emails().doc(id).update({ status: 'draft', updatedAt: now() }),
+export async function deleteDraft(db, admin, id) {
+  const { rows: [draft] } = await db.query(
+    "DELETE FROM app.saved_emails WHERE id = $1 AND status = 'draft' RETURNING email->>'heading' AS heading", [String(id)],
+  );
+  if (draft) return recordAction(db, admin, 'Deleted a draft email', draft.heading || 'No headline', { id });
+  if (await readSavedEmail(db, id)) throw new EmailError('Sent emails are kept as a record.', 409);
+  return undefined;
+}
 
-    markSent: (id, { sent, targeted }) => emails().doc(id).update({ status: 'sent', sent, targeted, sentAt: now(), updatedAt: now() }),
-  };
+/** Fix an email as it is and mark it as going out. Refuses if that has been done, so a second press does nothing. */
+export async function startSending(db, { id, email, by }) {
+  if (!isEmailId(id)) throw new EmailError('Save this email before sending it.');
+  const { rowCount } = await db.query(
+    `INSERT INTO app.saved_emails AS held (id, status, email, updated_by) VALUES ($1, 'sending', $2::json, $3)
+     ON CONFLICT (id) DO UPDATE SET
+       status = 'sending', email = excluded.email, updated_by = excluded.updated_by, updated_at = now()
+     WHERE held.status = 'draft'`,
+    [id, JSON.stringify(email), by],
+  );
+  if (rowCount > 0) return;
+  const { status } = await readSavedEmail(db, id);
+  throw new EmailError(status === 'sending' ? 'This email is already being sent.' : 'This email has already been sent.', 409);
+}
+
+/** Record how sending went. If nobody was sent it, it goes back to being a draft. */
+export async function finishSending(db, id) {
+  await db.query(`
+    UPDATE app.saved_emails AS saved SET
+      status = CASE WHEN went > 0 THEN 'sent' ELSE 'draft' END,
+      sent_at = CASE WHEN went > 0 THEN coalesce(sent_at, now()) END,
+      targeted = CASE WHEN went > 0 THEN people END,
+      sent = CASE WHEN went > 0 THEN delivered END,
+      updated_at = now()
+    FROM (
+      SELECT count(*) AS people, count(*) FILTER (WHERE status = 'sent') AS delivered,
+        count(*) FILTER (WHERE status IN ('sent', 'sending')) AS went
+      FROM app.email_deliveries WHERE mailing = $1
+    ) AS totals
+    WHERE saved.id = $1
+  `, [id]);
 }

@@ -1,103 +1,56 @@
-import { isEmailConfigured, sendEmail } from './_lib/sendEmail.js';
+// POST /api/send-testimonial { stars, text, name?, role?, displayConsent }
+//
+// Keeps a testimonial and tells the administrators about it.
 
-const RECIPIENT = { email: 'jason.gomez@nhs.net', name: 'Jason Gomez' };
-const SENDER = { email: 'noreply@caip.app', name: 'CAIP.app Testimonials' };
+import { waitUntil } from '@vercel/functions';
+import { emailAdministrators } from './_lib/adminEmails.js';
+import { isFromThisSite } from './_lib/auth/guards.js';
+import { getDb } from './_lib/db/client.js';
+import { countUse, tryAgainText, visitorKey } from './_lib/rateLimits.js';
+import { TestimonialError, addTestimonial } from './_lib/testimonials.js';
 
-const cleanText = (value, maxLength = 1000) => (
-  String(value || '')
-    .replace(/\r/g, '')
-    .trim()
-    .slice(0, maxLength)
-);
+const HOUR = 60 * 60;
+const LIMITS = (visitor) => [
+  { key: `testimonial:${visitor}`, limit: 10, seconds: HOUR },
+  { key: 'testimonial:everyone', limit: 100, seconds: 24 * HOUR },
+];
 
-const escapeHtml = (value) => (
-  String(value || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-);
+const emailAbout = ({ stars, text, name, role, displayConsent }) => ({
+  subject: `New testimonial: ${stars} out of 5${name ? ` from ${name.replace(/\s+/g, ' ')}` : ''}`,
+  heading: 'New testimonial',
+  paragraphs: text.split(/\n+/),
+  table: {
+    columns: ['Rating', 'Name', 'Role or practice', 'May be shown publicly'],
+    rows: [[`${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}`, name || 'Not given', role || 'Not given', displayConsent ? 'Yes' : 'No']],
+  },
+  link: { section: 'testimonials', text: 'Open testimonials' },
+});
 
-const formatRows = (entries) => entries
-  .filter(([, value]) => value !== undefined && value !== null && value !== '')
-  .map(([label, value]) => `
-    <tr>
-      <th style="text-align:left;padding:6px 10px;border-bottom:1px solid #e2e8f0;color:#334155;">${escapeHtml(label)}</th>
-      <td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;color:#475569;">${escapeHtml(value)}</td>
-    </tr>
-  `)
-  .join('');
-
-const starRow = (stars) => {
-  const n = Math.max(0, Math.min(5, Math.round(Number(stars) || 0)));
-  return `${'★'.repeat(n)}${'☆'.repeat(5 - n)} (${n}/5)`;
-};
-
-export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-
-  if (!isEmailConfigured()) {
-    return res.status(500).json({ error: 'Email provider not configured on server.' });
-  }
-
-  let body;
-  try {
-    body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-  } catch {
-    return res.status(400).json({ error: 'Invalid JSON request body.' });
-  }
-
-  const stars = Math.max(1, Math.min(5, Math.round(Number(body.stars) || 0)));
-  const text = cleanText(body.text, 10000);
-  const name = cleanText(body.name, 200);
-  const role = cleanText(body.role, 200);
-  const displayConsent = Boolean(body.displayConsent);
-
-  if (!text) {
-    return res.status(400).json({ error: 'Testimonial text is required.' });
-  }
-
-  const subject = `[CAIP.app] New testimonial - ${stars}/5${name ? ` from ${name}` : ''}`
-    .replace(/[\r\n]+/g, ' ')
-    .slice(0, 180);
-
-  const htmlContent = `
-    <div style="font-family:Arial,sans-serif;line-height:1.5;color:#0f172a;">
-      <h2 style="margin:0 0 16px;color:#005eb8;">New CAIP.app testimonial</h2>
-      <table style="border-collapse:collapse;margin-bottom:18px;">
-        ${formatRows([
-          ['Rating', starRow(stars)],
-          ['Name', name || 'Not provided'],
-          ['Role / practice', role || 'Not provided'],
-          ['Display publicly?', displayConsent ? 'Yes — consented to public display' : 'No — private feedback only'],
-        ])}
-      </table>
-
-      <h3 style="margin:18px 0 8px;color:#1e293b;">Testimonial</h3>
-      <div style="white-space:pre-wrap;border:1px solid #e2e8f0;border-radius:8px;padding:12px;background:#f8fafc;color:#0f172a;">${escapeHtml(text)}</div>
-
-      <p style="margin:18px 0 0;color:#64748b;font-size:13px;">
-        View all testimonials in the admin panel &rarr; Testimonials tab.
-      </p>
-    </div>
-  `;
-
-  try {
-    // sendEmail walks the provider chain (Resend, then Brevo), so a single
-    // provider being down or rate limited does not lose the notification.
-    await sendEmail({
-      from: SENDER,
-      to: RECIPIENT,
-      subject,
-      html: htmlContent,
-    });
-
-    return res.status(200).json({ ok: true });
-  } catch (error) {
-    console.error('Testimonial notification send error:', error.message);
-    return res.status(502).json({ error: `Notification failed: ${error.message}` });
-  }
+/** `later` is given the work that carries on after the answer, for tests. */
+export function createTestimonialHandler({ tellAdministrators = emailAdministrators, later = waitUntil } = {}) {
+  return async function handler(req, res) {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json({ error: 'Method not allowed.' });
+    }
+    if (!isFromThisSite(req)) return res.status(403).json({ error: 'This request did not come from CAIP.' });
+    try {
+      const db = getDb();
+      for (const { key, ...rule } of LIMITS(visitorKey(req))) {
+        const { allowed, retryAfter } = await countUse(db, key, rule);
+        if (!allowed) throw new TestimonialError(`Too many testimonials have been sent from here. Please try again ${tryAgainText(retryAfter)}.`, 429);
+      }
+      const testimonial = await addTestimonial(db, req.body || {});
+      later(tellAdministrators(db, emailAbout(testimonial)).catch((error) => {
+        console.error('Administrators were not told about a testimonial:', error.message);
+      }));
+      return res.status(200).json({ ok: true });
+    } catch (error) {
+      if (error instanceof TestimonialError) return res.status(error.status).json({ error: error.message });
+      console.error('A testimonial could not be saved:', error);
+      return res.status(503).json({ error: 'Something went wrong. Please try again.' });
+    }
+  };
 }
+
+export default createTestimonialHandler();

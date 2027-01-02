@@ -1,143 +1,87 @@
+// POST /api/send-monthly-update  Tells subscribers that a month of national data
+// is out. Administrators only.
+//
+//   { month: 'October 2026', dryRun?: true }
+//
+// Each email opens that person's own practice and carries the news on the home
+// page. Nobody is sent the same month twice, so sending again reaches only those
+// who were missed or have joined since.
+
 import { requireAdmin } from './_lib/auth/guards.js';
-import {
-  listVerifiedSubscribers,
-  logDispatch,
-  updateDispatch,
-  markLastNotified,
-} from './_lib/subscriptionStore.js';
-import { sendBatch, getAppUrl } from './_lib/sendEmail.js';
-import { monthlyUpdateEmail } from './_lib/emailTemplates.js';
-import { listActiveNewsAdmin } from './_lib/newsStoreAdmin.js';
-import { getAdminDb } from './_lib/firebaseAdmin.js';
+import { recordAction } from './_lib/auditLog.js';
+import { EmailError } from './_lib/broadcastEmail.js';
 import { listActiveSubscriptions } from './_lib/caipScheduleStore.js';
+import { getDb } from './_lib/db/client.js';
+import { monthlyUpdateEmail } from './_lib/emailTemplates.js';
+import { alreadySentTo, checkMonth, monthlyUpdate, sendMailing, setRecipients } from './_lib/mailings.js';
+import { activeNews } from './_lib/news.js';
 import { loadPracticeNameMap, resolvePracticeName } from './_lib/practiceNames.js';
+import { getAppUrl } from './_lib/sendEmail.js';
+import { activeSubscribers } from './_lib/subscriptionStore.js';
 
-const FAILURE_LOG_CAP = 50;
-
-/**
- * POST /api/send-monthly-update
- * Body: { month: 'March 2026', dryRun?: boolean }
- *
- * Builds and sends one personalised "monthly update" email per verified
- * subscriber, using the ODS code stored on each subscription. Active news
- * items are fetched server-side and embedded in every email.
- */
-export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const triggeredBy = admin.email;
-
-  const { month, dryRun = false } = req.body || {};
-
-  if (!month || typeof month !== 'string' || month.length > 40) {
-    return res.status(400).json({ error: 'A valid month string is required (e.g. "March 2026").' });
-  }
-
-  try {
-    // People who also get the monthly CAIP Analysis for the same practice skip
-    // this email: theirs announces the new data and carries the same news.
-    const [verified, caipSubscriptions] = await Promise.all([
-      listVerifiedSubscribers(),
-      listActiveSubscriptions(getAdminDb()),
-    ]);
-    const analysisRecipients = new Set(caipSubscriptions.map(sub => `${sub.email}|${sub.odsCode}`));
-    const recipients = verified.filter(sub => !analysisRecipients.has(`${sub.email}|${sub.odsCode}`));
-    const skippedForAnalysis = verified.length - recipients.length;
-    const targeted = recipients.length;
-    const genericVariants = recipients.filter(r => !r.odsCode).length;
-
-    if (dryRun) {
-      return res.status(200).json({ dryRun: true, targeted, genericVariants, skippedForAnalysis });
-    }
-
-    const newsItems = await listActiveNewsAdmin();
-    const appUrl = getAppUrl();
-    // Resolve real practice names from published data so emails never fall back
-    // to a bare ODS code for subscriptions missing a stored practiceName.
-    const nameMap = await loadPracticeNameMap();
-
-    if (targeted === 0) {
-      const dispatchId = await logDispatch({
-        triggeredBy,
-        type: 'monthly-update',
-        month,
-        subscribersTargeted: 0,
-        emailsSent: 0,
-        emailsFailed: 0,
-        failures: [],
-        genericVariants: 0,
-        newsItemsIncluded: newsItems.length,
-      });
-      await updateDispatch(dispatchId, {});
-      return res.status(200).json({ dispatchId, targeted: 0, sent: 0, failed: 0, genericVariants: 0, skippedForAnalysis });
-    }
-
-    const dispatchId = await logDispatch({
-      triggeredBy,
-      type: 'monthly-update',
-      month,
-      subscribersTargeted: targeted,
-      emailsSent: 0,
-      emailsFailed: 0,
-      failures: [],
-      genericVariants,
-      newsItemsIncluded: newsItems.length,
-    });
-
-    const buildMessage = (sub) => {
-      const tpl = monthlyUpdateEmail({
-        appUrl,
-        month,
-        practiceName: resolvePracticeName(sub, nameMap),
-        odsCode: sub.odsCode,
-        newsItems,
-        unsubscribeToken: sub.unsubscribeToken,
-        email: sub.email,
-      });
-      // List-Unsubscribe points at the API endpoint: a one-click POST opts the
-      // user out, while a scanner's GET is non-destructive (redirects to the
-      // in-app confirm screen). The human-facing link in the email body still
-      // goes to the SPA confirm screen via the template footer.
-      const oneClickUrl = `${appUrl}/api/unsubscribe?token=${encodeURIComponent(sub.unsubscribeToken)}`;
-      return {
-        to: sub.email,
-        subject: tpl.subject,
-        html: tpl.html,
-        text: tpl.text,
-        headers: {
-          'List-Unsubscribe': `<${oneClickUrl}>`,
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        },
-      };
-    };
-
-    const result = await sendBatch(recipients, buildMessage, { concurrency: 2 });
-
-    const sentRecipients = recipients.filter(r => !result.failures.find(f => f.email === r.email));
-    await markLastNotified(sentRecipients.map(r => r.id), 'monthly');
-
-    await updateDispatch(dispatchId, {
-      emailsSent: result.sent,
-      emailsFailed: result.failed,
-      failures: result.failures.slice(0, FAILURE_LOG_CAP),
-    });
-
-    return res.status(200).json({
-      dispatchId,
-      targeted,
-      sent: result.sent,
-      failed: result.failed,
-      genericVariants,
-      skippedForAnalysis,
-      newsItemsIncluded: newsItems.length,
-      failures: result.failures,
-    });
-  } catch (err) {
-    console.error('send-monthly-update error', err);
-    return res.status(500).json({ error: err.message || 'Failed to send monthly update.' });
-  }
+/** Who it should go to, and how many it leaves out. */
+async function audience(db, mailing, analysisSubscriptions) {
+  const [people, subscriptions, had] = await Promise.all([
+    activeSubscribers(db), analysisSubscriptions(db), alreadySentTo(db, mailing),
+  ]);
+  // The monthly CAIP Analysis for a practice announces the new data and carries
+  // the same news, so whoever gets that doesn't need this.
+  const getsAnalysis = new Set(subscriptions.map(({ email, odsCode }) => `${email}|${odsCode}`));
+  const wanted = people.filter(({ email, odsCode }) => !getsAnalysis.has(`${email}|${odsCode}`));
+  const recipients = wanted.filter(({ id }) => !had.has(id));
+  return {
+    recipients: recipients.map(({ id }) => id),
+    counts: {
+      targeted: recipients.length,
+      alreadySent: wanted.length - recipients.length,
+      genericVariants: recipients.filter(({ odsCode }) => !odsCode).length,
+      skippedForAnalysis: people.length - wanted.length,
+    },
+  };
 }
+
+/** `sending` changes how `sendMailing` sends, for tests. */
+export function createMonthlyUpdateHandler({ analysisSubscriptions = listActiveSubscriptions, ...sending } = {}) {
+  return async function handler(req, res) {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return undefined;
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json({ error: 'Method not allowed.' });
+    }
+    try {
+      const db = getDb();
+      const month = checkMonth(req.body?.month);
+      const mailing = monthlyUpdate(month);
+      const { recipients, counts } = await audience(db, mailing, analysisSubscriptions);
+      if (req.body.dryRun) return res.status(200).json({ dryRun: true, ...counts });
+
+      const appUrl = getAppUrl();
+      const [newsItems, names] = await Promise.all([activeNews(db), loadPracticeNameMap()]);
+      await setRecipients(db, mailing, recipients);
+      const result = await sendMailing(db, {
+        mailing,
+        type: 'monthly-update',
+        by: admin.email,
+        detail: { month, genericVariants: counts.genericVariants, newsItemsIncluded: newsItems.length },
+        write: (person) => monthlyUpdateEmail({
+          appUrl,
+          month,
+          practiceName: resolvePracticeName(person, names),
+          odsCode: person.odsCode,
+          newsItems,
+          unsubscribeToken: person.unsubscribeToken,
+          email: person.email,
+        }),
+      }, sending);
+      if (result.sent > 0) await recordAction(db, admin, 'Sent the monthly update', month, { sent: result.sent, failed: result.failed });
+      return res.status(200).json({ ...counts, newsItemsIncluded: newsItems.length, ...result });
+    } catch (error) {
+      if (error instanceof EmailError) return res.status(error.status).json({ error: error.message });
+      console.error('The monthly update failed:', error);
+      return res.status(500).json({ error: 'Something went wrong, so some subscribers may not have been sent the update. It is safe to send it again.' });
+    }
+  };
+}
+
+export default createMonthlyUpdateHandler();

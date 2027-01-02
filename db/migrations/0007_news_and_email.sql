@@ -40,6 +40,7 @@ CREATE TABLE app.email_subscribers (
 );
 COMMENT ON TABLE app.email_subscribers IS 'The "updates and news" list, confirmed by a link in an email. The monthly CAIP Analysis has its own.';
 COMMENT ON COLUMN app.email_subscribers.status IS 'pending until the address is confirmed. Only active subscribers are emailed.';
+COMMENT ON COLUMN app.email_subscribers.verification_token IS 'In the link that confirms the address. Cleared once it has been used.';
 COMMENT ON COLUMN app.email_subscribers.unsubscribe_tokens IS 'The first goes in new emails. There are more only where two sign-ups for one address were joined, so that links in old emails still work.';
 COMMENT ON COLUMN app.email_subscribers.unsubscribed_at IS 'The last time they unsubscribed, even if they have since come back.';
 COMMENT ON COLUMN app.email_subscribers.legacy IS 'What was recorded before this database and has no column: topics chosen on the first sign-up form, extra practices and when each kind of email last went.';
@@ -65,7 +66,7 @@ CREATE TABLE app.email_deliveries (
   mailing text NOT NULL,
   subscriber_id text NOT NULL REFERENCES app.email_subscribers (id) ON DELETE CASCADE,
   status text NOT NULL DEFAULT 'waiting',
-  dispatch_id text REFERENCES app.email_dispatches (id) ON DELETE SET NULL,
+  dispatch_id text REFERENCES app.email_dispatches (id),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (mailing, subscriber_id),
   CONSTRAINT email_deliveries_status_known CHECK (status IN ('waiting', 'sending', 'sent', 'failed'))
