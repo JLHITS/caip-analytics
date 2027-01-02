@@ -2,44 +2,38 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Chart } from 'chart.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { summarisePlays } from '../src/games/surgery-runner-3d/playStats';
 
-const mocks = vi.hoisted(() => ({ classicPlays: vi.fn(), classicBoard: vi.fn(), plays3d: vi.fn(), board3d: vi.fn() }));
-vi.mock('../src/utils/gameLeaderboard', () => ({ listRecentPlays: mocks.classicPlays, listTopScores: mocks.classicBoard }));
-vi.mock('../src/games/surgery-runner-3d/ui/plays', () => ({ listRecentPlays: mocks.plays3d }));
-vi.mock('../src/games/surgery-runner-3d/ui/leaderboard', () => ({ topScores: mocks.board3d }));
+const callAdminApi = vi.hoisted(() => vi.fn());
+vi.mock('../src/utils/account', () => ({ callAdminApi }));
 vi.mock('react-chartjs-2', () => ({
   Bar: ({ data, 'aria-label': label }) => <div role="img" aria-label={label} data-chart={JSON.stringify(data)} />,
 }));
 import GameAnalytics from '../src/components/admin/GameAnalytics';
 
-const at = (day) => new Date(2026, 11, day, 12);
-const play = (extra) => ({
-  level: '1-1',
-  outcome: 'cleared',
-  score: 5000,
-  seconds: 60,
-  cards: 1,
-  deaths: 0,
-  lostTo: '',
-  newVisit: false,
-  createdAt: at(21),
-  ...extra,
-});
+const play = (extra) => ({ level: '1-1', outcome: 'cleared', score: 5000, seconds: 60, deaths: 0, lostTo: '', newVisit: false, ...extra });
 
-beforeEach(() => {
-  mocks.plays3d.mockResolvedValue([
-    play({ newVisit: true }),
-    play({ outcome: 'burnout', deaths: 2, level: '1-1H', lostTo: 'fall,phone', createdAt: at(22) }),
-  ]);
-  mocks.board3d.mockResolvedValue([{ id: 'a', name: 'ADA', score: 42000, levels: 6 }]);
-  mocks.classicPlays.mockResolvedValue([{ score: 12, days: 0, hitBy: 'Fax', createdAt: at(22) }]);
-  mocks.classicBoard.mockResolvedValue([{ id: 'b', name: 'BOB', score: 99, days: 1 }]);
-});
+const figures = {
+  daily: [{ day: '2026-12-21', '3d': 1, classic: 0 }, { day: '2026-12-22', '3d': 1, classic: 1 }],
+  '3d': {
+    ...summarisePlays([play({ newVisit: true }), play({ outcome: 'burnout', deaths: 2, level: '1-1H', lostTo: 'fall,phone' })]),
+    limit: 2000,
+    board: [{ id: 'a', name: 'ADA', score: 42000, levels: 6 }],
+  },
+  classic: {
+    plays: 1000, bestScore: 99, averageScore: 12, averagePatients: 14, powerHours: 3, comboRuns: 2, limit: 1000,
+    causes: [{ name: 'FAX', count: 1 }],
+    board: [{ id: 'b', name: 'BOB', score: 99, days: 1 }],
+  },
+};
+
+beforeEach(() => callAdminApi.mockReset().mockResolvedValue(figures));
 
 describe('Game analytics', () => {
   it('shows Surgery Runner 3D first and charts both games together', async () => {
     render(<GameAnalytics />);
     const table = within(await screen.findByRole('region', { name: 'Level by level figures' }));
+    expect(callAdminApi).toHaveBeenCalledWith('/api/admin/games');
     expect(screen.getByRole('button', { name: 'Surgery Runner 3D' }).getAttribute('aria-pressed')).toBe('true');
     const row = within(table.getByRole('row', { name: /Morning Surgery/ }));
     expect(row.getAllByRole('cell').map((c) => c.textContent)).toEqual(['2', '50%', '1.0']);
@@ -70,16 +64,23 @@ describe('Game analytics', () => {
     await user.click(await screen.findByRole('button', { name: 'Surgery Runner Classic' }));
     expect(screen.getByText('BOB')).toBeTruthy();
     expect(screen.getByText('FAX')).toBeTruthy();
+    expect(screen.getByText('recent 1,000')).toBeTruthy();
     expect(screen.queryByText('ADA')).toBeNull();
   });
 
-  it('keeps one game on show when the other cannot be read, and recovers on refresh', async () => {
+  it('keeps the figures on show when a refresh fails, and recovers', async () => {
     const user = userEvent.setup();
-    mocks.plays3d.mockRejectedValueOnce(new Error('permission-denied'));
+    callAdminApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
     render(<GameAnalytics />);
-    expect((await screen.findByRole('alert')).textContent).toContain('firebase deploy --only firestore:rules');
-    await user.click(screen.getByRole('button', { name: 'Surgery Runner Classic' }));
-    expect(screen.getByText('BOB')).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toContain('The figures could not be loaded.');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('ADA')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    callAdminApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByRole('alert');
+    expect(screen.getByText('ADA')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });

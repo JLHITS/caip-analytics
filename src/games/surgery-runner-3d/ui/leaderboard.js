@@ -1,39 +1,30 @@
-import { addDoc, collection, getDocsFromServer, limit, orderBy, query, serverTimestamp } from 'firebase/firestore';
-import { db } from '../../../firebase/config';
+// Scores and plays of Surgery Runner 3D. They are kept apart from the classic
+// game's: the two scores do not mean the same thing.
+
+import { callApi } from '../../../utils/api';
 import { cleanName } from '../../../utils/gameLeaderboard';
+import { count } from '../../../utils/usage';
 
-// Kept apart from the classic game: the two scores do not mean the same thing.
-const COLLECTION = 'surgeryRunner3dScores';
-
-/** Firestore can wait a long time for a lost connection, so give up for it. */
-export const within = (ms, promise) => {
-  let timer;
-  const late = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('timeout')), ms);
-  });
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
-};
-
-/** Career scores only go up, so show each name once, at its best. */
-export function bestPerName(rows, max = 10) {
-  const best = new Map();
-  rows.forEach((r) => {
-    if (!best.has(r.name) || best.get(r.name).score < r.score) best.set(r.name, r);
-  });
-  return [...best.values()].sort((a, b) => b.score - a.score).slice(0, max);
+/** A player waiting to see the board should not wait for ever. */
+function within(milliseconds) {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), milliseconds);
+  return { signal: controller.signal };
 }
 
-export async function topScores(max = 10) {
-  // Not getDocs: offline that reads an empty cache, and the board would look bare.
-  const snap = await within(7000, getDocsFromServer(query(collection(db, COLLECTION), orderBy('score', 'desc'), limit(100))));
-  return bestPerName(
-    snap.docs.map((d) => ({ id: d.id, ...d.data() })),
-    max,
-  );
-}
+/** The ten best careers, each name once. */
+export const topScores = async () => (await callApi('/api/games', undefined, within(7000)))['3d'];
 
+/** Put a career score on the board, and return the new board. */
 export async function submitScore({ name, score, levels }) {
-  const row = { name: cleanName(name) || 'GP', score: Math.max(0, Math.floor(score)), levels: Math.max(0, Math.floor(levels)) };
-  await within(9000, addDoc(collection(db, COLLECTION), { ...row, createdAt: serverTimestamp() }));
-  return row;
+  const { boards } = await callApi('/api/games', {
+    event: '3d-score',
+    name: cleanName(name) || 'GP',
+    score: Math.max(0, Math.floor(score)),
+    levels: Math.max(0, Math.floor(levels)),
+  }, within(9000));
+  return boards['3d'];
 }
+
+/** Count a visit to a level, as described by playRecord() in playStats.js. */
+export const recordPlay = (record) => count('/api/games', { event: '3d-play', ...record });

@@ -1,16 +1,15 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState } from 'react';
 import { Bar } from 'react-chartjs-2';
 import './adminCharts';
 import {
   Clock, Coffee, DoorOpen, Flag, Flame, Gamepad2, HeartPulse, RefreshCw, Skull, Trophy, Zap,
 } from 'lucide-react';
-import { listRecentPlays as listClassicPlays, listTopScores } from '../../utils/gameLeaderboard';
-import { summarisePlays } from '../../games/surgery-runner-3d/playStats';
-import { listRecentPlays as list3dPlays } from '../../games/surgery-runner-3d/ui/plays';
-import { topScores as listCareerScores } from '../../games/surgery-runner-3d/ui/leaderboard';
+import { callAdminApi } from '../../utils/account';
+import { useLoad } from './portal/hooks';
+import { Button, LoadState, Page } from './portal/ui';
 
-const CLASSIC_LIMIT = 1000;
-const LIMIT_3D = 2000;
+const loadFigures = () => callAdminApi('/api/admin/games');
+
 const GAMES = [
   { id: '3d', label: 'Surgery Runner 3D', color: '#0d9488' },
   { id: 'classic', label: 'Surgery Runner Classic', color: '#7c3aed' },
@@ -18,7 +17,7 @@ const GAMES = [
 
 const num = (n) => Number(n || 0).toLocaleString();
 const percent = (n) => (n === null ? '–' : `${n}%`);
-const toDate = (v) => (v?.toDate?.() || (v ? new Date(v) : null));
+const howMany = ({ plays, limit }) => (plays >= limit ? `recent ${num(limit)}` : 'all logged');
 const duration = (seconds) => {
   const minutes = Math.round(seconds / 60);
   return minutes < 60 ? `${minutes}m` : `${num(Math.floor(minutes / 60))}h ${minutes % 60}m`;
@@ -143,98 +142,49 @@ const LevelTable = ({ levels }) => {
   );
 };
 
-const Panel3d = ({ plays, board }) => {
-  const stats = useMemo(() => summarisePlays(plays), [plays]);
-  return (
-    <>
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <MiniStat icon={Gamepad2} tone="teal" label="Levels played" value={num(stats.plays)} sub={stats.hard ? `${num(stats.hard)} in hard mode` : plays.length >= LIMIT_3D ? `recent ${num(LIMIT_3D)}` : 'all logged'} />
-        <MiniStat icon={DoorOpen} tone="slate" label="Visits" value={num(stats.visits)} sub="opened and played" />
-        <MiniStat icon={Flag} tone="orange" label="Levels cleared" value={percent(stats.clearRate)} sub={`${num(stats.cleared)} of ${num(stats.plays)}`} />
-        <MiniStat icon={Clock} tone="slate" label="Time played" value={duration(stats.seconds)} sub="in levels" />
-        <MiniStat icon={Trophy} tone="amber" label="Best level score" value={num(stats.bestScore)} sub="single level" />
-        <MiniStat icon={HeartPulse} tone="rose" label="Final boss beaten" value={num(stats.finished)} sub="times" />
-      </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Leaderboard title="3D leaderboard: Top 5 careers" rows={board} note={(row) => (row.levels > 0 ? `${row.levels} of 15 levels` : '')} />
-        <Causes title="What costs a life" rows={stats.causes} empty="No lives lost yet." />
-      </div>
-      <LevelTable levels={stats.levels} />
-    </>
-  );
-};
+const Panel3d = ({ stats }) => (
+  <>
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <MiniStat icon={Gamepad2} tone="teal" label="Levels played" value={num(stats.plays)} sub={stats.hard ? `${num(stats.hard)} in hard mode` : howMany(stats)} />
+      <MiniStat icon={DoorOpen} tone="slate" label="Visits" value={num(stats.visits)} sub="opened and played" />
+      <MiniStat icon={Flag} tone="orange" label="Levels cleared" value={percent(stats.clearRate)} sub={`${num(stats.cleared)} of ${num(stats.plays)}`} />
+      <MiniStat icon={Clock} tone="slate" label="Time played" value={duration(stats.seconds)} sub="in levels" />
+      <MiniStat icon={Trophy} tone="amber" label="Best level score" value={num(stats.bestScore)} sub="single level" />
+      <MiniStat icon={HeartPulse} tone="rose" label="Final boss beaten" value={num(stats.finished)} sub="times" />
+    </div>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <Leaderboard title="3D leaderboard: Top 5 careers" rows={stats.board} note={(row) => (row.levels > 0 ? `${row.levels} of 15 levels` : '')} />
+      <Causes title="What costs a life" rows={stats.causes} empty="No lives lost yet." />
+    </div>
+    <LevelTable levels={stats.levels} />
+  </>
+);
 
-const PanelClassic = ({ plays, board }) => {
-  const stats = useMemo(() => {
-    if (plays.length === 0) {
-      return { total: 0, avgScore: 0, bestScore: 0, avgPatients: 0, powerHours: 0, comboPlays: 0 };
-    }
-    let scoreSum = 0, patientSum = 0, best = 0, powerHours = 0, comboPlays = 0;
-    plays.forEach((p) => {
-      scoreSum += p.score || 0;
-      patientSum += p.patients || p.score || 0;
-      best = Math.max(best, p.score || 0);
-      powerHours += p.powerHours || 0;
-      if ((p.maxCombo || 0) > 0) comboPlays += 1;
-    });
-    return {
-      total: plays.length,
-      avgScore: Math.round(scoreSum / plays.length),
-      bestScore: best,
-      avgPatients: Math.round(patientSum / plays.length),
-      powerHours,
-      comboPlays,
-    };
-  }, [plays]);
-
-  // Most common cause of burnout
-  const burnouts = useMemo(() => {
-    const map = new Map();
-    plays.forEach((p) => {
-      const k = (p.hitBy || 'UNKNOWN').toUpperCase();
-      map.set(k, (map.get(k) || 0) + 1);
-    });
-    return [...map.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
-  }, [plays]);
-
-  return (
-    <>
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <MiniStat icon={Gamepad2} tone="teal" label="Games played" value={num(stats.total)} sub={plays.length >= CLASSIC_LIMIT ? 'recent 1,000' : 'all logged'} />
-        <MiniStat icon={Trophy} tone="amber" label="Best score" value={num(stats.bestScore)} sub="top run" />
-        <MiniStat icon={Zap} tone="orange" label="Avg score" value={num(stats.avgScore)} sub="per game" />
-        <MiniStat icon={Flame} tone="rose" label="Avg patients" value={num(stats.avgPatients)} sub="per game" />
-        <MiniStat icon={Coffee} tone="slate" label="Power Hours" value={num(stats.powerHours)} sub="triggered total" />
-        <MiniStat icon={Flame} tone="slate" label="Combo runs" value={num(stats.comboPlays)} sub="hit a combo" />
-      </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Leaderboard title="Classic leaderboard: Top 5" rows={board} note={(row) => (row.days > 0 ? `${row.days}d worked` : '')} />
-        <Causes title="What ends the shift (burnout cause)" rows={burnouts} empty="No plays recorded yet." />
-      </div>
-    </>
-  );
-};
+const PanelClassic = ({ stats }) => (
+  <>
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <MiniStat icon={Gamepad2} tone="teal" label="Games played" value={num(stats.plays)} sub={howMany(stats)} />
+      <MiniStat icon={Trophy} tone="amber" label="Best score" value={num(stats.bestScore)} sub="top run" />
+      <MiniStat icon={Zap} tone="orange" label="Avg score" value={num(stats.averageScore)} sub="per game" />
+      <MiniStat icon={Flame} tone="rose" label="Avg patients" value={num(stats.averagePatients)} sub="per game" />
+      <MiniStat icon={Coffee} tone="slate" label="Power Hours" value={num(stats.powerHours)} sub="triggered total" />
+      <MiniStat icon={Flame} tone="slate" label="Combo runs" value={num(stats.comboRuns)} sub="hit a combo" />
+    </div>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <Leaderboard title="Classic leaderboard: Top 5" rows={stats.board} note={(row) => (row.days > 0 ? `${row.days}d worked` : '')} />
+      <Causes title="What ends the shift (burnout cause)" rows={stats.causes} empty="No plays recorded yet." />
+    </div>
+  </>
+);
 
 /** Plays per day for both games: the last 14 days on which either was played. */
-const DailyPlays = ({ plays }) => {
-  const series = useMemo(() => {
-    const days = new Map();
-    GAMES.forEach(({ id }) => plays[id].forEach((p) => {
-      const d = toDate(p.createdAt);
-      if (!d) return;
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      if (!days.has(key)) days.set(key, { '3d': 0, classic: 0 });
-      days.get(key)[id] += 1;
-    }));
-    const keys = [...days.keys()].sort().slice(-14);
-    return { labels: keys.map((k) => k.slice(5)), datasets: GAMES.map((g) => ({ ...g, data: keys.map((k) => days.get(k)[g.id]) })) };
-  }, [plays]);
-
+const DailyPlays = ({ days }) => {
+  const labels = days.map(({ day }) => day.slice(5));
   const data = {
-    labels: series.labels,
-    datasets: series.datasets.map((g) => ({
+    labels,
+    datasets: GAMES.map((g) => ({
       label: g.label,
-      data: g.data,
+      data: days.map((day) => day[g.id]),
       backgroundColor: g.color,
       borderColor: '#ffffff',
       borderWidth: { top: 2 },
@@ -260,11 +210,11 @@ const DailyPlays = ({ plays }) => {
     <Card title="Plays per day">
       <p className="text-[11px] text-slate-500 -mt-2 mb-2">One play is one level in 3D, or one run in Classic.</p>
       <div className="h-52">
-        {series.labels.length > 0
+        {days.length > 0
           ? <Bar data={data} options={options} role="img" aria-label="Plays per day for each game" />
           : <div className="h-full flex items-center justify-center text-sm text-slate-400">No plays recorded yet.</div>}
       </div>
-      {series.labels.length > 0 && (
+      {days.length > 0 && (
         <details className="mt-3 text-xs text-slate-600">
           <summary className="cursor-pointer w-fit hover:text-slate-800">Show as a table</summary>
           <table className="mt-2 w-full max-w-md">
@@ -275,10 +225,10 @@ const DailyPlays = ({ plays }) => {
               </tr>
             </thead>
             <tbody>
-              {series.labels.map((day, i) => (
-                <tr key={day} className="border-b border-slate-100 last:border-0">
-                  <th scope="row" className="py-1 font-medium text-left">{day}</th>
-                  {series.datasets.map((g) => <td key={g.id} className="py-1 text-right tabular-nums">{num(g.data[i])}</td>)}
+              {days.map((day, i) => (
+                <tr key={day.day} className="border-b border-slate-100 last:border-0">
+                  <th scope="row" className="py-1 font-medium text-left">{labels[i]}</th>
+                  {GAMES.map((g) => <td key={g.id} className="py-1 text-right tabular-nums">{num(day[g.id])}</td>)}
                 </tr>
               ))}
             </tbody>
@@ -289,77 +239,24 @@ const DailyPlays = ({ plays }) => {
   );
 };
 
-const ERRORS = {
-  '3d': 'Failed to load Surgery Runner 3D analytics. If the latest Firestore rules have not been deployed yet, run: firebase deploy --only firestore:rules',
-  classic: 'Failed to load classic game analytics. Check Firestore read permissions for surgeryRunnerPlays / surgeryRunnerScores.',
-};
-
-/** Each game stands alone, so trouble with one never hides the other. */
-async function fetchGames() {
-  const [new3d, classic] = await Promise.allSettled([
-    Promise.all([list3dPlays(LIMIT_3D), listCareerScores(5)]),
-    Promise.all([listClassicPlays(CLASSIC_LIMIT), listTopScores(5)]),
-  ]);
-  const results = { '3d': new3d, classic };
-  const pick = (i) => Object.fromEntries(GAMES.map(({ id }) => [id, results[id].value?.[i] ?? []]));
-  return {
-    plays: pick(0),
-    boards: pick(1),
-    errors: GAMES.filter(({ id }) => results[id].status === 'rejected').map(({ id }) => id),
-  };
-}
-
-/**
- * Analytics for both home-page mini-games, Surgery Runner 3D and the classic
- * runner. Reads their anonymous play logs and leaderboards from Firestore.
- */
-const GameAnalytics = () => {
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState(null);
+/** Both home-page mini-games, Surgery Runner 3D and the classic runner. */
+export default function GameAnalytics() {
+  const { data, error, loading, reload } = useLoad(loadFigures);
   const [game, setGame] = useState('3d');
-
-  const [request, setRequest] = useState(0);
-
-  useEffect(() => {
-    let current = true;
-    fetchGames().then((next) => {
-      if (!current) return;
-      setData(next);
-      setLoading(false);
-    });
-    return () => { current = false; };
-  }, [request]);
-
-  const refresh = () => {
-    setLoading(true);
-    setRequest((n) => n + 1);
-  };
-
-  const Panel = game === '3d' ? Panel3d : PanelClassic;
+  const GamePanel = game === '3d' ? Panel3d : PanelClassic;
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Gamepad2 size={18} className="text-teal-600" />
-          <h3 className="text-sm font-bold text-slate-800">Surgery Runner — mini-game engagement</h3>
-        </div>
-        <button type="button" onClick={refresh} className="flex items-center gap-1 text-xs text-slate-600 hover:text-slate-800">
-          <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
-        </button>
-      </div>
-
-      {data === null ? (
-        <p role="status" className="text-sm text-slate-500 text-center py-10">Loading game analytics…</p>
-      ) : (
+    <Page
+      title="Surgery Runner"
+      intro="How much the two mini-games are played, and how the games go."
+      actions={<Button icon={RefreshCw} busy={loading && Boolean(data)} onClick={reload}>Refresh</Button>}
+    >
+      <LoadState loading={loading && !data} error={error} retry={reload} />
+      {data && (
         <>
-          {data.errors.map((id) => (
-            <div key={id} role="alert" className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-700">{ERRORS[id]}</div>
-          ))}
+          <DailyPlays days={data.daily} />
 
-          <DailyPlays plays={data.plays} />
-
-          <div role="group" aria-label="Choose a game" className="inline-flex p-1 bg-slate-100 rounded-lg">
+          <div role="group" aria-label="Choose a game" className="justify-self-start inline-flex p-1 bg-slate-100 rounded-lg">
             {GAMES.map(({ id, label }) => (
               <button
                 key={id}
@@ -375,18 +272,16 @@ const GameAnalytics = () => {
             ))}
           </div>
 
-          {!data.errors.includes(game) && <Panel plays={data.plays[game]} board={data.boards[game]} />}
+          <GamePanel stats={data[game]} />
+
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Plays are logged anonymously, one record per classic run or 3D level (no personal data). A 3D level is logged when it
+            is cleared, ends in burnout or is left; closing the browser tab part way through is not counted. Names appear only
+            on the leaderboards, when a player chooses to post a score. Figures cover the most recent {num(data.classic.limit)} classic
+            runs and {num(data['3d'].limit)} 3D levels.
+          </p>
         </>
       )}
-
-      <p className="text-[11px] text-slate-400 leading-relaxed">
-        Plays are logged anonymously, one record per classic run or 3D level (no personal data). A 3D level is logged when it
-        is cleared, ends in burnout or is left; closing the browser tab part way through is not counted. Names appear only
-        on the leaderboards, when a player chooses to post a score. Figures cover the most recent {num(CLASSIC_LIMIT)} classic
-        runs and {num(LIMIT_3D)} 3D levels.
-      </p>
-    </div>
+    </Page>
   );
-};
-
-export default GameAnalytics;
+}

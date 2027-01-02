@@ -28,6 +28,7 @@ import { disposeKit } from '../render/kit.js';
 import { disposeTextures } from '../render/textures.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
+import { recordPlay } from './leaderboard.js';
 import { BOSS_LINES, POWERS, STORY, TIPS, signsFor } from './text.js';
 import {
   BLAME,
@@ -1099,7 +1100,7 @@ export class Game {
       hard: sim.hard,
     });
     this.counted = true;
-    import('./plays.js').then(({ recordPlay }) => recordPlay(record)).catch(() => {});
+    recordPlay(record);
   }
 
   async leaveLevel(out) {

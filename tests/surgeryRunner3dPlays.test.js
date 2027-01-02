@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import games from '../api/games.js';
 import { OUTCOMES, playRecord, summarisePlays } from '../src/games/surgery-runner-3d/playStats.js';
+import { createBrowser } from './helpers/request.js';
+import { createTestDatabase } from './helpers/testDatabase.js';
 
 const play = (extra) => playRecord({ level: '1-1', outcome: OUTCOMES.CLEARED, score: 5000, seconds: 60.7, ...extra });
 
@@ -18,8 +20,8 @@ test('a play is logged with the level and how it went, and nothing else', () => 
   });
 });
 
-test('a play always fits the database rules', () => {
-  const wild = play({ score: 9e9, seconds: Infinity, lostTo: Array(1200).fill('phone'), newVisit: undefined });
+test('a play always fits what the server accepts', async () => {
+  const wild = play({ score: 9e9, seconds: Infinity, cards: [1, 1, 1], lostTo: Array(1200).fill('phone'), newVisit: undefined });
   assert.deepEqual([wild.score, wild.seconds, wild.deaths, wild.newVisit], [250000, 36000, 999, false]);
   assert.ok(wild.lostTo.length <= 200);
   assert.ok(
@@ -27,15 +29,20 @@ test('a play always fits the database rules', () => {
     'no cause is cut in half',
   );
   assert.deepEqual([play({ score: NaN }).score, play({ score: -5 }).score], [0, 0]);
-
-  const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
-  const block = rules.slice(rules.indexOf('match /surgeryRunner3dPlays/'));
-  const allowed = block.match(/hasOnly\(\[([\s\S]*?)\]\)/)[1].match(/\w+/g);
-  assert.deepEqual([...Object.keys(wild), 'createdAt'].sort(), allowed.sort());
   const hard = play({ level: '5-3', hard: true });
   assert.equal(hard.level, '5-3H');
-  assert.deepEqual(Object.keys(hard), Object.keys(wild), 'hard mode adds no field the rules would refuse');
-  Object.values(OUTCOMES).forEach((outcome) => assert.ok(block.includes(`'${outcome}'`), outcome));
+
+  const db = await createTestDatabase();
+  const plays = [wild, hard, ...Object.values(OUTCOMES).map((outcome) => play({ outcome }))];
+  for (const record of plays) {
+    const { status } = await createBrowser().call(games, { method: 'POST', body: { event: '3d-play', ...record } });
+    assert.equal(status, 200);
+  }
+  const { rows } = await db.query(`
+    SELECT level, outcome, score, seconds, cards, deaths, lost_to AS "lostTo", new_visit AS "newVisit"
+    FROM app.surgery_runner_3d_plays ORDER BY created_at
+  `);
+  assert.deepEqual(rows, plays, 'every field is kept as it was sent');
 });
 
 test('the admin figures add up', () => {

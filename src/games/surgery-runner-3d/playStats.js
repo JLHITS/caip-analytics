@@ -4,7 +4,7 @@ import { LEVELS } from './engine/levels.js';
 /** How a visit to a level can end. */
 export const OUTCOMES = Object.freeze({ CLEARED: 'cleared', BURNOUT: 'burnout', LEFT: 'left' });
 
-// These match the limits in firestore.rules, so a record is never refused.
+// These match the limits in api/games.js, so a record is never refused.
 const MAX = { score: 250000, seconds: 36000, deaths: 999, lostTo: 200 };
 const whole = (n, max) => Math.min(max, Math.max(0, Math.floor(Number(n) || 0)));
 const HARD_MARK = 'H';
@@ -22,7 +22,7 @@ export function playRecord({ level, outcome, score, seconds, cards = [], lostTo 
     causes = next;
   }
   return {
-    // The rules allow no extra fields, so hard mode is marked on the level itself.
+    // Hard mode is marked on the level itself.
     level: hard ? `${level}${HARD_MARK}` : level,
     outcome,
     score: whole(score, MAX.score),
