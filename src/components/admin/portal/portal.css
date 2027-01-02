@@ -32,8 +32,8 @@
 .ap-nav-toggle { display: none; }
 .ap-nav { padding: 20px 12px 40px; background: #0b1a33; color: #c3cfe2; }
 .ap-nav-inner { position: sticky; top: 20px; }
-.ap-nav h2 { padding: 0 12px; margin: 20px 0 5px; color: #7f92b2; font-size: 12px; font-weight: 600; }
-.ap-nav h2:first-child { margin-top: 0; }
+.ap-nav-inner > div + div { margin-top: 20px; }
+.ap-nav h2 { padding: 0 12px; margin-bottom: 5px; color: #7f92b2; font-size: 12px; font-weight: 600; }
 .ap-nav a {
   display: flex;
   align-items: center;
@@ -60,6 +60,7 @@
 .ap-panel-heading h3 { font-size: 17px; font-weight: 700; letter-spacing: -.015em; }
 .ap-panel-heading p { max-width: 72ch; margin-top: 3px; color: var(--muted); }
 .ap-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.ap-first-rows { margin-top: 10px; color: var(--muted); font-size: 13px; }
 
 /* Controls */
 .ap-button {
@@ -97,8 +98,9 @@
   font-size: 14px;
   font-weight: 400;
 }
-.ap-form-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.ap-form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .ap-form-row > .ap-field { flex: 1 1 220px; }
+.ap-form-row + .ap-table { margin-top: 14px; }
 .ap-check { display: flex; align-items: flex-start; gap: 9px; }
 .ap-check input { width: 17px; height: 17px; margin-top: 2px; accent-color: var(--accent); }
 
@@ -149,6 +151,6 @@
   .ap-nav { display: none; padding-block: 14px 20px; }
   .ap-nav[data-open="true"] { display: block; }
   .ap-nav-inner { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
-  .ap-nav h2 { margin-top: 0; }
+  .ap-nav-inner > div + div { margin-top: 0; }
   .ap-main { padding-top: 22px; }
 }

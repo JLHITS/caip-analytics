@@ -120,11 +120,15 @@ export function buildFile({ folder, stem, kind, value, records, schemaVersion })
 
 const compress = promisify(brotliCompress);
 
+// One short of the hardest: half the time for files 4% larger, which matters when a
+// month is imported while somebody waits.
+const QUALITY = 10;
+
 /** Files are written once and downloaded thousands of times, so squeeze them hard. */
 export const compressText = (text) => compress(Buffer.from(text), {
   params: {
     [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
-    [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
+    [constants.BROTLI_PARAM_QUALITY]: QUALITY,
     [constants.BROTLI_PARAM_SIZE_HINT]: Buffer.byteLength(text),
   },
 });

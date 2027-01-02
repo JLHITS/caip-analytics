@@ -1,6 +1,5 @@
-import test from 'node:test';
+import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 
 import {
   buildEntityAnalysisRequest,
@@ -10,41 +9,41 @@ import {
   loadLatestDataMonth,
 } from '../api/_lib/caipNationalData.js';
 import { getPreviousMonths } from '../src/utils/caipAnalysisPrompt.js';
-
-// Serves the committed v2 artifacts as if they came from the deployed site.
-const fetchImpl = async (url) => {
-  const { pathname } = new URL(url);
-  try {
-    const text = await readFile(new URL(`../public${pathname}`, import.meta.url), 'utf8');
-    return { ok: true, status: 200, json: async () => JSON.parse(text) };
-  } catch {
-    return { ok: false, status: 404, json: async () => ({}) };
-  }
-};
+import { fetchPublished as fetchImpl, publishSampleData } from './helpers/nationalData.js';
+import { sampleCodes } from './helpers/nationalMonths.js';
+import { createTestDatabase } from './helpers/testDatabase.js';
 
 const ORIGIN = 'https://caip.app';
+const PRACTICES = 24;
 let contextPromise;
 const loadContext = () => {
   contextPromise ||= loadCaipNationalContext({ origin: ORIGIN, fetchImpl });
   return contextPromise;
 };
 
+// Four busier and busier months for 24 practices in three networks.
+before(async () => {
+  const db = await createTestDatabase();
+  await publishSampleData(db, ['2026-03', '2026-04', '2026-05', '2026-06'], (position) => ({
+    codes: sampleCodes(PRACTICES), scale: 10 + position,
+  }));
+});
+
 test('scheduled runs read the newest published month and the three months before it', async () => {
-  const index = JSON.parse(await readFile(new URL('../public/data/v2/appointments/index.json', import.meta.url), 'utf8'));
   const latest = await loadLatestDataMonth({ origin: ORIGIN, fetchImpl });
-  assert.equal(latest.id, index.latest);
+  assert.deepEqual(latest, { id: '2026-06', label: 'June 2026' });
 
   const context = await loadContext();
   assert.equal(context.month, latest.label);
   assert.deepEqual(context.history.map(item => item.label), getPreviousMonths(latest.label, 3));
-  assert.ok(context.practiceByOds.size > 5000);
-  assert.ok(context.nationalArrays.gpApptsPer1000.length > 5000);
-  assert.ok(context.nationalArrays.patientsPerGpWte.length > 4000, 'workforce benchmarks are included');
+  assert.equal(context.practiceByOds.size, PRACTICES);
+  assert.equal(context.nationalArrays.gpApptsPer1000.length, PRACTICES);
+  assert.ok(context.nationalArrays.patientsPerGpWte.length > 20, 'workforce benchmarks are included');
 });
 
 test('a practice prompt is complete, with percentiles, trends and the figures for its email', async () => {
   const context = await loadContext();
-  const odsCode = context.practiceByOds.has('A81002') ? 'A81002' : [...context.practiceByOds.keys()][0];
+  const odsCode = 'D00012';
   const practice = context.practiceByOds.get(odsCode);
   const request = buildPracticeAnalysisRequest(context, odsCode.toLowerCase());
 
@@ -80,7 +79,7 @@ test('only the site’s own data paths are fetched', async () => {
 
 test('a PCN prompt pools its member practices and benchmarks against other PCNs', async () => {
   const context = await loadContext();
-  const practice = context.practiceByOds.get('A81002') || [...context.practiceByOds.values()][0];
+  const practice = context.practiceByOds.get('D00012');
   const code = `PCN-${practice.pcnCode}`;
   const members = [...context.practiceByOds.values()].filter(item => item.pcnCode === practice.pcnCode);
   const request = buildEntityAnalysisRequest(context, code);

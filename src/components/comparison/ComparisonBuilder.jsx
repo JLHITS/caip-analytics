@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { X, Plus, Trash2, Loader2, AlertCircle, CheckCircle, Users, Link, Copy } from 'lucide-react';
-import { loadFirebaseShare, createComparisonSet } from '../../utils/shareUtils';
+import { createComparisonSet, openSharedDashboard } from '../../utils/shareUtils';
 
 /**
  * Modal component for building a comparison set from share links
@@ -52,7 +52,7 @@ const ComparisonBuilder = ({ isOpen, onClose, onComparisonCreated, currentShareI
     setError(null);
 
     try {
-      const shareData = await loadFirebaseShare(shareId);
+      const shareData = await openSharedDashboard(shareId);
 
       if (shareData.type !== 'demand-capacity') {
         setError('Only Demand & Capacity dashboards can be compared. This is a Triage Slots share.');
@@ -65,7 +65,6 @@ const ComparisonBuilder = ({ isOpen, onClose, onComparisonCreated, currentShareI
         odsCode: shareData.config?.odsCode || '',
         population: shareData.config?.population,
         monthCount: shareData.processedData?.length || 0,
-        expiresAt: shareData.expiresAt,
       }]);
 
       setInputValue('');

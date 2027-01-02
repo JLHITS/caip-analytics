@@ -22,6 +22,7 @@ export async function createPgliteDatabase(dataDirectory) {
     ...wrap(pglite),
     transaction: (work) => pglite.transaction((tx) => work(wrap(tx))),
     close: () => pglite.close(),
+    pglite,
   };
 }
 

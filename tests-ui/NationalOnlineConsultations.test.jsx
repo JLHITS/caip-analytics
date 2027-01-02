@@ -3,7 +3,14 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setNhsDataNotes } from '../src/data/nhsDataNotes.js';
+
 const loadOnlineConsultationsDataSet = vi.fn();
+
+const note = (month, affectedSystems, newSystems = []) => ({
+  id: month, months: [month], datasets: ['online-consultations'], title: `Incomplete data for ${month}`,
+  summary: `Some suppliers sent partial submissions for ${month}.`, detail: '', affectedSystems, newSystems,
+});
 
 vi.mock('../src/data/supplementalDataRepository', () => ({
   loadOnlineConsultationsDataSet: (...args) => loadOnlineConsultationsDataSet(...args),
@@ -134,6 +141,11 @@ const renderPanel = (props = {}) => render(
 
 describe('National online consultations panel', () => {
   beforeEach(() => {
+    setNhsDataNotes([
+      note('April 2026', ['klinik-access']),
+      note('August 2026', ['econsult']),
+      note('September 2026', ['archvale', 'footfall'], ['archvale']),
+    ]);
     loadOnlineConsultationsDataSet.mockImplementation(
       async ({ selectedMonth } = {}) => dataSet(selectedMonth || 'July 2026'),
     );
@@ -301,7 +313,7 @@ describe('National online consultations panel', () => {
     // source note repeats the incomplete-collection warning beside its figures.
     const note = await screen.findByTestId('oc-source-note');
     expect(note.textContent).toMatch(/Incomplete data for April 2026/);
-    expect(note.textContent).toMatch(/partial submissions for April 2026 from EConsult, iPlato and Klinik/);
+    expect(note.textContent).toMatch(/Some suppliers sent partial submissions for April 2026/);
   });
 
   it('names the practice’s supplier when NHS England flagged it as incomplete', async () => {
@@ -318,7 +330,7 @@ describe('National online consultations panel', () => {
     renderPanel({ parentSelectedMonth: 'August 2026', parentTimeRangeMonths: ['August 2026'] });
 
     const note = await screen.findByTestId('oc-source-note');
-    expect(note.textContent).toMatch(/Incomplete data submissions for August/);
+    expect(note.textContent).toMatch(/Incomplete data for August 2026/);
     expect(note.textContent).toMatch(/This practice's system \(eConsult\) sent NHS England incomplete data for August 2026/);
   });
 

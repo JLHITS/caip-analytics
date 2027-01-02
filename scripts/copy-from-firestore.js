@@ -2,6 +2,7 @@
 //
 //   node scripts/copy-from-firestore.js --count   how many documents there are, and stop
 //   node scripts/copy-from-firestore.js           copy every collection
+//   node scripts/copy-from-firestore.js --new     only collections not copied before
 //   node scripts/copy-from-firestore.js --only=news,testimonials
 //
 // It needs FIREBASE_SERVICE_ACCOUNT and DATABASE_URL. Firestore is only ever
@@ -32,6 +33,10 @@ async function readPosition(db, name) {
   const { rows: [row] } = await db.query('SELECT position FROM app.firestore_copies WHERE collection = $1', [name]);
   return row?.position ?? null;
 }
+
+const isCopied = async (db, name) => (
+  await db.query('SELECT 1 FROM app.firestore_copies WHERE collection = $1 AND finished_at IS NOT NULL', [name])
+).rows.length > 0;
 
 async function savePosition(db, name, { copied, position, finished }) {
   await db.query(
@@ -101,9 +106,14 @@ async function main() {
 
   if (!databaseUrl()) throw new Error('Set DATABASE_URL first.');
   const db = await openDatabase(databaseUrl());
+  const onlyNew = process.argv.includes('--new');
   let short = 0;
   try {
     for (const job of jobs) {
+      if (onlyNew && await isCopied(db, nameOf(job))) {
+        console.log(`${nameOf(job)}: copied before`);
+        continue;
+      }
       const { name, read, leftOut } = await copyCollection({ db, firestore, Timestamp, job, log: console.log });
       // Proof that nothing was missed: as many rows as there are documents.
       const expected = await countOf(sourceOf(firestore, job));

@@ -25,9 +25,11 @@
 // must not print anything from a document: the output is kept in the build log.
 
 import { retired } from './retired.js';
+import { usageSharingGames } from './usageSharingGames.js';
 
 export const COLLECTIONS = [
   // Invitation codes from the trial of CAIP Analysis, and the first telephony counter.
   retired('beta-access-codes'),
   retired('telephonyStats'),
+  ...usageSharingGames,
 ];

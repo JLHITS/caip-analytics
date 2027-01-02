@@ -8,7 +8,7 @@ import { NHS_BLUE } from '../../constants/colors';
  * @param {boolean} props.isOpen - Whether dropdown is open
  * @param {Function} props.onClose - Close dropdown
  * @param {Function} props.onExportExcel - Handler for Excel export
- * @param {Function} props.onGenerateLink - Handler for Firebase share link
+ * @param {Function} props.onGenerateLink - Handler for creating a share link
  * @param {boolean} props.excelLoading - Loading state for Excel export
  * @param {boolean} props.linkLoading - Loading state for link generation
  */

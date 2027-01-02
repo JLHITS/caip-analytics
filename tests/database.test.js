@@ -1,14 +1,17 @@
+import { Buffer } from 'node:buffer';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { insertRows } from '../api/_lib/db/bulkInsert.js';
 import { DatabaseNotConfiguredError, createNeonDatabase, databaseUrl } from '../api/_lib/db/client.js';
 import { appliedMigrations, migrate, prepareMigrations } from '../api/_lib/db/migrate.js';
 import { readMigrationFiles } from '../scripts/migrate-database.js';
-import { createPgliteDatabase } from '../scripts/lib/localDatabase.js';
-import { createTestDatabase } from './helpers/testDatabase.js';
+import { neonOver } from './helpers/neonStandIn.js';
+import { createEmptyDatabase, createTestDatabase } from './helpers/testDatabase.js';
+
+const shared = createTestDatabase();
 
 test('the migrations build the whole schema, once', async () => {
-  const db = await createPgliteDatabase();
+  const db = await createEmptyDatabase();
   const files = readMigrationFiles();
   assert.deepEqual(await appliedMigrations(db), []);
   assert.equal((await migrate(db, files)).length, files.length);
@@ -25,7 +28,7 @@ test('the migrations build the whole schema, once', async () => {
 });
 
 test('a migration that has already run cannot be edited, skipped or misnumbered', async () => {
-  const db = await createPgliteDatabase();
+  const db = await createEmptyDatabase();
   const first = { fileName: '0001_first.sql', sql: 'CREATE TABLE one (id integer);' };
   await migrate(db, [first]);
   await assert.rejects(migrate(db, [{ ...first, sql: 'CREATE TABLE two (id integer);' }]), /has changed since it was applied/);
@@ -35,7 +38,7 @@ test('a migration that has already run cannot be edited, skipped or misnumbered'
 });
 
 test('a migration that fails leaves nothing behind', async () => {
-  const db = await createPgliteDatabase();
+  const db = await createEmptyDatabase();
   const broken = { fileName: '0001_broken.sql', sql: 'CREATE TABLE half (id integer); SELECT nothing FROM nowhere;' };
   await assert.rejects(migrate(db, [broken]));
   const { rows: [{ found }] } = await db.query("SELECT to_regclass('half') IS NOT NULL AS found");
@@ -43,23 +46,39 @@ test('a migration that fails leaves nothing behind', async () => {
   assert.deepEqual(await appliedMigrations(db), []);
 });
 
-test('values arrive as the types the code expects', async () => {
-  const db = await createPgliteDatabase();
-  const { rows: [row] } = await db.query(`
-    SELECT 9007199254740991::bigint AS count, 12.5::numeric AS amount, 0.1::double precision AS share,
-           DATE '2026-07-01' AS month, now() AS moment, ARRAY['a', 'b'] AS names, '{"b":1,"a":2}'::json AS document
-  `);
-  assert.equal(row.count, 9007199254740991);
-  assert.equal(row.amount, 12.5);
-  assert.equal(row.share, 0.1);
-  assert.equal(row.month, '2026-07-01');
-  assert.ok(row.moment instanceof Date);
-  assert.deepEqual(row.names, ['a', 'b']);
-  assert.equal(JSON.stringify(row.document), '{"b":1,"a":2}');
+test('values are the same whichever driver carries them', async () => {
+  const local = await createEmptyDatabase();
+  for (const db of [local, neonOver(local.pglite)]) {
+    const { rows: [row] } = await db.query(`
+      SELECT 9007199254740991::bigint AS count, 12.5::numeric AS amount, 0.1::double precision AS share,
+             DATE '2026-07-01' AS month, ARRAY[DATE '2026-07-01', NULL] AS months, now() AS moment, true AS yes,
+             $1::text[] AS names, $2::json AS document, $3::bytea AS content, $4::timestamptz AS sent, NULL::text AS nothing
+    `, [['a', 'O\'Brien, "b"'], '{"b":1,"a":2}', Buffer.from([0, 255, 92]), new Date('2026-07-01T09:30:00Z')]);
+    assert.equal(row.count, 9007199254740991);
+    assert.equal(row.amount, 12.5);
+    assert.equal(row.share, 0.1);
+    assert.equal(row.month, '2026-07-01');
+    assert.deepEqual(row.months, ['2026-07-01', null]);
+    assert.ok(row.moment instanceof Date);
+    assert.equal(row.yes, true);
+    assert.deepEqual(row.names, ['a', 'O\'Brien, "b"']);
+    assert.equal(JSON.stringify(row.document), '{"b":1,"a":2}');
+    assert.deepEqual([...row.content], [0, 255, 92]);
+    assert.equal(row.sent.toISOString(), '2026-07-01T09:30:00.000Z');
+    assert.equal(row.nothing, null);
+  }
+});
+
+test('a broken rule is reported with its code and name by the Neon driver too', async () => {
+  const db = await shared;
+  await assert.rejects(
+    db.query("INSERT INTO app.users (email) VALUES ('someone@gmail.com')"),
+    (error) => error.code === '23514' && error.constraint === 'users_email_nhs_net',
+  );
 });
 
 test('thousands of rows go in exactly, including blanks and lists', async () => {
-  const db = await createPgliteDatabase();
+  const db = await shared;
   await db.exec('CREATE TABLE sample (id integer, share double precision, name text, tags text[]);');
   const columns = [
     { name: 'id', type: 'integer' }, { name: 'share', type: 'double precision' },
@@ -74,7 +93,7 @@ test('thousands of rows go in exactly, including blanks and lists', async () => 
 });
 
 test('the owner is the only owner, and only NHS.net addresses can have accounts', async () => {
-  const db = await createTestDatabase();
+  const db = await shared;
   const { rows } = await db.query("SELECT email FROM app.users WHERE role = 'owner'");
   assert.deepEqual(rows, [{ email: 'jason.gomez@nhs.net' }]);
   const add = (email, role = 'user') => db.query('INSERT INTO app.users (email, role) VALUES ($1, $2)', [email, role]);

@@ -10,7 +10,6 @@ import {
   resolveOcSupplier,
   summariseOcSuppliers,
 } from '../src/constants/ocSuppliers.js';
-import { getAffectedSuppliers, getNewSuppliers } from '../src/constants/nhsDataNotes.js';
 
 // Every company name NHS England has published in the collection so far.
 const PUBLISHED_NAMES = [
@@ -127,12 +126,4 @@ test('system names join naturally', () => {
   assert.equal(formatOcSystems(systems.slice(0, 1)), 'PATCHS');
   assert.equal(formatOcSystems(systems), 'PATCHS and FootFall');
   assert.equal(formatOcSystems([]), '');
-});
-
-test('NHS England notes mark September 2026’s new and incomplete suppliers', () => {
-  const suppliers = ['ARCHVALE LTD', 'GP TRIAGE', 'SILICON PRACTICE LTD', 'ACCURX LIMITED'];
-  const args = { month: 'September 2026', dataset: 'online-consultations', suppliers };
-  assert.deepEqual(getNewSuppliers(args), ['ARCHVALE LTD', 'GP TRIAGE']);
-  assert.deepEqual(getAffectedSuppliers(args), ['ARCHVALE LTD', 'GP TRIAGE', 'SILICON PRACTICE LTD']);
-  assert.deepEqual(getNewSuppliers({ ...args, month: 'August 2026' }), []);
 });

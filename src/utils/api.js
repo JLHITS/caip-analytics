@@ -11,9 +11,14 @@ export class ApiError extends Error {
   }
 }
 
+const content = (body) => (body instanceof Blob
+  ? { headers: { 'Content-Type': 'application/octet-stream' }, body }
+  : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
 /**
- * GET `path`, or POST `body` to it as JSON, and return the answer. Anything else
- * throws an ApiError whose message can be shown to the person.
+ * GET `path`, or POST `body` to it, and return the answer. A Blob is sent as it
+ * is, anything else as JSON. Failures throw an ApiError whose message can be
+ * shown to the person.
  */
 export async function callApi(path, body, { signal, method = body === undefined ? 'GET' : 'POST' } = {}) {
   let response;
@@ -22,7 +27,7 @@ export async function callApi(path, body, { signal, method = body === undefined 
       method,
       signal,
       credentials: 'same-origin',
-      ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : content(body)),
     });
   } catch (error) {
     if (error.name === 'AbortError') throw error;

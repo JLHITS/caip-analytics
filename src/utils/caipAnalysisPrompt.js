@@ -5,27 +5,18 @@
  * Includes helpers for calculating percentiles and trends.
  */
 
-// Ordered list of months for trend calculations
-const MONTH_ORDER = [
-  'April 2024', 'May 2024', 'June 2024', 'July 2024', 'August 2024',
-  'September 2024', 'October 2024', 'November 2024', 'December 2024',
-  'January 2025', 'February 2025', 'March 2025', 'April 2025', 'May 2025',
-  'June 2025', 'July 2025', 'August 2025', 'September 2025', 'October 2025',
-  'November 2025', 'December 2025', 'January 2026', 'February 2026', 'March 2026',
-  'April 2026', 'May 2026', 'June 2026', 'July 2026', 'August 2026',
-  'September 2026', 'October 2026'
-];
+import { analysisMonthId, previousMonthLabel } from './caipAnalysisHistory.js';
 
-/**
- * Get the previous N months from a given month
- */
+// Online consultation figures begin here, so earlier months are not compared.
+const FIRST_COMPARABLE_MONTH = '2024-04';
+
+/** The months before this one, newest first: "October 2026" → ["September 2026", …]. */
 export function getPreviousMonths(currentMonth, count = 3) {
-  const currentIndex = MONTH_ORDER.indexOf(currentMonth);
-  if (currentIndex === -1) return [];
-
   const months = [];
-  for (let i = 1; i <= count && currentIndex - i >= 0; i++) {
-    months.push(MONTH_ORDER[currentIndex - i]);
+  let month = previousMonthLabel(currentMonth);
+  while (month && months.length < count && analysisMonthId(month) >= FIRST_COMPARABLE_MONTH) {
+    months.push(month);
+    month = previousMonthLabel(month);
   }
   return months;
 }

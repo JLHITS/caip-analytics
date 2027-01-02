@@ -3,12 +3,12 @@ import { Share2, Copy, CheckCircle, X } from 'lucide-react';
 import { NHS_BLUE } from '../../constants/colors';
 
 // Share modal - displays generated shareable link or Excel export confirmation
-// Supports both Firebase time-limited links and Excel exports
-const ShareModal = ({ isOpen, onClose, shareUrl, shareType = 'firebase', expiresAt = null }) => {
+// Supports both time-limited links and Excel exports
+const ShareModal = ({ isOpen, onClose, shareUrl, shareType = 'link', expiresAt = null }) => {
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
-  if (shareType === 'firebase' && !shareUrl) return null;
+  if (shareType === 'link' && !shareUrl) return null;
 
   const handleCopy = async () => {
     try {
@@ -31,17 +31,17 @@ const ShareModal = ({ isOpen, onClose, shareUrl, shareType = 'firebase', expires
         </button>
 
         <div className="flex items-center gap-3 mb-4">
-          {shareType === 'firebase' ? (
+          {shareType === 'link' ? (
             <Share2 className="text-blue-500" size={28} />
           ) : (
             <CheckCircle className="text-green-600" size={28} />
           )}
           <h3 className="text-xl font-bold text-slate-800">
-            {shareType === 'firebase' ? 'Share Dashboard' : 'Export Successful'}
+            {shareType === 'link' ? 'Share Dashboard' : 'Export Successful'}
           </h3>
         </div>
 
-        {shareType === 'firebase' ? (
+        {shareType === 'link' ? (
           <>
             <p className="text-slate-600 mb-4 leading-relaxed">
               Your dashboard has been saved to the cloud. Anyone with this link can view your dashboard data.
@@ -102,7 +102,7 @@ const ShareModal = ({ isOpen, onClose, shareUrl, shareType = 'firebase', expires
           >
             Close
           </button>
-          {shareType === 'firebase' && (
+          {shareType === 'link' && (
             <button
               onClick={handleCopy}
               className="px-5 py-2.5 text-white font-bold rounded-lg transition-colors shadow-sm flex items-center gap-2"
