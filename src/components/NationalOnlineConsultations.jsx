@@ -31,7 +31,7 @@ import {
 } from '../utils/parseOnlineConsultations';
 import { loadOnlineConsultationsDataSet } from '../data/supplementalDataRepository';
 import { getCompetitionRank } from '../utils/rankingUtils';
-import { getAffectedSuppliers, getNhsDataNotes } from '../constants/nhsDataNotes';
+import { getAffectedSuppliers, getNhsDataNotes } from '../data/nhsDataNotes';
 import {
   formatOcSystems,
   isOcPlaceholderSupplier,
@@ -91,7 +91,7 @@ const OcSourceNote = ({ month, practice, previousMonth, previousPractice }) => {
   // affected supplier are under-counted, which is the most common reason a
   // published figure is lower than a practice's own system.
   const qualityNote = getNhsDataNotes({ months: [month], datasets: ['online-consultations'] })
-    .find(note => note.affectedSuppliers);
+    .find(note => note.affectedSystems.length > 0);
   const affectedSuppliers = getAffectedSuppliers({
     month,
     dataset: 'online-consultations',

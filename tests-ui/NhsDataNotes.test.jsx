@@ -4,39 +4,40 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import NhsDataNotes from '../src/components/ui/NhsDataNotes.jsx';
-import { getNhsDataNotes } from '../src/constants/nhsDataNotes.js';
+
+const NOTES = [
+  { id: 1, title: 'Fewer registered patients', summary: 'The total has declined.', detail: '' },
+  { id: 2, title: 'Incomplete data', summary: 'Two systems sent part of their data.', detail: 'A later release corrected the total.' },
+  { id: 3, title: 'Incomplete coverage', summary: 'One supplier has a problem.', detail: 'It has not been named.' },
+];
 
 describe('NHS England data notes strip', () => {
-  it('shows each note for the month with its title and summary', () => {
-    render(<NhsDataNotes notes={getNhsDataNotes({ months: ['August 2026'], datasets: ['online-consultations'] })} />);
-
+  it('shows each note with its title and summary', () => {
+    render(<NhsDataNotes notes={NOTES} />);
     const strip = screen.getByTestId('nhs-data-notes');
-    expect(within(strip).getByText('Reduction in total number of registered patients.')).toBeTruthy();
-    expect(strip.textContent).toMatch(/declined by 198,600 in August 2026/);
-    expect(within(strip).getByText('Incomplete data submissions for August.')).toBeTruthy();
-    expect(strip.textContent).toMatch(/EConsult, EvergreenLife, iPlato, Rapid Health and Silicon Practice/);
+    expect(within(strip).getByText('Fewer registered patients.')).toBeTruthy();
+    expect(strip.textContent).toMatch(/The total has declined/);
+    expect(within(strip).getAllByRole('button', { name: 'More' })).toHaveLength(2);
   });
 
   it('keeps the longer explanation behind a toggle so the strip stays small', async () => {
     const user = userEvent.setup();
-    render(<NhsDataNotes notes={getNhsDataNotes({ months: ['August 2026'], datasets: ['online-consultations'] })} />);
-
+    render(<NhsDataNotes notes={NOTES} />);
     const strip = screen.getByTestId('nhs-data-notes');
-    const augustNote = within(strip).getByText('Incomplete data submissions for August.').closest('li');
-    expect(strip.textContent).not.toMatch(/refreshed the national time series/);
+    const note = within(strip).getByText('Incomplete data.').closest('li');
+    expect(strip.textContent).not.toMatch(/corrected the total/);
 
-    await user.click(within(augustNote).getByRole('button', { name: 'More' }));
-    expect(strip.textContent).toMatch(/August now totals 8,177,451 submissions from 5,940 practices/);
-    expect(strip.textContent).toMatch(/August practice figures shown here remain those from the original August release/);
+    await user.click(within(note).getByRole('button', { name: 'More' }));
+    expect(strip.textContent).toMatch(/A later release corrected the total/);
     // Each note expands on its own.
-    expect(strip.textContent).not.toMatch(/NHSE has not named the supplier/);
+    expect(strip.textContent).not.toMatch(/It has not been named/);
 
-    await user.click(within(augustNote).getByRole('button', { name: 'Less' }));
-    expect(strip.textContent).not.toMatch(/refreshed the national time series/);
+    await user.click(within(note).getByRole('button', { name: 'Less' }));
+    expect(strip.textContent).not.toMatch(/corrected the total/);
   });
 
-  it('renders nothing when the month has no notes', () => {
-    const { container } = render(<NhsDataNotes notes={getNhsDataNotes({ months: ['June 2026'] })} />);
+  it('renders nothing when there are no notes', () => {
+    const { container } = render(<NhsDataNotes notes={[]} />);
     expect(container.innerHTML).toBe('');
   });
 });

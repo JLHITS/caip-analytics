@@ -14,9 +14,17 @@ import { ROLE_MAPPINGS } from '../../src/utils/workforceSchema.js';
 
 export const SAMPLE_CODES = Object.freeze(['A00001', 'B00002', 'C00003']);
 
+/** The same three practices and more like them, up to `count`. */
+export const sampleCodes = (count) => [
+  ...SAMPLE_CODES,
+  ...Array.from({ length: count - 3 }, (_, index) => `D${String(index + 4).padStart(5, '0')}`),
+];
+
+// Ten practices to a network. The third practice belongs to none.
+const networkOf = (odsCode) => `U0000${Math.ceil(Number(odsCode.slice(1)) / 10)}`;
 const names = (odsCode) => ({
   gpName: `${odsCode} SURGERY`,
-  pcnCode: odsCode === 'C00003' ? 'UNMAPPED' : 'U00001',
+  pcnCode: odsCode === 'C00003' ? 'UNMAPPED' : networkOf(odsCode),
   pcnName: odsCode === 'C00003' ? 'UNMAPPED' : 'EXAMPLE PCN',
 });
 const geography = {
@@ -86,12 +94,13 @@ export function telephonyMonth(label, { codes = SAMPLE_CODES, timeOfDay = true, 
     dataMonth: label,
     practices: codes.map((odsCode, index) => {
       const calls = 1000 * scale * (index + 1);
+      const part = (share) => Math.round(calls * share);
       return {
         odsCode,
         ...names(odsCode),
         ...geography,
         ...withShare({
-          inboundCalls: calls, answered: calls * 0.7, endedDuringIVR: calls * 0.1, callbackRequested: calls * 0.05, missed: calls * 0.15, callbackMade: calls * 0.04,
+          inboundCalls: calls, answered: part(0.7), endedDuringIVR: part(0.1), callbackRequested: part(0.05), missed: part(0.15), callbackMade: part(0.04),
         }, calls),
         waitTimeData: withShare({
           lessThan1Min: 300, oneToTwoMin: 200, twoToThreeMin: 100, threeToFourMin: 100,
@@ -124,9 +133,9 @@ export function onlineConsultationsMonth(label, { codes = SAMPLE_CODES, scale = 
     practices: codes.map((odsCode, index) => {
       const submissions = index === 2 ? 0 : 310 * scale * (index + 1);
       const listSize = 7001 + index;
-      const clinical = submissions * 0.7;
-      const admin = submissions * 0.2;
-      const other = submissions * 0.1;
+      const clinical = Math.round(submissions * 0.7);
+      const admin = Math.round(submissions * 0.2);
+      const other = Math.round(submissions * 0.1);
       const share = (value) => (submissions > 0 ? value / submissions : 0);
       const rate = (value) => (value / listSize) * 1000;
       return {
@@ -160,7 +169,7 @@ export function workforceMonth(label, { codes = SAMPLE_CODES } = {}) {
   const rows = codes.map((odsCode, index) => ({
     PRAC_CODE: odsCode,
     PRAC_NAME: names(odsCode).gpName,
-    PCN_CODE: 'U00001',
+    PCN_CODE: networkOf(odsCode),
     PCN_NAME: 'EXAMPLE PCN',
     ICB_CODE: index === 2 ? '' : 'QAA',
     ICB_NAME: index === 2 ? '' : 'Example ICB',

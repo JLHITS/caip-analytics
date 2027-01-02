@@ -3,30 +3,26 @@
  * to verify metrics are correct
  */
 
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import process from 'node:process';
 import { calculatePracticeMetrics } from '../src/utils/demandCapacityMetrics.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
+const ORIGIN = process.env.CAIP_DATA_ORIGIN || 'https://caip.app';
 const PRACTICE_ODS = 'C82040';
 const MONTH = 'December 2025';
 
-const loadIndexedSnapshot = (dataset, month) => {
-  const index = JSON.parse(fs.readFileSync(
-    path.join(__dirname, `../public/data/v2/${dataset}/index.json`),
-    'utf-8',
-  ));
+const readJson = async (path) => {
+  const response = await fetch(`${ORIGIN}${path}`);
+  if (!response.ok) throw new Error(`${ORIGIN}${path} answered ${response.status}`);
+  return response.json();
+};
+
+const loadIndexedSnapshot = async (dataset, month) => {
+  const index = await readJson(`/data/v2/${dataset}/index.json`);
   const entry = index.months.find((candidate) => candidate.label === month);
   if (!entry?.snapshot?.url) {
     throw new Error(`${dataset} has no published snapshot for ${month}`);
   }
-  return JSON.parse(fs.readFileSync(
-    path.join(__dirname, '../public', entry.snapshot.url.replace(/^\//, '')),
-    'utf-8',
-  ));
+  return readJson(entry.snapshot.url);
 };
 
 console.log(`\nTesting with ACTUAL calculatePracticeMetrics function\n`);
@@ -34,9 +30,9 @@ console.log(`Practice: ${PRACTICE_ODS}`);
 console.log(`Month: ${MONTH}\n`);
 
 // Load data
-const apptData = loadIndexedSnapshot('appointments', MONTH);
-const telData = loadIndexedSnapshot('telephony', MONTH);
-const ocData = loadIndexedSnapshot('online-consultations', MONTH);
+const apptData = await loadIndexedSnapshot('appointments', MONTH);
+const telData = await loadIndexedSnapshot('telephony', MONTH);
+const ocData = await loadIndexedSnapshot('online-consultations', MONTH);
 
 // Find practice data
 const practice = apptData.practices.find(p => p.odsCode === PRACTICE_ODS);

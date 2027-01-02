@@ -8,7 +8,6 @@ import AnalysisAtAGlance from '../src/components/analysis/AnalysisAtAGlance.jsx'
 import CaipScheduleModal from '../src/components/modals/CaipScheduleModal.jsx';
 import { compareAnalysisEvidence, summariseAnalysis } from '../src/utils/nationalAnalysisPresentation';
 
-vi.mock('../src/utils/pracPopUtils', () => ({ getPracticeByODS: () => null }));
 vi.mock('../src/components/ui/PracticeLookup', () => ({
   default: ({ onSelect }) => (
     <button type="button" onClick={() => onSelect({ odsCode: 'A81002', practiceName: 'Queens Park Medical Centre' })}>

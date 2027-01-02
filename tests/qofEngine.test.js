@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import {
   AREAS, AREA_APART, CERVICAL, COMBINED_REGISTERS, ENGLAND_AVERAGE_LIST, FLAT, INDICATORS, INDICATOR_BY_CODE,
@@ -18,9 +17,8 @@ import {
   DEFAULT_PLAN, FULL_TIME_HOURS, areaWorkload, assignTeam, planTeam, rosterFromWorkforce,
 } from '../src/utils/qof/team.js';
 import { buildNetwork } from '../src/utils/qof/pcn.js';
-import { readQofReleases } from '../scripts/lib/qofArtifacts.js';
 import { buildQofWording, WORDING_PATH } from '../scripts/build-qof-wording.js';
-import { averagePractice, directory, index, loadPractice } from './helpers/qofData.js';
+import { averagePractice, directory, index, loadPractice, releases } from './helpers/qofData.js';
 
 const near = (actual, expected, tolerance = 1e-6) => assert.ok(
   Math.abs(actual - expected) <= tolerance, `${actual} is not within ${tolerance} of ${expected}`,
@@ -54,7 +52,7 @@ test('points are nothing at the lower threshold, full at the upper, and a straig
 });
 
 test('the scoring gives every practice in England the 2025/26 points it was paid for', () => {
-  const { meta, practices } = readQofReleases(fileURLToPath(new URL('../src/assets/qof', import.meta.url))).at(-1);
+  const { meta, practices } = releases.at(-1);
   // The one carried-over indicator whose limits moved for 2026/27.
   const upperLastYear = { AF006: 90 };
   let checked = 0;
