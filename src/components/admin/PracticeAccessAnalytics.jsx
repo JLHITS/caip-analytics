@@ -26,41 +26,43 @@ const EVENT_LABELS = {
 };
 const eventLabel = (type) => EVENT_LABELS[type] || type;
 
-/** practice_not_verified is Practice Not Verified. */
-const humanise = (key) => key.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+/** practice_not_verified is 'Practice not verified'. */
+function inWords(key) {
+  const words = key.replace(/[_-]+/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 const BREAKDOWNS = [
+  { list: 'events', title: 'Interactions', labelOf: eventLabel, most: Object.keys(EVENT_LABELS).length },
   { list: 'sections', title: 'Sections viewed' },
   { list: 'scrolls', title: 'Scroll milestones', labelOf: (depth) => `${depth}%` },
   { list: 'exports', title: 'Export formats', labelOf: (format) => format.toUpperCase() },
   { list: 'stops', title: 'Stops by reason' },
   { list: 'outcomes', title: 'Report outcomes' },
-  { list: 'sources', title: 'Live and cached', labelOf: (key) => (key === 'cached' ? 'Cached reports' : 'Live inspections') },
+  { list: 'sources', title: 'Live and cached', labelOf: (source) => (source === 'cached' ? 'Cached reports' : 'Live inspections') },
 ];
-const LISTED = 8;
 
 const share = (part, whole) => (whole ? formatPercent(part / whole) : '–');
 
-/** What to add when only the first rows of a list are here. */
+/** Says so when only the first rows of a list are here. */
 const shownOf = (rows, which) => (
   rows.length < rows[0]?.total ? `${which} ${rows.length} of ${formatNumber(rows[0].total)} are shown.` : ''
 );
 
 const When = ({ at }) => <span className="whitespace-nowrap">{formatTime(at)}</span>;
 
-const Practice = ({ of: { practiceName, domain, odsCode }, missing }) => (
-  <>
-    {practiceName || domain || odsCode || missing}
-    <small>{[odsCode, domain].filter(Boolean).join(' · ')}</small>
-  </>
-);
+function Practice({ of: { practiceName, domain, odsCode }, missing }) {
+  const name = practiceName || domain || odsCode || missing;
+  return (
+    <div className="max-w-44 break-words sm:max-w-none">
+      {name}
+      <small>{[odsCode, domain].filter((detail) => detail && detail !== name).join(' · ')}</small>
+    </div>
+  );
+}
 
 /** Enough of an anonymous ID to tell two apart. The whole of it shows on hover. */
 const AnonymousId = ({ kind, id }) => <span className="whitespace-nowrap" title={id}>{kind} {id.slice(0, 12)}…</span>;
-
-const Rating = ({ usefulness }) => (
-  usefulness === 'useful' ? <Status tone="success">Useful</Status> : <Status tone="error">Not useful</Status>
-);
 
 const PRACTICE_COLUMNS = [
   { key: 'practice', label: 'Practice / website', render: (row) => <Practice of={row} /> },
@@ -72,12 +74,18 @@ const PRACTICE_COLUMNS = [
 ];
 
 const FEEDBACK_COLUMNS = [
-  { key: 'usefulness', label: 'Rating', render: (row) => <Rating usefulness={row.usefulness} /> },
+  {
+    key: 'usefulness',
+    label: 'Rating',
+    render: ({ usefulness }) => (
+      usefulness === 'useful' ? <Status tone="success">Useful</Status> : <Status tone="error">Not useful</Status>
+    ),
+  },
   {
     key: 'comment',
     label: 'Anonymous feedback',
-    render: (row) => (row.comment
-      ? <p className="min-w-56 max-w-md whitespace-pre-wrap break-words">{row.comment}</p>
+    render: ({ comment }) => (comment
+      ? <p className="min-w-56 max-w-md whitespace-pre-wrap break-words">{comment}</p>
       : <em className="text-slate-500">Rating only</em>),
   },
   {
@@ -91,7 +99,7 @@ const FEEDBACK_COLUMNS = [
     ),
   },
   { key: 'createdAt', label: 'Recorded', render: (row) => <When at={row.createdAt} /> },
-  { key: 'emailStatus', label: 'Email', render: (row) => humanise(row.emailStatus) },
+  { key: 'emailStatus', label: 'Email', render: (row) => <span className="whitespace-nowrap">{inWords(row.emailStatus)}</span> },
 ];
 
 const SELF_VERIFICATION_COLUMNS = [
@@ -106,26 +114,26 @@ const SELF_VERIFICATION_COLUMNS = [
       </>
     ),
   },
-  { key: 'website', label: 'Website', render: (row) => <span className="break-all">{row.domain || row.website || '–'}</span> },
+  { key: 'website', label: 'Website', render: (row) => row.domain || row.website || '–' },
   {
     key: 'reason',
     label: 'Why matching failed',
-    render: (row) => <p className="min-w-48">{row.automatedReason || row.automatedState || '–'}</p>,
+    render: (row) => <p className="min-w-44">{row.automatedReason || row.automatedState || '–'}</p>,
   },
   {
     key: 'ipAddress',
     label: 'IP address',
-    render: (row) => (
-      <span className="whitespace-nowrap">
-        {row.ipAddress || '–'}{' '}
-        {row.ipAddress && row.fromAddress > 1 && <Status tone="error">×{row.fromAddress}</Status>}
-      </span>
+    render: ({ ipAddress, fromAddress }) => (
+      <>
+        <p className="min-w-32 break-all">{ipAddress || '–'}</p>
+        {ipAddress && fromAddress > 1 && <small><Status tone="error">{fromAddress} in this period</Status></small>}
+      </>
     ),
   },
   {
     key: 'outcome',
     label: 'Outcome',
-    render: (row) => `${humanise(row.outcome)}${row.overallScore === null ? '' : ` (${row.overallScore})`}`,
+    render: (row) => <>{inWords(row.outcome)}{row.overallScore !== null && <small>Score {row.overallScore}</small>}</>,
   },
 ];
 
@@ -155,56 +163,52 @@ const EVENT_COLUMNS = [
   { key: 'detail', label: 'Detail', render: (row) => detailOf(row) || '–' },
 ];
 
-function Counts({ items, labelOf = humanise, empty }) {
-  if (!items.length) return <p className="text-slate-500">{empty}</p>;
+function Totals({ totals }) {
   return (
-    <dl className="grid gap-1.5">
-      {items.map(({ key, count }) => (
-        <div key={key} className="flex justify-between gap-4">
-          <dt className="min-w-0 break-words text-slate-600">{labelOf(key)}</dt>
-          <dd className="font-semibold tabular-nums">{formatNumber(count)}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
+      <StatCard icon={Users} label="Browsers" value={totals.visitors} sub={`${formatNumber(totals.sessions)} sessions`} tone="blue" />
+      <StatCard icon={Activity} label="Started" value={totals.started} sub="inspections" tone="purple" />
+      <StatCard icon={CheckCircle2} label="Completed" value={totals.completed} sub={`${share(totals.completed, totals.started)} completion`} />
+      <StatCard icon={XCircle} label="Stopped" value={totals.stopped} sub="failed or validation stopped" />
+      <StatCard icon={Eye} label="Engaged" value={totals.engaged} sub={`${formatNumber(totals.averageSeconds)}s average`} />
+      <StatCard icon={Download} label="Exports" value={totals.exports} sub="all report formats" />
+    </div>
   );
 }
 
-function Figures({ totals, breakdowns, practices, feedback, selfVerifications, events }) {
+function Breakdown({ title, items, labelOf = inWords, most = 8 }) {
   return (
-    <>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <StatCard icon={Users} label="Browsers" value={totals.visitors} sub={`${formatNumber(totals.sessions)} sessions`} tone="blue" />
-        <StatCard icon={Activity} label="Started" value={totals.started} sub="inspections" tone="purple" />
-        <StatCard icon={CheckCircle2} label="Completed" value={totals.completed} sub={`${share(totals.completed, totals.started)} completion`} />
-        <StatCard icon={XCircle} label="Stopped" value={totals.stopped} sub="failed or validation stopped" />
-        <StatCard icon={Eye} label="Engaged" value={totals.engaged} sub={`${formatNumber(totals.averageSeconds)}s average`} />
-        <StatCard icon={Download} label="Exports" value={totals.exports} sub="all report formats" />
-      </div>
-
-      <Panel title="How reports are used">
-        <div className="grid gap-x-10 gap-y-7 sm:grid-cols-2 xl:grid-cols-3">
-          {BREAKDOWNS.map(({ list, title, labelOf }) => (
-            <div key={list}>
-              <h4 className="mb-2 font-semibold">{title}</h4>
-              <Counts items={breakdowns[list].slice(0, LISTED)} labelOf={labelOf} empty="No data yet" />
+    <div className="mb-7 break-inside-avoid last:mb-0">
+      <h4 className="mb-2 font-semibold">{title}</h4>
+      {items.length ? (
+        <dl className="grid gap-1.5">
+          {items.slice(0, most).map(({ key, count }) => (
+            <div key={key} className="flex justify-between gap-4">
+              <dt className="min-w-0 break-words text-slate-600">{labelOf(key)}</dt>
+              <dd className="font-semibold tabular-nums">{formatNumber(count)}</dd>
             </div>
           ))}
+        </dl>
+      ) : <p className="text-slate-500">No data yet</p>}
+    </div>
+  );
+}
+
+function Details({ totals, breakdowns, practices, feedback, selfVerifications, events }) {
+  return (
+    <>
+      <Panel title="How it is used">
+        <div className="gap-x-10 sm:columns-2 xl:columns-3">
+          {BREAKDOWNS.map(({ list, ...breakdown }) => <Breakdown key={list} items={breakdowns[list]} {...breakdown} />)}
         </div>
       </Panel>
 
-      <div className="grid gap-6 xl:grid-cols-3">
-        <div className="min-w-0 xl:col-span-2">
-          <Panel title="Practices and websites inspected" intro={shownOf(practices, 'The most inspected')}>
-            <Table
-              label="Inspected practices and websites" columns={PRACTICE_COLUMNS} rows={practices} rowKey={(row) => row.key}
-              empty="No inspected websites in this period."
-            />
-          </Panel>
-        </div>
-        <Panel title="Interactions">
-          <Counts items={breakdowns.events} labelOf={eventLabel} empty="No interactions yet." />
-        </Panel>
-      </div>
+      <Panel title="Practices and websites inspected" intro={shownOf(practices, 'The most inspected')}>
+        <Table
+          label="Inspected practices and websites" columns={PRACTICE_COLUMNS} rows={practices} rowKey={(row) => row.key}
+          empty="No inspected websites in this period."
+        />
+      </Panel>
 
       <Panel
         title="Feedback"
@@ -261,9 +265,10 @@ export default function PracticeAccessAnalytics({ dateRange: { start, end, allTi
         intro="Anonymous browser and session IDs show repeat use without collecting accounts, full URLs or browser fingerprints. IP addresses are recorded only for self-verified inspections, listed separately below."
       >
         <p>Uses the dashboard reporting period. National organisation filters do not apply to inspector events.</p>
+        {figures && <Totals totals={figures.totals} />}
       </Panel>
       <LoadState loading={loading && !figures} error={error} retry={reload} />
-      {figures && <Figures {...figures} />}
+      {figures && <Details {...figures} />}
     </div>
   );
 }
