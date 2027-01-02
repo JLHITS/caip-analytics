@@ -31,11 +31,11 @@ export function checkMonth(value) {
 /** The name of a monthly update as a mailing. */
 export const monthlyUpdate = (month) => `monthly-update:${month}`;
 
-/** Send one copy to an address an administrator typed. `write(address)` returns the email. */
+/** Send one copy to an address an administrator typed. `write(address)` returns the email, or a promise of it. */
 export async function sendTestCopy(address, write, send = sendEmail) {
   const to = normaliseEmail(address);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) || to.length > 254) throw new EmailError('Enter a valid email address for the test.');
-  const message = { to, ...write(to) };
+  const message = { to, ...await write(to) };
   try {
     await send(message);
   } catch (error) {

@@ -7,7 +7,7 @@ import { forgetSite } from '../src/utils/site';
 import { siteServer } from './siteServer';
 
 const TEST = '/api/send-test-email';
-const LABELS = { verification: 'Verification email', 'monthly-update': 'Monthly update email' };
+const LABELS = { 'sign-in-code': 'Sign-in code', 'monthly-update': 'Monthly update email' };
 const button = (name) => screen.getByRole('button', { name });
 const address = () => screen.getByLabelText('Send a test to');
 
@@ -32,15 +32,15 @@ describe('Test emails in the admin portal', () => {
   it('sends the administrator the email they choose', async () => {
     const user = userEvent.setup();
     const { sent } = open();
-    expect(screen.getByRole('radio', { name: /^Verification email/ }).checked).toBe(true);
+    expect(screen.getByRole('radio', { name: /^Sign-in code/ }).checked).toBe(true);
     await user.click(button('Send test'));
-    expect(await screen.findByText('Verification email sent to an.admin@nhs.net.')).toBeTruthy();
+    expect(await screen.findByText('Sign-in code sent to an.admin@nhs.net.')).toBeTruthy();
 
     await user.click(screen.getByRole('radio', { name: /^Monthly update/ }));
     await user.click(button('Send test'));
     expect(await screen.findByText('Monthly update email sent to an.admin@nhs.net.')).toBeTruthy();
     expect(sent()).toEqual([
-      { type: 'verification', email: 'an.admin@nhs.net', month: 'October 2026' },
+      { type: 'sign-in-code', email: 'an.admin@nhs.net', month: 'October 2026' },
       { type: 'monthly-update', email: 'an.admin@nhs.net', month: 'October 2026' },
     ]);
   });
@@ -55,7 +55,7 @@ describe('Test emails in the admin portal', () => {
     const working = open();
     expect(address().value).toBe('an.admin@nhs.net');
     await sendTo(user, 'a.colleague@nhs.net');
-    expect(await screen.findByText('Verification email sent to a.colleague@nhs.net.')).toBeTruthy();
+    expect(await screen.findByText('Sign-in code sent to a.colleague@nhs.net.')).toBeTruthy();
     working.leave();
 
     open();

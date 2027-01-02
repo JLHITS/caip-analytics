@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { callAdminApi } from '../../../utils/account.js';
+import { callPrivateApi } from '../../../utils/account.js';
 import { getSite } from '../../../utils/site.js';
 import TestSend from '../broadcast/TestSend';
 import { Page, Panel } from '../portal/ui';
 import '../newsAndEmail/news-and-email.css';
 
 const EMAILS = [
+  { type: 'sign-in-code', name: 'Sign-in code', about: 'The code for signing in, with the newest news from the home page.' },
+  { type: 'analysis-code', name: 'Confirmation code', about: 'The code that confirms someone wants a monthly CAIP Analysis, with the same news.' },
   { type: 'verification', name: 'Verification email', about: 'What someone gets after signing up, to confirm their address.' },
   { type: 'monthly-update', name: 'Monthly update', about: 'The new data and the news that subscribers get each month.' },
 ];
@@ -14,7 +16,7 @@ export default function TestEmails({ admin }) {
   const [chosen, setChosen] = useState(EMAILS[0].type);
   const send = async (address) => {
     const { latestMonth } = await getSite();
-    const { label, email } = await callAdminApi('/api/send-test-email', { type: chosen, email: address, month: latestMonth || undefined });
+    const { label, email } = await callPrivateApi('/api/send-test-email', { type: chosen, email: address, month: latestMonth || undefined });
     return `${label} sent to ${email}.`;
   };
   return (

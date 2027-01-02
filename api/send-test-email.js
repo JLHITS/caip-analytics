@@ -25,8 +25,8 @@ export function createTestEmailHandler({ send = sendEmail } = {}) {
         month: checkMonth(month || SAMPLE_MONTH),
         newsItems: type === 'monthly-update' ? await activeNews(getDb()) : [],
       };
-      const sent = await sendTestCopy(email, (to) => {
-        const { subject, ...rest } = SAMPLES[type].write({ ...details, email: to });
+      const sent = await sendTestCopy(email, async (to) => {
+        const { subject, ...rest } = await SAMPLES[type].write({ ...details, email: to });
         return { subject: `[TEST] ${subject}`, ...rest };
       }, send);
       return res.status(200).json({ ok: true, email: sent.to, type, label: SAMPLES[type].label });

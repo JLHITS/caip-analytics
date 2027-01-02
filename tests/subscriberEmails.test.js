@@ -231,6 +231,7 @@ test('a test email goes to one address and nothing is recorded', async () => {
   for (const [type, label] of [
     ['verification', 'Verification email'], ['monthly-update', 'Monthly update email'], ['practice-data', 'Practice data release email'],
     ['all-data', 'All-data digest email'], ['news-blast', 'News blast email'],
+    ['sign-in-code', 'Sign-in code'], ['analysis-code', 'Confirmation code'],
   ]) {
     const { status, body } = await post(handler, { type, email: ' Me@Example.com', month: MONTH });
     assert.deepEqual([status, body], [200, { ok: true, email: 'me@example.com', type, label }]);
@@ -239,6 +240,8 @@ test('a test email goes to one address and nothing is recorded', async () => {
   }
   assert.match(sent[1].html, /In the news/);
   assert.match(sent[1].html, /October 2026/);
+  assert.match(sent.at(-2).text, /^Your sign-in code: 123456\n[^]*In the news/);
+  assert.match(sent.at(-1).text, /^Your confirmation code: 123456\n[^]*Riverside Medical Centre \(C84025\)[^]*In the news/);
   assert.equal((await dispatches()).length, 0);
   assert.equal((await post(handler, { type: 'verification', email: 'nope' })).body.error, 'Enter a valid email address for the test.');
   for (const type of ['other', undefined, 'constructor']) assert.equal((await post(handler, { type, email: 'me@example.com' })).status, 400);

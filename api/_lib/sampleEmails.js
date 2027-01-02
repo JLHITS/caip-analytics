@@ -1,5 +1,9 @@
 // CAIP's emails filled in with a sample practice, for previews and test sends.
 
+import { CODE_MINUTES as SIGN_IN_MINUTES } from './auth/codes.js';
+import { scheduleCodeEmail } from './caipScheduleEmails.js';
+import { CODE_MINUTES as ANALYSIS_MINUTES } from './caipScheduleStore.js';
+import { signInCodeEmail } from './codeEmail.js';
 import {
   allDataReleaseEmail, monthlyUpdateEmail, newsBlastEmail, practiceDataEmail, verificationEmail,
 } from './emailTemplates.js';
@@ -9,8 +13,18 @@ import { signUpSummary } from './subscriptionStore.js';
 const PRACTICE = { practiceName: 'Riverside Medical Centre', odsCode: 'C84025' };
 const UNSUBSCRIBE = { unsubscribeToken: 'test-unsubscribe-token' };
 
-/** Each takes `{ email, month, newsItems }` and returns `{ subject, html, text }`. */
+const CODE = '123456';
+
+/** Each takes `{ email, month, newsItems }` and returns `{ subject, html, text }`, or a promise of it. */
 export const SAMPLES = {
+  'sign-in-code': {
+    label: 'Sign-in code',
+    write: () => signInCodeEmail({ appUrl: getAppUrl(), code: CODE, minutes: SIGN_IN_MINUTES }),
+  },
+  'analysis-code': {
+    label: 'Confirmation code',
+    write: () => scheduleCodeEmail({ appUrl: getAppUrl(), code: CODE, minutes: ANALYSIS_MINUTES, ...PRACTICE }),
+  },
   verification: {
     label: 'Verification email',
     write: () => verificationEmail({
