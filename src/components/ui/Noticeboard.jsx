@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Megaphone } from 'lucide-react';
-import { listActiveNews } from '../../utils/newsStorage';
+import { getSite } from '../../utils/site';
 import SubscribeButton from './SubscribeButton';
 
 const CYCLE_INTERVAL = 8000; // 8 seconds
@@ -12,8 +12,8 @@ export default function Noticeboard() {
 
   useEffect(() => {
     let mounted = true;
-    listActiveNews()
-      .then(data => { if (mounted) { setItems(data); setLoading(false); } })
+    getSite()
+      .then(({ news }) => { if (mounted) { setItems(news); setLoading(false); } })
       .catch(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
   }, []);

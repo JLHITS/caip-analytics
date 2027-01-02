@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Mail } from 'lucide-react';
-import { listActiveNews } from '../../utils/newsStorage';
 import { NHS_EMAIL_HINT } from '../../utils/nhsEmail';
+import { getSite } from '../../utils/site';
 import SubscribeButton from './SubscribeButton';
 
 function NewsPanel() {
@@ -10,8 +10,8 @@ function NewsPanel() {
 
   useEffect(() => {
     let mounted = true;
-    listActiveNews()
-      .then(data => { if (mounted) setItems(data); })
+    getSite()
+      .then(({ news }) => { if (mounted) setItems(news); })
       .catch(() => { if (mounted) setItems([]); });
     return () => { mounted = false; };
   }, []);

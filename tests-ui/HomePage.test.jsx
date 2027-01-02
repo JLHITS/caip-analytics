@@ -5,8 +5,8 @@ import HomePage from '../src/components/home/HomePage';
 import HomeTiles from '../src/components/ui/HomeTiles';
 import { SiteHeader } from '../src/components/home/SiteChrome';
 
-vi.mock('../src/utils/newsStorage', () => ({
-  listActiveNews: vi.fn(async () => [{ headline: 'October release' }, { headline: 'Analysis updates' }]),
+vi.mock('../src/utils/site', () => ({
+  getSite: vi.fn(async () => ({ news: [{ headline: 'October release' }, { headline: 'Analysis updates' }] })),
 }));
 vi.mock('../src/firebase/config', () => ({ trackEvent: vi.fn() }));
 vi.mock('../src/components/modals/CaipScheduleModal', () => ({
