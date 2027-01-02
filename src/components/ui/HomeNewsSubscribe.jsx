@@ -4,6 +4,9 @@ import { NHS_EMAIL_HINT } from '../../utils/nhsEmail';
 import { getSite } from '../../utils/site';
 import SubscribeButton from './SubscribeButton';
 
+/** The item that a link in an email is about: /?news=<id>#caip-news */
+const linkedItem = () => new URLSearchParams(window.location.search).get('news');
+
 function NewsPanel() {
   const [items, setItems] = useState(null);
   const [current, setCurrent] = useState(0);
@@ -11,10 +14,22 @@ function NewsPanel() {
   useEffect(() => {
     let mounted = true;
     getSite()
-      .then(({ news }) => { if (mounted) setItems(news); })
+      .then(({ news }) => {
+        if (!mounted) return;
+        setItems(news);
+        setCurrent(Math.max(0, news.findIndex(({ id }) => id === linkedItem())));
+      })
       .catch(() => { if (mounted) setItems([]); });
     return () => { mounted = false; };
   }, []);
+
+  // A link to this section is followed before React has drawn it, so go there now.
+  useEffect(() => {
+    if (!items || window.location.hash !== '#caip-news') return;
+    const section = document.getElementById('caip-news');
+    section.focus({ preventScroll: true });
+    section.scrollIntoView();
+  }, [items]);
 
   const item = items?.[current];
   return (
