@@ -48,11 +48,16 @@ class ScheduleError extends Error {
 
 const cleanName = (value) => String(value ?? '').replace(/[<>\s]+/g, ' ').trim().slice(0, 160);
 
-function readRequest({ email, odsCode }) {
-  const details = { email: String(email ?? '').trim().toLowerCase(), odsCode: String(odsCode ?? '').trim().toUpperCase() };
-  if (!isNhsNetOrUkEmail(details.email)) throw new ScheduleError(NHS_NET_OR_UK_EMAIL_ERROR);
-  if (!ODS_CODE_PATTERN.test(details.odsCode)) throw new ScheduleError('Choose a GP practice first.');
-  return details;
+function readCode(value) {
+  const odsCode = String(value ?? '').trim().toUpperCase();
+  if (!ODS_CODE_PATTERN.test(odsCode)) throw new ScheduleError('Choose a GP practice first.');
+  return odsCode;
+}
+
+function readEmail(value) {
+  const email = String(value ?? '').trim().toLowerCase();
+  if (!isNhsNetOrUkEmail(email)) throw new ScheduleError(NHS_NET_OR_UK_EMAIL_ERROR);
+  return email;
 }
 
 async function checkLimits(db, rules, message) {
@@ -63,7 +68,7 @@ async function checkLimits(db, rules, message) {
 
 /** The answer is the same whether or not the address follows the practice already, so nobody can find out who does. */
 async function requestCode({ db, req, body, send, appUrl }) {
-  const { email, odsCode } = readRequest(body);
+  const [email, odsCode] = [readEmail(body.email), readCode(body.odsCode)];
   const practiceName = cleanName(body.practiceName) || odsCode;
 
   const followed = await practicesFollowed(db, email);
@@ -87,7 +92,7 @@ const CODE_PROBLEMS = {
 };
 
 async function confirm({ db, req, body, send, scheduler, appUrl }) {
-  const { email, odsCode } = readRequest(body);
+  const [email, odsCode] = [readEmail(body.email), readCode(body.odsCode)];
   const code = String(body.code ?? '').replace(/\s/g, '');
   if (!/^\d{6}$/.test(code)) throw new ScheduleError('Enter the 6-digit code from the email.');
   await checkLimits(db, CONFIRM_LIMITS(visitorKey(req)), 'Too many attempts. Please try again later.');
@@ -146,8 +151,7 @@ export function createCaipScheduleHandler({
       if (req.method === 'GET') {
         // Mail filters open links to check them, so a GET never changes anything.
         if (token) return res.redirect(302, `${appUrl}/?caipUnsubscribe=${encodeURIComponent(token)}`);
-        if (!ODS_CODE_PATTERN.test(odsCode)) throw new ScheduleError('Choose a GP practice first.');
-        return res.status(200).json(await scheduleStatus(odsCode));
+        return res.status(200).json(await scheduleStatus(readCode(odsCode)));
       }
       if (req.method !== 'POST') {
         res.setHeader('Allow', 'GET, POST');

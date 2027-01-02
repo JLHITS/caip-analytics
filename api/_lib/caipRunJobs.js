@@ -13,7 +13,6 @@ import {
   retrieveResponse,
   summariseUsage,
 } from './openaiBackground.js';
-import { recordAnalysis } from './usage.js';
 
 const SUBMIT_ATTEMPTS = 3;
 const GENERATION_ATTEMPTS = 2;
@@ -39,7 +38,7 @@ async function inLanes(items, lanes, work, mayContinue = () => true) {
   }));
 }
 
-export function createJobRunner({ env, fetchImpl, loadContext = loadCaipNationalContext }) {
+export function createJobRunner({ env, fetchImpl, loadContext = loadCaipNationalContext, usage: usageRecords }) {
   const openai = { apiKey: env.OPENAI_KEY, fetchImpl };
 
   /** Ask OpenAI to stop writing these jobs. Any that it finishes anyway are simply not used. */
@@ -217,7 +216,7 @@ export function createJobRunner({ env, fetchImpl, loadContext = loadCaipNational
     });
     if (!saved) return;
     progress.completed += 1;
-    await recordAnalysis(db, { ...analysis, pcnName: job.pcnName, icbName: job.icbName, scope: ANALYSIS_SCOPE });
+    await usageRecords.recordAnalysis(db, { ...analysis, pcnName: job.pcnName, icbName: job.icbName, scope: ANALYSIS_SCOPE });
   }
 
   /** Save every analysis in a run that OpenAI has finished. */

@@ -1,646 +1,615 @@
-import test from 'node:test';
+import test, { before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-
-import { createCaipScheduler } from '../api/_lib/caipScheduler.js';
-import { acquireLock } from '../api/_lib/caipScheduleStore.js';
+import { setImmediate } from 'node:timers';
+import { analysesFor, scheduleStatus } from '../api/_lib/caipAnalysisIndex.js';
+import { archivedAnalysis, listAnalyses, saveAnalysis, savedAnalysis } from '../api/_lib/caipAnalyses.js';
+import { jobsInFull, runsInFull } from '../api/_lib/caipRunStore.js';
+import { createCaipScheduler, isRunInProgress } from '../api/_lib/caipScheduler.js';
 import { PROMPT_VERSION } from '../src/constants/caipAnalysisVersion.js';
-import { collectPracticeNationalArrays } from '../src/utils/caipAnalysisInputs.js';
-import { createFakeFirestore } from './helpers/fakeFirestore.js';
+import {
+  ANALYSIS_TEXT, LAST_MONTH, MONTH, clearAnalyses, fakeOpenAI, loadContext, publishBothMonths, statementsDuring, subscribe,
+} from './helpers/analyses.js';
+import { createTestDatabase } from './helpers/testDatabase.js';
 
-const MONTH = 'October 2026';
-const START = Date.UTC(2026, 11, 2, 9, 0);
+const ADMINISTRATOR = 'jason.gomez@nhs.net';
+const FIGURES = [{ key: 'dnaPct', value: 9.25, percentile: 99 }, { key: 'sameDayPct', value: 20, percentile: 1 }];
 
-const ANALYSIS_TEXT = `## Whats working well
-- **DNA rate** is low.
-
-## Room for improvement
-- The missed call rate is high.
-
-## Actions / Considerations
-1. Review telephony capacity.`;
-
-function practice(odsCode, gpName, listSize, gpAppointments) {
-  return {
-    odsCode,
-    gpName,
-    pcnCode: 'U00001',
-    pcnName: 'Example PCN',
-    subICBName: 'Example ICB',
-    listSize,
-    totalAppointments: gpAppointments * 3,
-    staffBreakdown: { gpAppointments, otherStaffAppointments: gpAppointments * 2 },
-    bookingWait: { sameDay: gpAppointments, sameDayPct: 35, withinWeekPct: 70 },
-    appointmentStatus: { attended: gpAppointments * 3, dna: 120 },
-  };
-}
-
-const PRACTICES = [
-  practice('A81002', 'QUEENS PARK MEDICAL CENTRE', 18000, 3500),
-  practice('B82005', 'RIVERSIDE SURGERY', 9000, 2100),
-  practice('C83001', 'HILLTOP PRACTICE', 6000, 1500),
-];
-
-const context = () => ({
-  month: MONTH,
-  monthId: '2026-10',
-  practiceByOds: new Map(PRACTICES.map(item => [item.odsCode, item])),
-  telephonyByOds: new Map(),
-  ocByOds: new Map(),
-  workforceByOds: new Map(),
-  nationalArrays: collectPracticeNationalArrays({ practices: PRACTICES, month: MONTH }),
-  nationalUrgency: null,
-  history: [],
+let db;
+let jo;
+let sam;
+let pat;
+before(async () => {
+  db = await createTestDatabase();
+  await publishBothMonths(db);
+});
+// Two people follow A00001 and one follows B00002. Nobody follows C00003.
+beforeEach(async () => {
+  await clearAnalyses(db);
+  jo = await subscribe(db, 'jo@nhs.net', 'A00001');
+  sam = await subscribe(db, 'sam@nhs.net', 'A00001');
+  pat = await subscribe(db, 'pat@nhs.net', 'B00002');
+  await subscribe(db, 'left@nhs.net', 'B00002', { status: 'cancelled' });
+  await subscribe(db, 'unconfirmed@nhs.net', 'C00003', { status: 'pending' });
 });
 
-const sub = (email, odsCode, extra = {}) => ({
-  email,
-  odsCode,
-  practiceName: odsCode,
-  status: 'active',
-  unsubscribeToken: `${email.length}`.padEnd(48, 'a'),
-  confirmedAt: new Date(START - 86_400_000),
-  ...extra,
+const save = (odsCode, month, details = {}) => saveAnalysis(db, {
+  odsCode, practiceName: `${odsCode} SURGERY`, month, analysis: 'an older one', evidence: FIGURES,
+  promptVersion: PROMPT_VERSION, model: null, source: 'dashboard', ...details,
 });
 
-function seed(extra = {}) {
-  return {
-    'caipScheduleSubscriptions/s1': sub('jo@nhs.net', 'A81002'),
-    'caipScheduleSubscriptions/s2': sub('sam@nhs.net', 'A81002'),
-    'caipScheduleSubscriptions/s3': sub('pat@nhs.net', 'B82005'),
-    'caipScheduleSubscriptions/s4': sub('old@nhs.net', 'B82005', { status: 'cancelled' }),
-    'caipSchedules/A81002': { odsCode: 'A81002', practiceName: 'QUEENS PARK MEDICAL CENTRE', active: true, activeSubscribers: 2 },
-    'caipSchedules/B82005': { odsCode: 'B82005', practiceName: 'RIVERSIDE SURGERY', active: true, activeSubscribers: 1 },
-    'caipSchedules/E85000': { odsCode: 'E85000', practiceName: 'LAPSED', active: false, activeSubscribers: 0 },
-    'caip-analyses/A81002_entire_timeframe': { odsCode: 'A81002', month: 'September 2026', analysis: 'old' },
-    'caip-analyses/B82005_entire_timeframe': { odsCode: 'B82005', month: 'September 2026', analysis: 'old' },
-    'caip-analyses/C83001_entire_timeframe': { odsCode: 'C83001', month: 'September 2026', analysis: 'old' },
-    'usageStatsV3/global': { totalAnalyses: 10, totalChecks: 50 },
-    ...extra,
-  };
-}
-
-/** A stand-in for the OpenAI Responses API. */
-function fakeOpenAI({ rejectWindow = false } = {}) {
-  const created = [];
-  const cancelled = [];
-  const states = new Map();
-  let failCreate = null;
-  const ok = data => ({ ok: true, status: 200, json: async () => data });
-  const fetchImpl = async (url, options = {}) => {
-    const path = new URL(url).pathname;
-    if (options.method === 'POST' && path === '/v1/responses') {
-      const body = JSON.parse(options.body);
-      if (failCreate) return failCreate(body);
-      if (rejectWindow && body.background_options) {
-        return { ok: false, status: 400, json: async () => ({ error: { message: 'completion_window unsupported', param: 'background_options.completion_window' } }) };
-      }
-      const id = `resp_${created.length + 1}`;
-      created.push({ id, body });
-      states.set(id, { status: 'queued' });
-      return ok({ id, status: 'queued' });
-    }
-    const cancel = path.match(/^\/v1\/responses\/([^/]+)\/cancel$/);
-    if (cancel) {
-      cancelled.push(cancel[1]);
-      return ok({ id: cancel[1], status: 'cancelled' });
-    }
-    const retrieve = path.match(/^\/v1\/responses\/([^/]+)$/);
-    if (retrieve) return ok({ id: retrieve[1], model: 'gpt-6.2-astra', ...states.get(retrieve[1]) });
-    throw new Error(`Unexpected request ${options.method || 'GET'} ${url}`);
-  };
-  const finish = (id, status = 'completed', extra = {}) => states.set(id, {
-    status,
-    output: status === 'completed' ? [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: ANALYSIS_TEXT }] }] : [],
-    usage: { input_tokens: 4000, output_tokens: 2500, output_tokens_details: { reasoning_tokens: 1500 } },
-    ...extra,
-  });
-  const idFor = ods => created.filter(item => item.body.metadata.ods_code === ods).at(-1)?.id;
-  return { fetchImpl, created, cancelled, finish, idFor, setFailCreate: fn => { failCreate = fn; } };
-}
-
-function harness({
-  initial = seed(),
-  latest = { id: '2026-10', label: MONTH },
-  env = {},
-  openai = fakeOpenAI(),
-  loadNews = async () => [],
-} = {}) {
-  const db = createFakeFirestore(initial);
+/** A scheduler with everything outside the database replaced, and what it did. */
+function start({ openai = fakeOpenAI(), latest = { id: '2026-10', label: MONTH }, popularPractices = async () => [], env = {}, send } = {}) {
   const sent = [];
-  let clock = START;
-  let contextLoads = 0;
-  const archiveLoads = [];
+  const loads = [];
+  const recorded = [];
   const scheduler = createCaipScheduler({
-    getDb: () => db,
     env: { OPENAI_KEY: 'sk-test', OPENAI_MODEL: 'gpt-6.2-astra', OPENAI_REASONING_EFFORT: 'high', ...env },
-    now: () => clock,
     fetchImpl: openai.fetchImpl,
-    send: async (message) => { sent.push(message); return { id: `email-${sent.length}` }; },
-    // The current month feeds prompts; earlier months only work out figures for archived analyses.
-    loadContext: async ({ month, includeHistory }) => {
-      if (month !== MONTH) {
-        archiveLoads.push({ month, includeHistory });
-        return { ...context(), month, monthId: '2026-09' };
-      }
-      contextLoads += 1;
-      return context();
-    },
-    loadNews,
-    loadLatestMonth: async () => latest,
+    send: async (message) => { await send?.(message); sent.push(message); },
     appUrl: 'https://caip.app',
-    logger: { error() {}, info() {} },
+    loadContext: (options) => { loads.push(options.month); return loadContext(options); },
+    loadLatestMonth: async () => latest,
+    usage: { popularPractices, recordAnalysis: async (_, details) => { recorded.push(details); } },
     emailGapMs: 0,
   });
-  return {
-    db,
-    sent,
-    scheduler,
-    openai,
-    tick: (ms = 15 * 60_000) => { clock += ms; },
-    contextLoads: () => contextLoads,
-    archiveLoads,
-  };
+  return { ...scheduler, openai, sent, loads, recorded, latest };
 }
 
-const jobs = (h, runId) => Object.fromEntries(h.db.list(`caipScheduleRuns/${runId}/jobs`).map(job => [job.id, job]));
+const theRun = async () => (await runsInFull(db))[0];
+const jobs = async (id) => Object.fromEntries((await jobsInFull(db, id ?? (await theRun()).id)).map((job) => [job.odsCode, job]));
+const statuses = async () => Object.fromEntries(Object.entries(await jobs()).map(([code, job]) => [code, job.status]));
+const addresses = (messages) => messages.map((message) => message.to).sort();
+const toSubscribers = ({ sent }) => sent.filter((message) => message.to !== ADMINISTRATOR);
 
-test('confirming a data refresh clears cached analyses and queues one job per scheduled practice', async () => {
-  const h = harness();
-  const run = await h.scheduler.startRun({ month: MONTH, triggeredBy: 'admin@nhs.net' });
+test('confirming a month archives the old analyses and queues one job for each practice people follow', async () => {
+  await save('A00001', LAST_MONTH, { analysis: 'september' });
+  await save('C00003', LAST_MONTH, { evidence: [] });
+  await save('B00002', MONTH);
+  await db.query("INSERT INTO app.analyses (ods_code, practice_name, analysis, source) VALUES ('D00005', 'No month', 'text', 'dashboard')");
+  const h = start();
+  const run = await h.startRun({ month: MONTH });
 
-  assert.equal(run.month, MONTH);
-  assert.equal(run.status, 'running');
-  assert.equal(run.deletedAnalyses, 3);
-  assert.equal(run.practiceCount, 2, 'A81002 has two subscribers but is analysed once');
-  assert.equal(run.subscriberCount, 3);
-  assert.equal(run.model, 'gpt-6.2-astra');
-  assert.equal(run.completionWindow, '8h');
-  assert.deepEqual(h.db.list('caip-analyses'), []);
-  assert.deepEqual(Object.keys(jobs(h, run.runId)).sort(), ['A81002', 'B82005']);
-  assert.equal(h.db.get('caipScheduleState/current').runId, run.runId);
+  assert.deepEqual(
+    [run.month, run.status, run.practiceCount, run.popularCount, run.archivedAnalyses, run.model, run.reasoningEffort, run.completionWindow],
+    [MONTH, 'running', 2, 0, 2, 'gpt-6.2-astra', 'high', '8h'],
+  );
+  assert.deepEqual(await statuses(), { A00001: 'queued', B00002: 'queued' });
+  assert.deepEqual((await listAnalyses(db)).map((item) => item.odsCode), ['B00002'], 'one already written from this month’s data stays');
+
+  const kept = await archivedAnalysis(db, 'A00001', LAST_MONTH);
+  assert.deepEqual([kept.analysis, kept.evidence], ['september', FIGURES]);
+  assert.ok((await archivedAnalysis(db, 'C00003', LAST_MONTH)).evidence.length > 2, 'missing figures are worked out first');
+  assert.deepEqual(h.loads, [LAST_MONTH]);
+  assert.deepEqual((await analysesFor('A00001', MONTH)).previous.analysis, 'september', 'pages offer last month’s at once');
+  assert.equal(await isRunInProgress(), true);
 });
 
-test('last month’s analyses are archived with the figures they were written from', async () => {
-  const kept = [{ key: 'dnaPct', value: 6.5, percentile: 80 }];
-  const h = harness({
-    initial: seed({
-      'caip-analyses/B82005_entire_timeframe': {
-        odsCode: 'B82005', practiceName: 'RIVERSIDE SURGERY', month: 'September 2026', analysis: 'scheduled', evidence: kept, source: 'scheduled',
-      },
-      'caip-analyses/broken': { month: 'September 2026', analysis: 'no code' },
-    }),
-  });
-  const run = await h.scheduler.startRun({ month: MONTH });
+test('the whole run: write in the background, save, email each subscriber once, then finish', async () => {
+  const h = start();
+  await h.startRun({ month: MONTH });
+  const first = await h.advance();
+  assert.deepEqual([first.submitted, first.completed, first.emailed, first.idle], [2, 0, 0, false]);
+  const request = h.openai.created.find(({ body }) => body.metadata.ods_code === 'A00001').body;
+  assert.equal(request.background, true);
+  assert.deepEqual(request.background_options, { completion_window: '8h' });
+  assert.deepEqual([request.service_tier, request.model, request.reasoning], ['default', 'gpt-6.2-astra', { effort: 'high' }]);
+  assert.match(request.instructions, /expert UK GP primary care demand and capacity analyst/);
+  assert.match(request.input, /Practice name: A00001 SURGERY/);
+  assert.match(request.input, /Practice list size: 7,001/);
+  assert.deepEqual(await statuses(), { A00001: 'submitted', B00002: 'submitted' });
 
-  assert.equal(run.archivedAnalyses, 3);
-  assert.equal(run.deletedAnalyses, 4, 'everything leaves the cache, even what cannot be archived');
-  assert.deepEqual(h.db.list('caip-analyses'), []);
-  assert.deepEqual(h.db.list('caip-analysis-history').map(doc => doc.id).sort(), ['A81002_2026-09', 'B82005_2026-09', 'C83001_2026-09']);
+  assert.equal((await h.advance()).completed, 0);
+  assert.equal(h.openai.created.length, 2, 'never asked for again while OpenAI is working');
 
-  const archived = h.db.get('caip-analysis-history/A81002_2026-09');
-  assert.equal(archived.analysis, 'old');
-  assert.equal(archived.month, 'September 2026');
-  assert.equal(archived.source, 'dashboard');
-  assert.equal(archived.archivedByRun, run.runId);
-  assert.ok(archived.evidence.length > 0, 'figures are worked out for analyses saved without them');
-  assert.ok(archived.evidence.every(entry => Object.keys(entry).sort().join() === 'key,percentile,value'));
-  assert.deepEqual(h.db.get('caip-analysis-history/B82005_2026-09').evidence, kept, 'saved figures are kept as they were');
-  assert.deepEqual(h.archiveLoads, [{ month: 'September 2026', includeHistory: false }]);
+  h.openai.finish('A00001');
+  const second = await h.advance();
+  assert.deepEqual([second.completed, second.emailed], [1, 2]);
+  const saved = await savedAnalysis(db, 'A00001');
+  assert.deepEqual(
+    [saved.analysis, saved.month, saved.promptVersion, saved.source, saved.model, saved.practiceName],
+    [ANALYSIS_TEXT, MONTH, PROMPT_VERSION, 'scheduled', 'gpt-6.2-astra', 'A00001 SURGERY'],
+  );
+  assert.ok(saved.evidence.length > 10);
+  assert.equal((await analysesFor('A00001', MONTH)).saved.analysis, ANALYSIS_TEXT, 'the page shows it');
+  assert.deepEqual(h.recorded, [{
+    odsCode: 'A00001', practiceName: 'A00001 SURGERY', pcnName: 'EXAMPLE PCN', icbName: 'Example ICB', month: MONTH,
+    scope: 'entire_timeframe', promptVersion: PROMPT_VERSION, source: 'scheduled',
+  }], 'it is counted once');
+
+  assert.deepEqual(addresses(h.sent), ['jo@nhs.net', 'sam@nhs.net']);
+  const [email] = h.sent;
+  assert.equal(email.subject, 'Your October 2026 CAIP Analysis: A00001 SURGERY (A00001)');
+  assert.match(email.headers['List-Unsubscribe'], /^<https:\/\/caip\.app\/api\/caip-schedule\?unsubscribe=[a-f0-9]{48}>$/);
+  assert.equal(email.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
+  assert.match(email.html, /Your monthly analysis/);
+  assert.match(email.html, /Stop these monthly emails/);
+  assert.deepEqual([await statuses(), (await theRun()).status], [{ A00001: 'completed', B00002: 'submitted' }, 'running']);
+
+  h.openai.finish('B00002');
+  await h.advance();
+  assert.deepEqual(h.sent.slice(2).map((message) => message.to), ['pat@nhs.net', ADMINISTRATOR]);
+  assert.match(h.sent.at(-1).subject, /Monthly CAIP run October 2026: 2\/2 completed/);
+  assert.match(h.sent.at(-1).html, /8,000 \/ 5,000/);
+
+  const run = await theRun();
+  assert.equal(run.status, 'completed');
+  assert.deepEqual(
+    [run.counts, run.emailsSent, run.emailsFailed, run.inputTokens, run.outputTokens],
+    [{ completed: 2 }, 3, 0, 8000, 5000],
+  );
+  assert.deepEqual(h.loads, [MONTH], 'the national data is loaded only when there is something to send');
+
+  assert.equal((await h.advance()).idle, true);
+  assert.equal(h.sent.length, 4, 'nobody is emailed twice');
 });
 
-test('a run leaves analyses already written from the new month’s data in the cache', async () => {
-  const h = harness({
-    initial: seed({
-      'caip-analyses/C83001_entire_timeframe': {
-        odsCode: 'C83001', practiceName: 'HILLTOP PRACTICE', month: MONTH, analysis: 'october', generatedAt: new Date(START - 3_600_000),
-      },
-    }),
-  });
-  const run = await h.scheduler.startRun({ month: MONTH });
+test('the timer does not wake the database when no run is going', async () => {
+  assert.equal(await isRunInProgress(), false);
+  assert.equal(await statementsDuring(db, isRunInProgress), 0);
 
-  assert.equal(run.archivedAnalyses, 2);
-  assert.deepEqual(h.db.list('caip-analyses').map(doc => doc.id), ['C83001_entire_timeframe']);
-  assert.deepEqual(h.db.list('caip-analysis-history').map(doc => doc.id).sort(), ['A81002_2026-09', 'B82005_2026-09']);
+  const h = start();
+  await h.startRun({ month: MONTH });
+  assert.equal(await statementsDuring(db, async () => assert.equal(await isRunInProgress(), true)), 0);
+  await h.advance();
+  h.openai.finish('A00001');
+  h.openai.finish('B00002');
+  await h.advance();
+  assert.equal(await statementsDuring(db, async () => assert.equal(await isRunInProgress(), false)), 0);
 });
 
-test('an administrator can archive or delete one month of cached analyses and leave the rest', async () => {
-  const october = (odsCode, practiceName) => ({
-    odsCode, practiceName, month: MONTH, analysis: 'october', generatedAt: new Date(START - 3_600_000), source: 'dashboard',
-  });
-  const h = harness({
-    initial: seed({
-      'caip-analyses/A81002_entire_timeframe': october('A81002', 'QUEENS PARK MEDICAL CENTRE'),
-      'caip-analyses/A81002_August_2026': { odsCode: 'A81002', month: 'August 2026', analysis: 'august' },
-      'caip-analyses/legacy': { odsCode: 'D84001', analysis: 'no month' },
-    }),
-  });
+test('a run refuses data that is not live yet, and a month is only run again on purpose', async () => {
+  await save('A00001', LAST_MONTH);
+  const early = start({ latest: { id: '2026-09', label: LAST_MONTH } });
+  await assert.rejects(early.startRun({ month: MONTH }), { status: 409, message: /newest data is September 2026, not October 2026/ });
+  assert.equal((await listAnalyses(db)).length, 1, 'nothing is archived when the month does not match');
+  await assert.rejects(start({ env: { OPENAI_KEY: '' } }).startRun({ month: MONTH }), { status: 503 });
 
-  const before = await h.scheduler.summariseCachedMonths();
-  assert.equal(before.latestDataMonth, MONTH);
-  assert.equal(before.total, 5);
-  assert.deepEqual(before.months.map(group => [group.month, group.count, group.archived]), [
-    [MONTH, 1, 0],
-    ['September 2026', 2, 0],
-    ['August 2026', 1, 0],
-    ['', 1, null],
-  ]);
-  assert.deepEqual(before.comparison, { month: 'September 2026', archived: 0 });
+  const h = start();
+  const first = await h.startRun({ month: MONTH });
+  await h.advance();
+  await assert.rejects(h.startRun({ month: MONTH }), { status: 409, message: /already been started \(running\)/ });
 
-  const archived = await h.scheduler.archiveCachedMonth({ month: 'September 2026', by: 'admin@nhs.net' });
-  assert.deepEqual(archived, { month: 'September 2026', archived: 2, cleared: 2 });
-  assert.deepEqual(h.db.list('caip-analysis-history').map(doc => doc.id).sort(), ['B82005_2026-09', 'C83001_2026-09']);
-  const history = h.db.get('caip-analysis-history/B82005_2026-09');
-  assert.equal(history.archivedBy, 'admin@nhs.net');
-  assert.equal(history.archivedByRun, null);
-  assert.ok(history.evidence.length > 0, 'figures are worked out from September’s data');
-  assert.deepEqual(h.archiveLoads, [{ month: 'September 2026', includeHistory: false }]);
-
-  const deleted = await h.scheduler.deleteCachedMonth({ month: 'August 2026' });
-  assert.deepEqual(deleted, { month: 'August 2026', deleted: 1 });
-  assert.deepEqual(await h.scheduler.deleteCachedMonth({ month: '' }), { month: '', deleted: 1 });
-  assert.deepEqual(h.db.list('caip-analyses').map(doc => doc.id), ['A81002_entire_timeframe'], 'October is untouched');
-
-  const after = await h.scheduler.summariseCachedMonths();
-  assert.deepEqual(after.months.map(group => [group.month, group.count]), [[MONTH, 1]]);
-  assert.deepEqual(after.comparison, { month: 'September 2026', archived: 2 });
-
-  await assert.rejects(() => h.scheduler.archiveCachedMonth({ month: '' }), { code: 'invalid-month' });
-  await assert.rejects(() => h.scheduler.deleteCachedMonth({ month: 'Smarch 2026' }), { code: 'invalid-month' });
+  const second = await h.startRun({ month: MONTH, force: true });
+  assert.notEqual(second.id, first.id);
+  assert.equal((await runsInFull(db, { id: first.id }))[0].status, 'superseded');
+  assert.deepEqual(h.openai.cancelled.sort(), ['resp_1', 'resp_2']);
 });
 
-test('the most viewed practices can be prepared in advance without emailing anyone', async () => {
-  const recent = new Date(START - 5 * 86_400_000);
-  const h = harness({
-    initial: seed({
-      'practiceUsage/A81002': { odsCode: 'A81002', gpName: 'QUEENS PARK MEDICAL CENTRE', count: 90, lastUsed: recent },
-      'practiceUsage/Z99999': { odsCode: 'Z99999', gpName: 'NOT OPENED LATELY', count: 500, lastUsed: new Date(START - 200 * 86_400_000) },
-      'practiceUsage/C83001': { odsCode: 'C83001', gpName: 'HILLTOP PRACTICE', count: 40, lastUsed: recent },
-      'practiceUsage/D84000': { odsCode: 'D84000', gpName: 'QUIET SURGERY', count: 2, lastUsed: recent },
-    }),
-  });
-
-  const overview = await h.scheduler.getOverview();
-  assert.deepEqual(overview.popularPractices.map(item => item.odsCode), ['A81002', 'C83001', 'D84000']);
-
-  const run = await h.scheduler.startRun({ month: MONTH, popularCount: 2 });
-  assert.equal(run.popularRequested, 2);
-  assert.equal(run.popularPracticeCount, 1, 'A81002 is already scheduled, so only C83001 is added');
-  assert.equal(run.scheduledPracticeCount, 2);
-  assert.equal(run.practiceCount, 3);
-  const queued = jobs(h, run.runId);
-  assert.equal(queued.C83001.reason, 'popular');
-  assert.equal(queued.A81002.reason, 'scheduled');
-
-  await h.scheduler.advance();
-  ['A81002', 'B82005', 'C83001'].forEach(ods => h.openai.finish(h.openai.idFor(ods)));
-  h.tick();
-  await h.scheduler.advance();
-
-  assert.equal(h.db.get('caip-analyses/C83001_entire_timeframe').analysis, ANALYSIS_TEXT, 'ready on the dashboard');
-  assert.equal(jobs(h, run.runId).C83001.status, 'completed');
-  assert.deepEqual(h.sent.filter(message => !message.subject.startsWith('[CAIP.app]')).map(message => message.to).sort(), ['jo@nhs.net', 'pat@nhs.net', 'sam@nhs.net']);
+test('two administrators who start a run at the same moment start one', async () => {
+  const h = start();
+  const results = await Promise.allSettled([h.startRun({ month: MONTH }), h.startRun({ month: MONTH })]);
+  assert.deepEqual(results.map((result) => result.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal(results.find((result) => result.status === 'rejected').reason.status, 409);
+  assert.equal((await runsInFull(db, { limit: 5 })).length, 1);
 });
 
-test('monthly emails show what changed since last month and carry CAIP.app news', async () => {
-  const h = harness({
-    initial: seed({
-      'caip-analyses/A81002_entire_timeframe': {
-        odsCode: 'A81002', practiceName: 'QUEENS PARK MEDICAL CENTRE', month: 'September 2026', analysis: 'old',
-        evidence: [{ key: 'dnaPct', value: 9.25, percentile: 99 }, { key: 'sameDayPct', value: 20, percentile: 1 }],
-      },
-    }),
-    loadNews: async () => [
-      { headline: 'PCN analyses are here', body: 'Open any PCN to generate one.' },
-      { headline: 'Second item', body: '' },
-    ],
-  });
-  await h.scheduler.startRun({ month: MONTH });
-  await h.scheduler.advance();
-  h.openai.finish(h.openai.idFor('A81002'));
-  h.tick();
-  await h.scheduler.advance();
+test('the most-viewed practices are prepared without emailing anyone', async () => {
+  const asked = [];
+  const popularPractices = async (_, options) => {
+    asked.push(options);
+    return [
+      { odsCode: 'A00001', practiceName: 'A00001 SURGERY', views: 90 },
+      { odsCode: 'C00003', practiceName: 'C00003 SURGERY', views: 40 },
+      { odsCode: 'not a code', practiceName: 'Odd', views: 5 },
+    ];
+  };
+  const h = start({ popularPractices });
+  const run = await h.startRun({ month: MONTH, popularCount: 2 });
+  assert.equal(asked[0].limit, 2);
+  assert.equal(Math.round((Date.now() - asked[0].since) / 86_400_000), 60);
+  assert.deepEqual([run.popularRequested, run.popularCount, run.practiceCount], [2, 1, 3], 'A00001 is followed already');
+  assert.equal((await jobs()).C00003.reason, 'popular');
 
-  const email = h.sent.find(message => message.to === 'jo@nhs.net');
+  await h.advance();
+  assert.equal(h.openai.asked().at(-1), 'C00003', 'practices people are waiting for go first');
+  ['A00001', 'B00002', 'C00003'].forEach((code) => h.openai.finish(code));
+  await h.advance();
+  assert.equal((await savedAnalysis(db, 'C00003')).analysis, ANALYSIS_TEXT);
+  assert.equal((await theRun()).status, 'completed');
+  assert.deepEqual(addresses(toSubscribers(h)), ['jo@nhs.net', 'pat@nhs.net', 'sam@nhs.net']);
+});
+
+test('the emails show what has changed since last month', async () => {
+  await save('A00001', LAST_MONTH);
+  const h = start();
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  h.openai.finish('A00001');
+  await h.advance();
+  const email = h.sent.find((message) => message.to === 'jo@nhs.net');
   assert.match(email.html, /What changed since September 2026/);
   assert.match(email.html, /Did not attend \(DNA\) rate/);
   assert.match(email.html, /9\.25%/);
   assert.match(email.html, /99th &rarr;/);
   assert.match(email.text, /WHAT CHANGED SINCE SEPTEMBER 2026/);
-  assert.match(email.html, /CAIP\.app news/);
-  assert.match(email.html, /PCN analyses are here/);
-  assert.match(email.text, /PCN analyses are here\nOpen any PCN to generate one\./);
 });
 
-test('a PCN can be scheduled: its pooled analysis is generated once and emailed', async () => {
-  const h = harness({
-    initial: {
-      'caipScheduleSubscriptions/p1': sub('lead@nhs.net', 'PCN-U00001', { practiceName: 'EXAMPLE PCN' }),
-      'caipSchedules/PCN-U00001': { odsCode: 'PCN-U00001', practiceName: 'EXAMPLE PCN', active: true, activeSubscribers: 1 },
-    },
-  });
-  const run = await h.scheduler.startRun({ month: MONTH });
-  assert.equal(jobs(h, run.runId)['PCN-U00001'].entityType, 'pcn');
+test('a PCN’s analysis is written once from all its practices and emailed', async () => {
+  await clearAnalyses(db);
+  await subscribe(db, 'lead@nhs.net', 'PCN-U00001', { practiceName: 'EXAMPLE PCN' });
+  const h = start();
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  const { input } = h.openai.created[0].body;
+  assert.match(input, /PCN CONTEXT/);
+  assert.match(input, /Member practices: 2/);
+  assert.match(input, /A00001 SURGERY \(A00001\): list size 7,001/);
+  assert.doesNotMatch(input, /Practice name:/);
 
-  await h.scheduler.advance();
-  const request = h.openai.created[0].body;
-  assert.match(request.input, /PCN CONTEXT/);
-  assert.match(request.input, /PCN name: Example PCN/);
-  assert.match(request.input, /Member practices: 3/);
-  assert.match(request.input, /QUEENS PARK MEDICAL CENTRE \(A81002\): list size 18,000/);
-  assert.doesNotMatch(request.input, /Practice name:/);
-
-  h.openai.finish(h.openai.idFor('PCN-U00001'));
-  h.tick();
-  await h.scheduler.advance();
-  const saved = h.db.get('caip-analyses/PCN-U00001_entire_timeframe');
+  h.openai.finish('PCN-U00001');
+  await h.advance();
+  const saved = await savedAnalysis(db, 'PCN-U00001');
   assert.equal(saved.analysis, ANALYSIS_TEXT);
-  assert.ok(saved.evidence.length > 0, 'figures are kept for next month’s comparison');
-  const email = h.sent.find(message => message.to === 'lead@nhs.net');
-  assert.match(email.subject, /CAIP Analysis: Example PCN \(PCN-U00001\)/);
+  assert.ok(saved.evidence.length > 0, 'the figures are kept for next month’s comparison');
+  const email = h.sent.find((message) => message.to === 'lead@nhs.net');
+  assert.match(email.subject, /CAIP Analysis: EXAMPLE PCN \(PCN-U00001\)/i);
   assert.match(email.html, /Open this PCN in CAIP Analytics/);
   assert.match(email.html, /\?practice=PCN-U00001/);
 });
 
-test('the whole run: submit in background mode, save each analysis, email every subscriber once, then finish', async () => {
-  const h = harness();
-  const run = await h.scheduler.startRun({ month: MONTH, triggeredBy: 'admin@nhs.net' });
+test('an analysis the practice already generated this month is sent rather than paid for again', async () => {
+  await save('A00001', MONTH, { analysis: ANALYSIS_TEXT, evidence: [] });
+  await save('B00002', MONTH, { promptVersion: '1.0' });
+  const h = start();
+  await h.startRun({ month: MONTH });
+  const progress = await h.advance();
+  assert.deepEqual([progress.reused, progress.submitted, progress.emailed], [1, 1, 2]);
+  assert.deepEqual(h.openai.asked(), ['B00002'], 'one from an older prompt is written again');
+  assert.equal((await jobs()).A00001.reused, true);
+  assert.equal(h.recorded.length, 0, 'it was counted when it was written');
+  assert.deepEqual(addresses(h.sent), ['jo@nhs.net', 'sam@nhs.net']);
+  assert.ok((await savedAnalysis(db, 'A00001')).evidence.length > 0, 'the email carries this month’s figures');
 
-  const first = await h.scheduler.advance();
-  assert.equal(first.submitted, 2);
-  assert.equal(h.openai.created.length, 2);
-  const request = h.openai.created.find(item => item.body.metadata.ods_code === 'A81002').body;
-  assert.equal(request.background, true);
-  assert.deepEqual(request.background_options, { completion_window: '8h' });
-  assert.equal(request.service_tier, 'default');
-  assert.equal(request.model, 'gpt-6.2-astra');
-  assert.match(request.instructions, /expert UK GP primary care demand and capacity analyst/);
-  assert.match(request.input, /Practice name: QUEENS PARK MEDICAL CENTRE/);
-  assert.match(request.input, /Practice list size: 18,000/);
-  assert.equal(jobs(h, run.runId).A81002.status, 'submitted');
-  assert.equal(h.sent.length, 0);
-
-  // Nothing finished yet: the tick only polls.
-  h.tick();
-  const waiting = await h.scheduler.advance();
-  assert.equal(waiting.completed, 0);
-  assert.equal(h.openai.created.length, 2, 'never resubmitted while OpenAI is still working');
-
-  h.openai.finish(h.openai.idFor('A81002'));
-  h.tick();
-  const second = await h.scheduler.advance();
-  assert.equal(second.completed, 1);
-  assert.equal(second.notified, 2);
-
-  const saved = h.db.get('caip-analyses/A81002_entire_timeframe');
-  assert.equal(saved.analysis, ANALYSIS_TEXT);
-  assert.equal(saved.month, MONTH);
-  assert.equal(saved.cacheKey, 'entire_timeframe');
-  assert.equal(saved.scope, 'entire_timeframe');
-  assert.equal(saved.promptVersion, PROMPT_VERSION);
-  assert.equal(saved.source, 'scheduled');
-  assert.equal(h.db.get('usageStatsV3/global').totalAnalyses, 11);
-  assert.equal(h.db.list('analysisEvents').length, 1);
-  assert.equal(h.db.get('caipSchedules/A81002').lastRunMonth, MONTH);
-
-  assert.deepEqual(h.sent.map(message => message.to).sort(), ['jo@nhs.net', 'sam@nhs.net']);
-  const email = h.sent[0];
-  assert.equal(email.subject, 'Your October 2026 CAIP Analysis: QUEENS PARK MEDICAL CENTRE (A81002)');
-  assert.match(email.headers['List-Unsubscribe'], /^<https:\/\/caip\.app\/api\/caip-schedule\?unsubscribe=[a-z0-9]+>$/);
-  assert.equal(email.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
-  assert.match(email.html, /Your monthly analysis/);
-  assert.match(email.html, /Stop these monthly emails/);
-  assert.equal(jobs(h, run.runId).A81002.status, 'completed');
-  assert.equal(h.db.get(`caipScheduleRuns/${run.runId}`).status, 'running');
-
-  h.openai.finish(h.openai.idFor('B82005'));
-  h.tick();
-  await h.scheduler.advance();
-  assert.deepEqual(h.sent.slice(2).map(message => message.to), ['pat@nhs.net', 'jason.gomez@nhs.net']);
-  assert.match(h.sent.at(-1).subject, /Monthly CAIP run October 2026: 2\/2 completed/);
-
-  const finished = h.db.get(`caipScheduleRuns/${run.runId}`);
-  assert.equal(finished.status, 'completed');
-  assert.equal(finished.counts.completed, 2);
-  assert.equal(finished.emailsSent, 3);
-  assert.equal(finished.usage.outputTokens, 5000);
-  assert.equal(h.contextLoads(), 1, 'national data is loaded only when there is something to submit');
-
-  h.tick();
-  assert.deepEqual(await h.scheduler.advance(), { idle: true });
-  assert.equal(h.sent.length, 4, 'nobody is emailed twice');
+  const again = await h.startRun({ month: MONTH, force: true });
+  await h.advance();
+  assert.equal(again.forced, true);
+  assert.deepEqual(h.openai.asked().slice(1).sort(), ['A00001', 'B00002'], 'Run again writes every one afresh');
+  h.openai.finish('A00001');
+  await h.advance();
+  assert.deepEqual(addresses(h.sent), ['jo@nhs.net', 'jo@nhs.net', 'sam@nhs.net', 'sam@nhs.net'], 'and sends it again');
 });
 
-test('the run refuses data that is not live yet, and a second run for the same month needs confirming', async () => {
-  const h = harness({ latest: { id: '2026-09', label: 'September 2026' } });
-  await assert.rejects(h.scheduler.startRun({ month: MONTH }), error => error.status === 409 && error.code === 'month-mismatch');
-  assert.equal(h.db.list('caip-analyses').length, 3, 'nothing is deleted when the month does not match');
+test('a run that replaces a cancelled one does not email anyone the same month twice', async () => {
+  const h = start();
+  const first = await h.startRun({ month: MONTH });
+  await h.advance();
+  h.openai.finish('A00001');
+  await h.advance();
+  assert.deepEqual(addresses(h.sent), ['jo@nhs.net', 'sam@nhs.net']);
+  assert.deepEqual(await h.cancelRun(first.id, { by: null }), { month: MONTH, cancelledJobs: 1 });
 
-  const live = harness();
-  const first = await live.scheduler.startRun({ month: MONTH });
-  await live.scheduler.advance();
-  await assert.rejects(live.scheduler.startRun({ month: MONTH }), error => error.code === 'run-exists');
-
-  const second = await live.scheduler.startRun({ month: MONTH, force: true });
-  assert.notEqual(second.runId, first.runId);
-  assert.equal(live.db.get(`caipScheduleRuns/${first.runId}`).status, 'superseded');
-  assert.deepEqual(live.openai.cancelled.sort(), ['resp_1', 'resp_2']);
-  assert.equal(live.db.get('caipScheduleState/current').runId, second.runId);
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  h.openai.finish('B00002');
+  await h.advance();
+  assert.equal((await theRun()).status, 'completed');
+  assert.deepEqual(addresses(toSubscribers(h)), ['jo@nhs.net', 'pat@nhs.net', 'sam@nhs.net']);
 });
 
-test('an analysis generated on the dashboard after the refresh is emailed instead of paying for another', async () => {
-  const h = harness();
-  const run = await h.scheduler.startRun({ month: MONTH });
-  h.tick(60_000);
-  h.db.store.set('caip-analyses/A81002_entire_timeframe', {
-    odsCode: 'A81002',
-    practiceName: 'QUEENS PARK MEDICAL CENTRE',
-    month: MONTH,
-    cacheKey: 'entire_timeframe',
-    analysis: ANALYSIS_TEXT,
-    generatedAt: new Date(START + 60_000),
-    promptVersion: PROMPT_VERSION,
-  });
-
-  const result = await h.scheduler.advance();
-  assert.equal(result.reused, 1);
-  assert.deepEqual(h.openai.created.map(item => item.body.metadata.ods_code), ['B82005']);
-  assert.deepEqual(h.sent.map(message => message.to).sort(), ['jo@nhs.net', 'sam@nhs.net']);
-  assert.equal(jobs(h, run.runId).A81002.reused, true);
+test('a practice that is no longer in the data is skipped, with the reason', async () => {
+  await subscribe(db, 'closed@nhs.net', 'Z99999');
+  await subscribe(db, 'gone@nhs.net', 'PCN-U99999');
+  const h = start();
+  await h.startRun({ month: MONTH });
+  assert.equal((await h.advance()).skipped, 2);
+  const { Z99999, 'PCN-U99999': pcn } = await jobs();
+  assert.match(Z99999.error, /^Z99999 is not in the October 2026 appointment data/);
+  assert.match(pcn.error, /has no member practices in the October 2026/);
 });
 
-test('an analysis a practice generated before the run is sent rather than paid for again; Run again regenerates it', async () => {
-  const generated = {
-    odsCode: 'A81002',
-    practiceName: 'QUEENS PARK MEDICAL CENTRE',
-    month: MONTH,
-    cacheKey: 'entire_timeframe',
-    analysis: ANALYSIS_TEXT,
-    generatedAt: new Date(START - 86_400_000),
-    promptVersion: PROMPT_VERSION,
-  };
-  const h = harness({ initial: seed({ 'caip-analyses/A81002_entire_timeframe': generated }) });
-  const run = await h.scheduler.startRun({ month: MONTH });
-  const result = await h.scheduler.advance();
-  assert.equal(result.reused, 1);
-  assert.deepEqual(h.openai.created.map(item => item.body.metadata.ods_code), ['B82005']);
-  assert.ok(jobs(h, run.runId).A81002.evidence.length > 0, 'the email carries this month’s figures');
-  assert.deepEqual(h.sent.map(message => message.to).sort(), ['jo@nhs.net', 'sam@nhs.net']);
+test('a generation that fails is tried once more, then reported to the administrator', async () => {
+  const h = start();
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  h.openai.finish('B00002');
+  h.openai.finish('A00001', { status: 'failed', error: { message: 'server_error' } });
+  await h.advance();
+  assert.equal((await jobs()).A00001.status, 'queued');
+  await h.advance();
+  assert.equal((await jobs()).A00001.status, 'submitted');
+  assert.deepEqual(h.openai.asked().filter((code) => code === 'A00001').length, 2);
 
-  h.tick();
-  const again = await h.scheduler.startRun({ month: MONTH, force: true });
-  await h.scheduler.advance();
-  assert.equal(h.db.get(`caipScheduleRuns/${again.runId}`).force, true);
-  assert.deepEqual(h.openai.created.slice(1).map(item => item.body.metadata.ods_code).sort(), ['A81002', 'B82005']);
-});
-
-test('subscribing after generating this month’s analysis emails it now, and the run does not send it again', async () => {
-  const h = harness({
-    initial: seed({
-      'caip-analyses/A81002_entire_timeframe': {
-        odsCode: 'A81002', practiceName: 'QUEENS PARK MEDICAL CENTRE', month: MONTH, analysis: ANALYSIS_TEXT,
-        generatedAt: new Date(START - 3_600_000), promptVersion: PROMPT_VERSION,
-      },
-    }),
-  });
-
-  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'A81002', subscriptionId: 's1' }), 'sent-now');
-  assert.equal(h.sent.length, 1);
-  assert.equal(h.sent[0].to, 'jo@nhs.net');
-  assert.match(h.sent[0].html, /QUEENS PARK MEDICAL CENTRE/);
-  assert.equal(h.db.get('caipScheduleSubscriptions/s1').lastEmailedMonth, MONTH);
-  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'B82005', subscriptionId: 's3' }), 'next-release', 'B82005 only has September’s');
-
-  await h.scheduler.startRun({ month: MONTH });
-  await h.scheduler.advance();
-  assert.deepEqual(h.sent.map(message => message.to), ['jo@nhs.net', 'sam@nhs.net'], 'sam gets it from the run; jo is not sent it twice');
-});
-
-test('a subscriber does not join last month’s run once newer data is live', async () => {
-  const latest = { id: '2026-10', label: MONTH };
-  const h = harness({ latest });
-  const run = await h.scheduler.startRun({ month: MONTH });
-  h.db.store.set('caipSchedules/C83001', { odsCode: 'C83001', practiceName: 'HILLTOP PRACTICE', active: true, activeSubscribers: 1 });
-  latest.id = '2026-11';
-  latest.label = 'November 2026';
-
-  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'C83001', subscriptionId: 's10' }), 'next-release');
-  assert.equal(jobs(h, run.runId).C83001, undefined);
-});
-
-test('a failed generation is retried once, then reported to the administrator', async () => {
-  const h = harness();
-  const run = await h.scheduler.startRun({ month: MONTH });
-  await h.scheduler.advance();
-  h.openai.finish(h.openai.idFor('B82005'));
-  h.openai.finish(h.openai.idFor('A81002'), 'failed', { error: { message: 'server_error' } });
-  h.tick();
-  await h.scheduler.advance();
-  assert.equal(jobs(h, run.runId).A81002.status, 'queued', 'queued again for the next tick');
-  assert.equal(jobs(h, run.runId).A81002.generationAttempts, 1);
-  h.tick();
-  await h.scheduler.advance();
-  assert.equal(jobs(h, run.runId).A81002.status, 'submitted');
-  assert.equal(h.openai.created.filter(item => item.body.metadata.ods_code === 'A81002').length, 2);
-
-  h.openai.finish(h.openai.idFor('A81002'), 'incomplete', { incomplete_details: { reason: 'max_output_tokens' } });
-  h.tick();
-  await h.scheduler.advance();
-  const failed = jobs(h, run.runId).A81002;
-  assert.equal(failed.status, 'failed');
-  assert.match(failed.error, /max_output_tokens/);
-  const finished = h.db.get(`caipScheduleRuns/${run.runId}`);
-  assert.equal(finished.status, 'completed');
-  assert.equal(finished.counts.failed, 1);
-  const summary = h.sent.find(message => message.to === 'jason.gomez@nhs.net');
+  h.openai.finish('A00001', { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } });
+  await h.advance();
+  const job = (await jobs()).A00001;
+  assert.equal(job.status, 'failed');
+  assert.match(job.error, /max_output_tokens/);
+  assert.deepEqual([(await theRun()).status, (await theRun()).counts], ['completed', { completed: 1, failed: 1 }]);
+  const summary = h.sent.at(-1);
+  assert.equal(summary.to, ADMINISTRATOR);
   assert.match(summary.subject, /1\/2 completed, 1 need attention/);
-  assert.match(summary.html, /QUEENS PARK MEDICAL CENTRE \(A81002\): Failed/);
+  assert.match(summary.html, /A00001 SURGERY \(A00001\): Failed/);
+  assert.equal(await savedAnalysis(db, 'A00001'), undefined);
+
+  await h.retryJob((await theRun()).id, 'A00001');
+  assert.equal(await isRunInProgress(), true, 'Try again sets the run going');
+  await h.advance();
+  h.openai.finish('A00001');
+  await h.advance();
+  assert.deepEqual([(await theRun()).status, (await theRun()).counts], ['completed', { completed: 2 }]);
+  assert.deepEqual(addresses(toSubscribers(h)), ['jo@nhs.net', 'pat@nhs.net', 'sam@nhs.net']);
+  assert.equal(h.sent.filter((message) => message.to === ADMINISTRATOR).length, 1, 'the summary is sent once');
+  await assert.rejects(h.retryJob((await theRun()).id, 'Z99999'), { status: 404 });
 });
 
-test('when OpenAI rejects the discounted window the job still runs and the fallback is recorded', async () => {
-  const h = harness({ openai: fakeOpenAI({ rejectWindow: true }), env: { OPENAI_MODEL: 'gpt-5.4' } });
-  const run = await h.scheduler.startRun({ month: MONTH });
-  await h.scheduler.advance();
-  const job = jobs(h, run.runId).A81002;
-  assert.equal(job.status, 'submitted');
-  assert.equal(job.windowFallback, true);
-  assert.equal(job.completionWindow, 'soonest');
+test('when OpenAI refuses the cheaper window the analysis is written at full price, and that is recorded', async () => {
+  const h = start({ openai: fakeOpenAI({ rejectWindow: true }) });
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  const job = (await jobs()).A00001;
+  assert.deepEqual([job.status, job.windowError], ['submitted', 'completion_window unsupported']);
+  assert.equal(h.openai.created[0].body.background_options, undefined);
 });
 
-test('a new subscriber gets the finished analysis now, or their practice joins the current run', async () => {
-  const h = harness({
-    initial: seed({
-      'caipSchedules/D84001': { odsCode: 'D84001', practiceName: 'NEW PRACTICE', active: true, activeSubscribers: 1 },
-    }),
-  });
-  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'A81002', subscriptionId: 's1' }), 'next-release', 'no run yet');
-
-  const run = await h.scheduler.startRun({ month: MONTH });
-  // D84001's schedule existed at the start, so it is part of the run already.
-  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'D84001', subscriptionId: 'x' }), 'in-progress');
-
-  await h.scheduler.advance();
-  h.openai.finish(h.openai.idFor('A81002'));
-  h.tick();
-  await h.scheduler.advance();
-  const before = h.sent.length;
-
-  h.db.store.set('caipScheduleSubscriptions/s9', sub('kim@nhs.net', 'A81002'));
-  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'A81002', subscriptionId: 's9' }), 'sent-now');
-  assert.equal(h.sent.length, before + 1);
-  assert.equal(h.sent.at(-1).to, 'kim@nhs.net');
-  assert.ok(jobs(h, run.runId).A81002.notifiedSubscriptionIds.includes('s9'));
-
-  // A practice that was not scheduled when the run started joins it.
-  h.db.store.set('caipSchedules/C83001', { odsCode: 'C83001', practiceName: 'HILLTOP PRACTICE', active: true, activeSubscribers: 1 });
-  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'C83001', subscriptionId: 's10' }), 'in-progress');
-  assert.equal(jobs(h, run.runId).C83001.status, 'queued');
-  assert.equal(h.db.get(`caipScheduleRuns/${run.runId}`).status, 'running');
+test('an OpenAI problem that affects everyone keeps every practice’s place in the queue', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const h = start();
+  await h.startRun({ month: MONTH });
+  for (const [status, message] of [[429, 'Slow down'], [401, 'Incorrect API key'], [429, 'You exceeded your current quota']]) {
+    h.openai.breakWith(() => ({ status, body: { error: { message } } }));
+    await h.advance();
+    assert.deepEqual(await statuses(), { A00001: 'queued', B00002: 'queued' });
+    assert.equal((await theRun()).lastError, message);
+  }
+  h.openai.breakWith(null);
+  assert.equal((await h.advance()).submitted, 2);
+  assert.equal((await theRun()).lastError, null);
 });
 
-test('cancelling a run cancels the OpenAI responses still in progress', async () => {
-  const h = harness();
-  const run = await h.scheduler.startRun({ month: MONTH });
-  await h.scheduler.advance();
-  const result = await h.scheduler.cancelRun(run.runId, { by: 'admin@nhs.net' });
-  assert.equal(result.cancelledJobs, 2);
-  assert.deepEqual(h.openai.cancelled.sort(), ['resp_1', 'resp_2']);
-  assert.equal(h.db.get(`caipScheduleRuns/${run.runId}`).status, 'cancelled');
-  assert.ok(Object.values(jobs(h, run.runId)).every(job => job.status === 'cancelled'));
-  assert.equal(await h.scheduler.onSubscriptionConfirmed({ odsCode: 'A81002', subscriptionId: 's1' }), 'next-release');
+test('a request OpenAI cannot handle is tried three times, and one it refuses is not', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const h = start();
+  await h.startRun({ month: MONTH });
+  h.openai.breakWith((path, { body }) => (JSON.parse(body).metadata.ods_code === 'A00001'
+    ? { status: 500, body: { error: { message: 'The server had an error' } } }
+    : { status: 400, body: { error: { message: 'Invalid prompt' } } }));
+  await h.advance();
+  assert.deepEqual(await statuses(), { A00001: 'queued', B00002: 'failed' });
+  await h.advance();
+  await h.advance();
+  assert.deepEqual(await statuses(), { A00001: 'failed', B00002: 'failed' });
+  assert.equal((await theRun()).status, 'completed');
 });
 
-test('overlapping ticks do not process the same jobs', async () => {
-  const h = harness();
-  await h.scheduler.startRun({ month: MONTH });
-  await acquireLock(h.db, 'scheduler', { holder: 'other-tick', leaseMs: 60_000, now: START });
-  assert.deepEqual(await h.scheduler.advance(), { locked: true });
+test('if the connection breaks after sending, the analysis is not asked for again by itself', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const h = start();
+  await h.startRun({ month: MONTH });
+  h.openai.breakWith(() => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_SOCKET' } }); });
+  await h.advance();
+  h.openai.breakWith(null);
+  await h.advance();
+  const { A00001 } = await jobs();
+  assert.equal(A00001.status, 'failed', 'it may have arrived, and must not be paid for twice');
+  assert.match(A00001.error, /connection to OpenAI failed: UND_ERR_SOCKET/);
   assert.equal(h.openai.created.length, 0);
 });
 
-test('practice status shows progress without personal details; the overview lists subscribers for admins', async () => {
-  const h = harness();
-  await h.scheduler.startRun({ month: MONTH });
-  await h.scheduler.advance();
+test('if the connection was never made, the queue waits for the next check', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const h = start();
+  await h.startRun({ month: MONTH });
+  h.openai.breakWith(() => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); });
+  await h.advance();
+  assert.deepEqual(await statuses(), { A00001: 'queued', B00002: 'queued' });
+  h.openai.breakWith(null);
+  assert.equal((await h.advance()).submitted, 2);
+});
 
-  const status = await h.scheduler.getPracticeStatus('A81002');
-  assert.deepEqual(status, {
-    odsCode: 'A81002',
-    scheduled: true,
-    lastAnalysisMonth: null,
-    currentRun: { month: MONTH, status: 'preparing' },
+test('an analysis that is fetched while OpenAI is down is fetched by the next check', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const h = start();
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  h.openai.finish('A00001');
+  h.openai.breakWith(() => ({ status: 503, body: {} }));
+  await h.advance();
+  assert.equal((await jobs()).A00001.status, 'submitted');
+  h.openai.breakWith(null);
+  assert.equal((await h.advance()).completed, 1);
+});
+
+test('after 30 hours an analysis is given up on, unless it finished in the meantime', async () => {
+  const h = start();
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  await db.query("UPDATE app.analysis_jobs SET submitted_at = now() - interval '31 hours' WHERE ods_code = 'A00001'");
+  await h.advance();
+  assert.deepEqual(h.openai.cancelled, ['resp_1']);
+  const job = (await jobs()).A00001;
+  assert.equal(job.status, 'queued', 'it is given one more try');
+  assert.equal(job.error, 'OpenAI did not finish within 30 hours.');
+});
+
+test('two checks at once write and send everything once', async () => {
+  const h = start();
+  await h.startRun({ month: MONTH });
+  await Promise.all([h.advance(), h.advance(), h.advance()]);
+  assert.deepEqual(h.openai.asked().sort(), ['A00001', 'B00002']);
+  h.openai.finish('A00001');
+  h.openai.finish('B00002');
+  const progress = await Promise.all([h.advance(), h.advance(), h.advance()]);
+  assert.equal(progress.reduce((sum, item) => sum + item.completed, 0), 2);
+  assert.deepEqual(addresses(h.sent), [ADMINISTRATOR, 'jo@nhs.net', 'pat@nhs.net', 'sam@nhs.net']);
+  assert.equal((await theRun()).status, 'completed');
+});
+
+test('a check that is cut off loses nothing and repeats nothing', async () => {
+  const h = start();
+  await h.startRun({ month: MONTH });
+  // Cut off with one request on its way to OpenAI.
+  await db.query("UPDATE app.analysis_jobs SET status = 'submitting' WHERE ods_code = 'A00001'");
+  await h.advance();
+  assert.deepEqual(await statuses(), { A00001: 'submitting', B00002: 'submitted' }, 'another check may still have it in hand');
+  await db.query("UPDATE app.analysis_jobs SET updated_at = now() - interval '11 minutes' WHERE ods_code = 'A00001'");
+  assert.equal((await h.advance()).failed, 1);
+  assert.match((await jobs()).A00001.error, /may or may not have arrived/);
+  assert.deepEqual(h.openai.asked(), ['B00002']);
+
+  // Cut off with one email on its way.
+  await h.retryJob((await theRun()).id, 'A00001');
+  await h.advance();
+  await db.query("INSERT INTO app.analysis_emails (subscription_id, edition, run_id) VALUES ($1, '2026-10', $2)", [jo, (await theRun()).id]);
+  h.openai.finish('A00001');
+  await h.advance();
+  assert.deepEqual(addresses(h.sent), ['sam@nhs.net']);
+  assert.equal((await jobs()).A00001.status, 'notifying', 'jo’s may still be going');
+  await db.query("UPDATE app.analysis_emails SET updated_at = now() - interval '11 minutes' WHERE subscription_id = $1", [jo]);
+  await h.advance();
+  assert.deepEqual(addresses(h.sent), ['sam@nhs.net'], 'it may have arrived, so it is not sent again');
+  const job = (await jobs()).A00001;
+  assert.deepEqual([job.status, job.emailsSent, job.emailsFailed], ['completed', 1, 1]);
+});
+
+test('an email the provider refuses for now is sent later, and one it refuses outright is reported', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const fast = async (work) => {
+    const done = work();
+    let finished = false;
+    done.finally(() => { finished = true; });
+    while (!finished) { await new Promise(setImmediate); t.mock.timers.tick(5000); }
+    return done;
+  };
+  let refusal = { status: 503, retryable: true };
+  const h = start({ send: async ({ to }) => { if (to === 'jo@nhs.net') throw Object.assign(new Error('jo@nhs.net refused'), refusal); } });
+  await h.startRun({ month: MONTH });
+  await fast(h.advance);
+  h.openai.finish('A00001');
+  await fast(h.advance);
+  assert.deepEqual(addresses(h.sent), ['sam@nhs.net']);
+  assert.equal((await jobs()).A00001.status, 'notifying', 'jo is tried again at the next check');
+
+  refusal = { status: 422, retryable: false };
+  await fast(h.advance);
+  const job = (await jobs()).A00001;
+  assert.deepEqual([job.status, job.emailsSent, job.emailsFailed], ['completed', 1, 1]);
+  assert.ok(console.error.mock.calls.every(({ arguments: words }) => !words.join(' ').includes('jo@nhs.net')), 'no address is logged');
+});
+
+test('an email that got no answer may have arrived, so it is not sent again', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let sends = 0;
+  const h = start({ send: async ({ to }) => { if (to === 'jo@nhs.net') { sends += 1; throw new TypeError('fetch failed'); } } });
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  h.openai.finish('A00001');
+  await h.advance();
+  await h.advance();
+  assert.equal(sends, 1);
+  assert.deepEqual([(await jobs()).A00001.status, (await jobs()).A00001.emailsFailed], ['completed', 1]);
+});
+
+test('a job whose analysis was deleted before it could be emailed fails', async () => {
+  const h = start({ send: () => { throw Object.assign(new Error('later'), { status: 503 }); } });
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  await db.query("UPDATE app.analysis_jobs SET status = 'notifying' WHERE ods_code = 'B00002'");
+  await h.advance();
+  assert.match((await jobs()).B00002.error, /removed before it could be emailed/);
+});
+
+test('someone who leaves while the run is going is not emailed', async () => {
+  const h = start();
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  await db.query("UPDATE app.analysis_subscriptions SET status = 'cancelled' WHERE id = ANY($1::uuid[])", [[jo, pat]]);
+  h.openai.finish('A00001');
+  h.openai.finish('B00002');
+  await h.advance();
+  assert.deepEqual(addresses(toSubscribers(h)), ['sam@nhs.net']);
+  assert.equal((await theRun()).status, 'completed');
+});
+
+test('cancelling a run stops OpenAI, and nothing more is saved or sent', async () => {
+  const h = start();
+  const run = await h.startRun({ month: MONTH });
+  await h.advance();
+  assert.deepEqual(await h.cancelRun(run.id, { by: null }), { month: MONTH, cancelledJobs: 2 });
+  assert.deepEqual(h.openai.cancelled.sort(), ['resp_1', 'resp_2']);
+  assert.equal((await theRun()).status, 'cancelled');
+  assert.deepEqual(await statuses(), { A00001: 'cancelled', B00002: 'cancelled' });
+  assert.equal(await isRunInProgress(), false);
+  assert.equal(await h.welcomeSubscriber({ odsCode: 'A00001', subscriptionId: jo }), 'next-release');
+  await assert.rejects(h.cancelRun(run.id, { by: null }), { status: 404 });
+});
+
+test('a run cancelled while a request is on its way to OpenAI stops that one too', async () => {
+  const h = start();
+  const run = await h.startRun({ month: MONTH });
+  let cancelled = false;
+  h.openai.breakWith(async (path) => {
+    if (path === '/v1/responses' && !cancelled) { cancelled = true; await h.cancelRun(run.id, { by: null }); }
   });
-  assert.doesNotMatch(JSON.stringify(status), /@/);
-  assert.deepEqual((await h.scheduler.getPracticeStatus('C83001')).currentRun, { month: MONTH, status: 'not-included' });
+  await h.advance();
+  assert.deepEqual(h.openai.cancelled.sort(), h.openai.created.map(({ id }) => id).sort());
+  assert.ok(h.openai.created.length > 0);
+  assert.deepEqual(new Set(Object.values(await statuses())), new Set(['cancelled']));
+});
 
-  const overview = await h.scheduler.getOverview();
-  assert.equal(overview.config.scheduled.model, 'gpt-6.2-astra');
-  assert.equal(overview.config.apiKeyConfigured, true);
-  assert.doesNotMatch(JSON.stringify(overview), /sk-test/);
-  assert.deepEqual(overview.totals, { practices: 2, subscribers: 3 });
-  assert.deepEqual(overview.schedules.find(item => item.odsCode === 'A81002').subscribers.map(item => item.email).sort(), ['jo@nhs.net', 'sam@nhs.net']);
-  assert.equal(overview.currentRun.jobs.length, 2);
-  assert.equal('evidence' in overview.currentRun.jobs[0], false);
-  assert.equal(typeof overview.currentRun.createdAt, 'number');
-  assert.equal(overview.latestRunForMonth.status, 'running');
-  assert.equal(overview.analysesCount, 0);
+test('a new subscriber is sent this month’s analysis if it is saved, and the run does not send it again', async () => {
+  await save('A00001', MONTH, { analysis: ANALYSIS_TEXT });
+  await save('B00002', LAST_MONTH);
+  const h = start();
+  assert.equal(await h.welcomeSubscriber({ odsCode: 'A00001', subscriptionId: jo }), 'sent-now');
+  assert.deepEqual(addresses(h.sent), ['jo@nhs.net']);
+  assert.equal(await h.welcomeSubscriber({ odsCode: 'A00001', subscriptionId: jo }), 'next-release', 'not twice');
+  assert.equal(await h.welcomeSubscriber({ odsCode: 'B00002', subscriptionId: pat }), 'next-release', 'it only has last month’s');
+  assert.equal(await h.welcomeSubscriber({ odsCode: 'C00003', subscriptionId: sam }), 'next-release', 'it has none');
+  assert.equal(h.sent.length, 1);
+
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  assert.deepEqual(h.sent.map((message) => message.to), ['jo@nhs.net', 'sam@nhs.net']);
+});
+
+test('a new subscriber’s practice joins this month’s run, even one that has finished', async () => {
+  const h = start();
+  await h.startRun({ month: MONTH });
+  assert.equal(await h.welcomeSubscriber({ odsCode: 'A00001', subscriptionId: jo }), 'in-progress');
+  await h.advance();
+  h.openai.finish('A00001');
+  h.openai.finish('B00002');
+  await h.advance();
+  assert.equal((await theRun()).status, 'completed');
+
+  const kim = await subscribe(db, 'kim@nhs.net', 'A00001');
+  assert.equal(await h.welcomeSubscriber({ odsCode: 'A00001', subscriptionId: kim }), 'sent-now');
+  assert.equal(h.sent.at(-1).to, 'kim@nhs.net');
+  assert.equal((await jobs()).A00001.emailsSent, 3);
+
+  const lee = await subscribe(db, 'lee@nhs.net', 'C00003');
+  assert.equal(await h.welcomeSubscriber({ odsCode: 'C00003', subscriptionId: lee }), 'in-progress');
+  assert.deepEqual([(await theRun()).status, (await jobs()).C00003.status], ['running', 'queued']);
+  assert.equal(await isRunInProgress(), true);
+  await h.advance();
+  h.openai.finish('C00003');
+  await h.advance();
+  assert.equal(h.sent.at(-1).to, 'lee@nhs.net', 'without another summary');
+  assert.equal((await theRun()).status, 'completed');
+});
+
+test('nobody joins last month’s run once newer data is live, or one that is long over', async () => {
+  const h = start();
+  await h.startRun({ month: MONTH });
+  const lee = await subscribe(db, 'lee@nhs.net', 'C00003');
+  Object.assign(h.latest, { id: '2026-11', label: 'November 2026' });
+  assert.equal(await h.welcomeSubscriber({ odsCode: 'C00003', subscriptionId: lee }), 'next-release');
+
+  Object.assign(h.latest, { id: '2026-10', label: MONTH });
+  await db.query("UPDATE app.analysis_runs SET started_at = now() - interval '46 days'");
+  assert.equal(await h.welcomeSubscriber({ odsCode: 'C00003', subscriptionId: lee }), 'next-release');
+  assert.equal((await jobs()).C00003, undefined);
+});
+
+test('a page says how this month’s analysis is coming on, and nothing about who follows it', async () => {
+  const h = start();
+  assert.deepEqual(await scheduleStatus('A00001'), { odsCode: 'A00001', scheduled: true, currentRun: null });
+  await h.startRun({ month: MONTH });
+  await h.advance();
+  assert.deepEqual(await scheduleStatus('A00001'), { odsCode: 'A00001', scheduled: true, currentRun: { month: MONTH, status: 'preparing' } });
+  assert.deepEqual(await scheduleStatus('C00003'), { odsCode: 'C00003', scheduled: false, currentRun: { month: MONTH, status: 'not-included' } });
+  h.openai.finish('A00001');
+  await h.advance();
+  assert.equal((await scheduleStatus('A00001')).currentRun.status, 'ready');
 });

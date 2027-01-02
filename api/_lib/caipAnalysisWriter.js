@@ -14,7 +14,7 @@ import { buildEntityAnalysisRequest, loadCaipNationalContext } from './caipNatio
 import { createResponse, extractResponseText, getCaipAiConfig } from './openaiBackground.js';
 import { countUse, tryAgainText } from './rateLimits.js';
 import { sendEmail } from './sendEmail.js';
-import { recordAnalysis } from './usage.js';
+import * as usageRecords from './usage.js';
 
 const HOUR = 60 * 60;
 
@@ -105,12 +105,13 @@ async function generate(request, { env, fetchImpl }) {
   return { text, model: response.model || model };
 }
 
-/** `fetchImpl` is for OpenAI and `send` for email; tests replace both. */
+/** `fetchImpl` is for OpenAI and `send` for email; tests replace these, the national data and the usage records. */
 export function createAnalysisWriter({
   env = process.env,
   fetchImpl = fetch,
   send = sendEmail,
   loadContext = loadCaipNationalContext,
+  usage = usageRecords,
   lookAgainMs = LOOK_AGAIN_MS,
 } = {}) {
   async function write(db, { odsCode, month, visitor, requestId }) {
@@ -134,7 +135,7 @@ export function createAnalysisWriter({
         source: 'dashboard',
       });
       await refreshAnalysisIndex(db);
-      await recordAnalysis(db, { ...practice, scope: ANALYSIS_SCOPE, promptVersion: PROMPT_VERSION });
+      await usage.recordAnalysis(db, { ...practice, scope: ANALYSIS_SCOPE, promptVersion: PROMPT_VERSION });
       return saved;
     } catch (error) {
       if (error instanceof AnalysisError) throw error;

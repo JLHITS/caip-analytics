@@ -40,13 +40,13 @@ async function analysesView({ db, loadLatestMonth }) {
   return { ai: getCaipAiConfig(process.env), ...latest, months, analyses };
 }
 
-async function runsView({ db, loadLatestMonth, popular }) {
+async function runsView({ db, loadLatestMonth, usage }) {
   const [latest, savedAnalyses, subscriptions, prepared, mostViewedPractices, runs] = await Promise.all([
     latestMonth(loadLatestMonth),
     countAnalyses(db),
     listActiveSubscriptions(db),
     lastPrepared(db),
-    mostViewed(db, MAX_POPULAR_PRACTICES, { popular }),
+    mostViewed(db, MAX_POPULAR_PRACTICES, usage),
     runsInFull(db, { limit: RECENT_RUNS }),
   ]);
   const practices = [...Map.groupBy(subscriptions, ({ odsCode }) => odsCode)].map(([odsCode, followers]) => ({
@@ -157,11 +157,11 @@ const ACTIONS = {
   'remove-subscriber': removeSubscriber,
 };
 
-/** Tests replace the scheduler, the newest month and the most-viewed practices. */
+/** Tests replace the scheduler, the newest month and the usage records. */
 export function createCaipAdminHandler({
   scheduler = createCaipScheduler(),
   loadLatestMonth = loadLatestDataMonth,
-  popular = undefined,
+  usage = undefined,
 } = {}) {
   return async function handler(req, res) {
     const admin = await requireAdmin(req, res);
@@ -170,7 +170,7 @@ export function createCaipAdminHandler({
       if (req.method === 'GET') {
         const view = Object.hasOwn(VIEWS, req.query.view) ? VIEWS[req.query.view] : null;
         if (!view) return res.status(400).json({ error: 'Unknown request.' });
-        return res.status(200).json(await view({ db: getDb(), loadLatestMonth, popular }));
+        return res.status(200).json(await view({ db: getDb(), loadLatestMonth, usage }));
       }
       if (req.method !== 'POST') {
         res.setHeader('Allow', 'GET, POST');

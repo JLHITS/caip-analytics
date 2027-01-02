@@ -8,7 +8,7 @@ import {
   summariseAnalysis,
 } from '../src/utils/nationalAnalysisPresentation.js';
 import { METRIC_SOURCES } from '../src/constants/caipMetricSources.js';
-import { analysisHistoryId, previousMonthLabel } from '../src/utils/caipAnalysisHistory.js';
+import { analysisMonthId, previousMonthLabel } from '../src/utils/caipAnalysisHistory.js';
 import { buildCAIPUserPrompt, CAIP_USER_PROMPT_TEMPLATE } from '../src/utils/caipAnalysisPrompt.js';
 
 const ANALYSIS = `**Overall:** A practice under clear telephony strain, with constrained GP capacity. Demand is rising.
@@ -83,10 +83,9 @@ test('every figure the report can show links to a dashboard tab', () => {
   });
 });
 
-test('archived analyses are keyed by code and data month', () => {
-  assert.equal(analysisHistoryId('A81002', 'October 2026'), 'A81002_2026-10');
-  assert.equal(analysisHistoryId('PCN-U00351', 'January 2027'), 'PCN-U00351_2027-01');
-  assert.equal(analysisHistoryId('A81002', 'Oct 26'), null);
+test('an analysis is compared with the one for the month before', () => {
+  assert.equal(analysisMonthId('October 2026'), '2026-10');
+  assert.equal(analysisMonthId('Oct 26'), null);
   assert.equal(previousMonthLabel('November 2026'), 'October 2026');
   assert.equal(previousMonthLabel('January 2027'), 'December 2026');
   assert.equal(previousMonthLabel('nonsense'), null);
