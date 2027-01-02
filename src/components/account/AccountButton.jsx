@@ -14,7 +14,7 @@ export default function AccountButton({ className = '' }) {
   return (
     <>
       <button type="button" className={className} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <UserRound size={16} aria-hidden="true" /> {account ? firstName || 'Your account' : 'Sign in'}
+        <UserRound size={16} aria-hidden="true" /> {account ? firstName || 'Account' : 'Sign in'}
       </button>
       {open && createPortal(<Suspense fallback={null}><AccountDialog onClose={() => setOpen(false)} /></Suspense>, document.body)}
     </>
