@@ -119,7 +119,7 @@ The discounted windows are a public beta for GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1
 | `OPENAI_REASONING_EFFORT`, `OPENAI_MAX_OUTPUT_TOKENS` | Shared settings (defaults `high`, 25000). |
 | `CAIP_SCHEDULED_MODEL` | Optional model for monthly runs only. |
 | `CAIP_SCHEDULED_COMPLETION_WINDOW` | Optional: `soonest`, `2h` or `8h` (default `8h`). |
-| `CRON_SECRET` | Recommended. Vercel sends it with the timer; other callers are then refused. |
+| `CRON_SECRET` | Required. Vercel sends it with the timer, and every other caller is refused. |
 | `CAIP_DATA_ORIGIN` | Optional. Where the published data is read from; defaults to `APP_URL` / https://caip.app. |
 | `CAIP_SCHEDULE_ALERT_EMAIL` | Optional. Who gets the summary of each run (default jason.gomez@nhs.net). |
 

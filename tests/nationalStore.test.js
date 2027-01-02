@@ -51,6 +51,16 @@ test('a month reads back exactly as imported', async () => {
   assert.equal(await readSnapshot(db, 'telephony', '2020-01'), null);
 });
 
+test('people can look for the practice, PCN or ICB they work for', async () => {
+  const { body, headers } = await get('organisations.json');
+  assert.deepEqual(JSON.parse(body), {
+    practice: SAMPLE_CODES.map((code, index) => [code, `${code} SURGERY`, `AA${index + 1} 1AA`]),
+    pcn: [['U00001', 'EXAMPLE PCN', 'Example ICB']],
+    icb: [['QAA', 'Example ICB']],
+  });
+  assert.match(headers['vercel-cdn-cache-control'], /stale-while-revalidate/);
+});
+
 test('nothing is public until it is published', async () => {
   assert.equal(await readCurrentRelease(db), null);
   assert.equal((await get('v2/telephony/index.json')).statusCode, 404);

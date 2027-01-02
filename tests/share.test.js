@@ -7,11 +7,12 @@ import { randomBytes } from 'node:crypto';
 import { brotliDecompressSync, gzipSync } from 'node:zlib';
 import share from '../api/share.js';
 import { tidyUp } from '../api/_lib/housekeeping.js';
-import { createBrowser, signedInBrowser } from './helpers/request.js';
+import { createBrowser, registeredBrowser, signedInBrowser } from './helpers/request.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
 
 const db = await createTestDatabase();
-const visitor = createBrowser();
+const visitor = await registeredBrowser(db, 'test.person@nhs.net');
+const colleague = await registeredBrowser(db, 'a.colleague@nhs.net');
 const DASHBOARD = { type: 'demand-capacity', config: { surgeryName: 'Example Surgery “Ünïcode”' }, processedData: [{ month: 'August 2026', calls: 12 }] };
 
 const post = (body, options) => visitor.call(share, { method: 'POST', body, ...options });
@@ -26,17 +27,17 @@ const expire = (table, id) => db.query(`UPDATE app.${table} SET expires_at = now
 
 beforeEach(() => db.exec('TRUNCATE app.shared_dashboards, app.comparison_sets, app.rate_limits'));
 
-test('a dashboard is shared for a year, and anyone with the link sees exactly what was shared', async () => {
+test('a dashboard is shared for a year, and anyone registered sees exactly what was shared', async () => {
   const { status, body } = await send(DASHBOARD);
   assert.equal(status, 200);
   assert.match(body.id, /^[1-9A-HJ-NP-Za-km-z]{8}$/);
   assert.ok(Math.abs((Date.parse(body.expiresAt) - Date.now()) / 86_400_000 - 365) < 0.1);
   assert.deepEqual(await views('shared_dashboards', body.id), { views: 0, seen: false });
 
-  const opened = await open(body.id, createBrowser({ address: '10.9.9.9' }));
+  const opened = await open(body.id, colleague);
   assert.deepEqual(opened.body, DASHBOARD);
   assert.equal(opened.headers['content-encoding'], 'br');
-  assert.equal(opened.headers['cache-control'], 'no-store');
+  assert.equal(opened.headers['cache-control'], 'private, no-store');
   await open(body.id);
   assert.deepEqual(await views('shared_dashboards', body.id), { views: 2, seen: true });
 });
@@ -44,7 +45,8 @@ test('a dashboard is shared for a year, and anyone with the link sees exactly wh
 test('a browser that cannot compress may send and receive plain JSON', async () => {
   const { body } = await post(Buffer.from(JSON.stringify(DASHBOARD)));
   const res = Object.assign(new PassThrough(), { headers: {}, setHeader(name, value) { this.headers[name] = value; } });
-  const [received] = await Promise.all([text(res), share({ method: 'GET', query: { id: body.id }, headers: {} }, res)]);
+  const cookie = [...visitor.cookies].map((pair) => pair.join('=')).join('; ');
+  const [received] = await Promise.all([text(res), share({ method: 'GET', query: { id: body.id }, headers: { cookie } }, res)]);
   assert.deepEqual(JSON.parse(received), DASHBOARD);
   assert.equal(res.headers['Content-Encoding'], undefined);
 });
@@ -81,9 +83,23 @@ test('a link that is wrong or has expired says so, and housekeeping removes what
   assert.equal((await open(current)).status, 200);
 });
 
+test('sharing and opening need a sign-in and registration', async () => {
+  const { body: { id } } = await send(DASHBOARD);
+  const unregistered = await signedInBrowser(db, 'not.registered@nhs.net');
+  for (const [browser, status, code] of [[createBrowser(), 401, 'signed-out'], [unregistered, 403, 'not-registered']]) {
+    for (const request of [{ query: { id } }, { query: { comparison: 'abcdefgh' } }, { method: 'POST', body: gzipSync(JSON.stringify(DASHBOARD)) }]) {
+      const refused = await browser.call(share, request);
+      assert.deepEqual([refused.status, refused.body.code], [status, code]);
+    }
+  }
+  assert.deepEqual(await views('shared_dashboards', id), { views: 0, seen: false });
+  assert.equal((await db.query('SELECT 1 FROM app.shared_dashboards')).rows.length, 1);
+});
+
 test('nobody can list or remove shared dashboards, not even an administrator', async () => {
   const { body: { id } } = await send(DASHBOARD);
-  const admin = await signedInBrowser(db, 'test.admin@nhs.net', 'admin');
+  const admin = await registeredBrowser(db, 'test.admin@nhs.net');
+  await db.query("UPDATE app.users SET role = 'admin' WHERE id = $1", [admin.userId]);
   for (const browser of [visitor, admin]) {
     assert.equal((await open(undefined, browser)).status, 404);
     for (const guess of ['', '%', '*', id.slice(0, 7), id.toLowerCase() === id ? id.toUpperCase() : id.toLowerCase()]) {
@@ -94,14 +110,14 @@ test('nobody can list or remove shared dashboards, not even an administrator', a
   assert.equal((await open(id)).status, 200);
 });
 
-test('one address can create and open only so many', async () => {
+test('one person can create and open only so many', async () => {
   const { body: { id } } = await send(DASHBOARD);
   await open(id);
   await db.query("UPDATE app.rate_limits SET count = CASE WHEN key LIKE 'open%' THEN 600 ELSE 100 END");
   const refused = await send(DASHBOARD);
   assert.deepEqual([refused.status, refused.body.error], [429, 'Rate limit exceeded. Please try again in 24 hours.']);
   assert.equal((await open(id)).status, 429);
-  assert.equal((await open(id, createBrowser({ address: '10.9.9.9' }))).status, 200);
+  assert.equal((await open(id, colleague)).status, 200);
 });
 
 test('a comparison links 2 to 15 dashboards, and opens in the order they were chosen', async () => {

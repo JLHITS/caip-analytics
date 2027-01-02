@@ -1,6 +1,6 @@
 import SiteDialogHeading from './SiteDialogHeading';
 import React from 'react';
-import { FileSpreadsheet, Shield, Cpu, HardDrive, Brain, BarChart3, ArrowRight, Lock, Eye, EyeOff } from 'lucide-react';
+import { FileSpreadsheet, Shield, Cpu, HardDrive, BarChart3, ArrowRight, Lock, EyeOff } from 'lucide-react';
 
 const steps = [
   {
@@ -42,16 +42,6 @@ const steps = [
   },
   {
     number: 5,
-    title: 'Anonymous AI Insights',
-    description: 'Only aggregated, anonymous summary totals are sent to the AI for insight generation. No raw data or identifiers are ever shared.',
-    icon: Brain,
-    iconBg: 'bg-purple-100',
-    iconColor: 'text-purple-600',
-    details: ['Summary stats only', 'NOT original files'],
-    optional: true,
-  },
-  {
-    number: 6,
     title: 'Visualisation & Export',
     description: 'Your interactive dashboard and PDF reports are generated locally for you to view and save directly to your computer.',
     icon: BarChart3,
@@ -83,7 +73,7 @@ const DataProcessingModal = ({ isOpen, onClose }) => {
             <p className="text-sm text-blue-800 font-medium">
               Your data's journey: Compliant, Private, and processed 100% locally on your device.
             </p>
-            <p className="text-xs text-blue-600 mt-1">No data is ever stored by us.</p>
+            <p className="text-xs text-blue-600 mt-1">We never store your files. We keep a dashboard’s figures only if you create a share link for it.</p>
             <p className="text-xs text-slate-600 mt-1">QOF Compass keeps the totals you add in this browser, so they’re there next time. Remove them under “Your figures”.</p>
           </div>
         </div>
@@ -99,8 +89,6 @@ const DataProcessingModal = ({ isOpen, onClose }) => {
                     className={`rounded-xl border p-4 h-full ${
                       step.highlight
                         ? 'border-indigo-300 bg-indigo-50/50 ring-1 ring-indigo-200'
-                        : step.optional
-                        ? 'border-purple-200 bg-purple-50/30'
                         : 'border-slate-200 bg-white'
                     }`}
                   >
@@ -110,14 +98,7 @@ const DataProcessingModal = ({ isOpen, onClose }) => {
                         <Icon size={20} className={step.iconColor} />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-400">STEP {step.number}</span>
-                          {step.optional && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 bg-purple-100 text-purple-600 rounded">
-                              OPTIONAL
-                            </span>
-                          )}
-                        </div>
+                        <span className="text-xs font-bold text-slate-400">STEP {step.number}</span>
                         <h4 className="font-bold text-slate-800 text-sm leading-tight">{step.title}</h4>
                       </div>
                     </div>
@@ -162,11 +143,11 @@ const DataProcessingModal = ({ isOpen, onClose }) => {
 
         {/* Privacy Summary */}
         <div className="px-6 pb-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex items-center gap-2 p-3 bg-green-50 border border-green-200 rounded-lg">
               <EyeOff size={16} className="text-green-600 flex-shrink-0" />
               <div>
-                <p className="text-xs font-semibold text-green-800">No Data Stored</p>
+                <p className="text-xs font-semibold text-green-800">No Files Stored</p>
                 <p className="text-[10px] text-green-600">Everything stays in browser memory</p>
               </div>
             </div>
@@ -175,13 +156,6 @@ const DataProcessingModal = ({ isOpen, onClose }) => {
               <div>
                 <p className="text-xs font-semibold text-blue-800">100% Local Processing</p>
                 <p className="text-[10px] text-blue-600">No server-side computation</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-              <Eye size={16} className="text-amber-600 flex-shrink-0" />
-              <div>
-                <p className="text-xs font-semibold text-amber-800">AI Sees Totals Only</p>
-                <p className="text-[10px] text-amber-600">Anonymous aggregated statistics</p>
               </div>
             </div>
           </div>

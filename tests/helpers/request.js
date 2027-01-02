@@ -59,3 +59,11 @@ export async function signedInBrowser(db, email, role = 'user') {
   await browser.call(async (req, res) => { await startSession(db, req, res, person.id); });
   return Object.assign(browser, { userId: person.id });
 }
+
+/** A browser signed in as someone who has registered, so may use the practice tools. */
+export async function registeredBrowser(db, email) {
+  const { saveProfile } = await import('../../api/_lib/auth/accounts.js');
+  const browser = await signedInBrowser(db, email);
+  await saveProfile(db, browser.userId, { name: 'Test Person', organisation: { type: 'practice', code: 'A00001', name: 'A00001 SURGERY' } });
+  return browser;
+}

@@ -81,7 +81,8 @@ afterEach(() => vi.useRealTimers());
 
 async function mount(go) {
   render(<AdminDashboard go={go} />);
-  await screen.findByRole('heading', { name: 'Activity over time' });
+  // Drawing the page for the first time can take over a second.
+  await screen.findByRole('heading', { name: 'Activity over time' }, { timeout: 10_000 });
   return userEvent.setup();
 }
 

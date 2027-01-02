@@ -4,7 +4,8 @@ import { loadPracticeList, searchPracticeList } from '../../data/practiceList';
 
 /**
  * Practice lookup component with searchable dropdown
- * Allows users to search by ODS code or postcode and auto-fill practice details
+ * Allows users to search by ODS code or postcode and auto-fill practice details.
+ * With a `searchFn` of its own it can look for other things, named by `what`.
  */
 const PracticeLookup = ({
   onSelect,
@@ -14,6 +15,8 @@ const PracticeLookup = ({
   searchFn = null,
   searchDescription,
   placeholder = 'e.g., A81001 or TS18 1HU',
+  what = 'practices',
+  inputLabel,
 }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -165,6 +168,8 @@ const PracticeLookup = ({
         <input
           ref={inputRef}
           type="text"
+          aria-label={inputLabel}
+          autoComplete="off"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -219,10 +224,10 @@ const PracticeLookup = ({
                   <span className="font-mono text-sm font-medium text-emerald-700">
                     {practice.odsCode}
                   </span>
-                  {practice.postcode && (
+                  {(practice.postcode || practice.area) && (
                     <span className="flex items-center gap-1 text-xs text-slate-500">
-                      <MapPin size={12} />
-                      {practice.postcode}
+                      <MapPin size={12} className="shrink-0" />
+                      {practice.postcode || practice.area}
                     </span>
                   )}
                 </div>
@@ -242,8 +247,8 @@ const PracticeLookup = ({
       {!isSearching && query.length >= 2 && results.length === 0 && (
         <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg p-3 text-center text-sm text-slate-500">
           {searchFailed
-            ? 'The practice list could not be loaded. Check your connection and try again.'
-            : `No practices found matching "${query}"`}
+            ? `The list of ${what} could not be loaded. Check your connection and try again.`
+            : `No ${what} found matching "${query}"`}
         </div>
       )}
 

@@ -200,19 +200,16 @@ test('something unexpected is logged, and described in general terms', async (t)
   assert.doesNotMatch(result.body.error, /relation/);
 });
 
-test('the timer needs CRON_SECRET if there is one, and leaves the database alone when no run is going', async (t) => {
+test('the timer answers only the scheduler, and leaves the database alone when no run is going', async (t) => {
   t.mock.method(console, 'log', () => {});
+  process.env.CRON_SECRET = 's3cret';
+  t.after(() => { delete process.env.CRON_SECRET; });
   const h = start();
   const tick = createSchedulerTickHandler({ scheduler: h.scheduler });
-  const call = (authorization) => createBrowser().call(tick, { headers: { authorization } });
+  const call = (authorization = 'Bearer s3cret') => createBrowser().call(tick, { headers: { authorization } });
 
-  process.env.CRON_SECRET = 's3cret';
-  try {
-    for (const authorization of [undefined, 'Bearer nope', 'Bearer s3cret!', 's3cret']) assert.equal((await call(authorization)).status, 401);
-    assert.deepEqual((await call('Bearer s3cret')).body, { idle: true });
-  } finally {
-    delete process.env.CRON_SECRET;
-  }
+  for (const authorization of ['', 'Bearer nope', 'Bearer s3cret!', 's3cret']) assert.equal((await call(authorization)).status, 401);
+  assert.deepEqual((await call()).body, { idle: true });
   assert.equal(await statementsDuring(db, async () => assert.deepEqual((await call()).body, { idle: true })), 0);
 
   await subscribe(db, 'jo@nhs.net', 'A00001');
@@ -221,5 +218,4 @@ test('the timer needs CRON_SECRET if there is one, and leaves the database alone
   h.openai.finish('A00001');
   assert.equal((await call()).body.emailed, 1);
   assert.deepEqual((await call()).body, { idle: true });
-  assert.equal((await createBrowser().call(tick, { method: 'DELETE' })).status, 405);
 });

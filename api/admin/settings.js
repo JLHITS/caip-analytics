@@ -6,12 +6,10 @@ import { requireAdmin } from '../_lib/auth/guards.js';
 import { getDb } from '../_lib/db/client.js';
 import { wakeScheduledCheck } from '../_lib/releases/watch.js';
 import { readSettings, saveSetting } from '../_lib/settings.js';
-import { refreshSite } from '../_lib/site.js';
 import { refreshSurgeryScreen } from '../_lib/surgeryScreen/published.js';
 
 // What has to notice at once that a setting has changed.
 const AFTERWARDS = {
-  signInRequired: refreshSite,
   surgeryScreenPractices: refreshSurgeryScreen,
   fetchAutomatically: wakeScheduledCheck,
   publishAutomatically: wakeScheduledCheck,

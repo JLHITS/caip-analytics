@@ -62,7 +62,7 @@ export const STARTERS = [
         p('The ', link('video guide', 'https://caip.app/guides/qof-compass'), ' walks through the whole tool.'),
         caipPicture('qof-video-guide'),
         { type: 'box', attrs: { tone: 'green' }, content: [
-          p('There’s no sign-in, and your report is read in your browser, not uploaded. Please use reports with totals only, never patient lists. QOF Compass is a planning guide, not a payment statement.'),
+          p('Sign in with your NHS.net email. Your report is read in your browser, not uploaded. Please use reports with totals only, never patient lists. QOF Compass is a planning guide, not a payment statement.'),
         ] },
       ),
     }),

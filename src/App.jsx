@@ -39,7 +39,6 @@ import DisclaimerNotice from './components/ui/DisclaimerNotice';
 import SimpleMarkdown from './components/markdown/SimpleMarkdown';
 import DataProcessingModal from './components/modals/DataProcessingModal';
 import ResetConfirmationModal from './components/modals/ResetConfirmationModal';
-import AIConsentModal from './components/modals/AIConsentModal';
 import ShareModal from './components/modals/ShareModal';
 import ShareOptionsModal from './components/modals/ShareOptionsModal';
 import FeedbackModal from './components/modals/FeedbackModal';
@@ -48,11 +47,13 @@ import AboutModal from './components/modals/AboutModal';
 import Toast from './components/ui/Toast';
 import ImportButton from './components/ui/ImportButton';
 import PracticeLookup from './components/ui/PracticeLookup';
-import { useAccount } from './components/account/useAccount.js';
+import ToolSignIn from './components/account/ToolSignIn';
+import { useToolAccess } from './components/account/useAccount.js';
 import HomePage from './components/home/HomePage';
 import Brand from './components/home/Brand';
 import { SiteHeader, SiteFooter } from './components/home/SiteChrome';
 import ToolHeading from './components/ui/ToolHeading';
+import { practiceTools } from './components/ui/practiceTools';
 import './styles/tools.css';
 import PracticeAccessInspector from './components/practice-access/PracticeAccessInspector';
 import SurgeryRunnerDialog from './components/ui/SurgeryRunnerDialog';
@@ -120,7 +121,6 @@ import samplePdf9 from './assets/sampledata/9.pdf?url';
 import samplePdf10 from './assets/sampledata/aug.pdf?url';
 import samplePdf11 from './assets/sampledata/oct.pdf?url';
 import samplePdf12 from './assets/sampledata/sep.pdf?url';
-import { MONTHS_NEWEST_FIRST } from './assets/appt/index.js';
 
 // Print styles
 import './styles/print.css';
@@ -128,12 +128,6 @@ import './styles/print.css';
 // Configure PDF.js worker
 GlobalWorkerOptions.workerSrc = pdfWorker;
 
-// Shown when the failure never reached /api/analyze (network drop, bad JSON).
-// The route supplies its own wording — including the notified-the-team line —
-// whenever it has actually raised an alert.
-const AI_GENERATION_FALLBACK_ERROR =
-  'Something went wrong generating the analysis. Please check your connection and try again.';
-const LATEST_NATIONAL_EXTRACT = MONTHS_NEWEST_FIRST[0] || 'Unknown';
 // SPLASH_SCREEN=enabled in Vercel takes the national tool offline behind a
 // maintenance page. Build-time constant, so it never changes mid-session.
 const NATIONAL_MAINTENANCE = isNationalMaintenance();
@@ -179,7 +173,9 @@ ChartJS.register(
 );
 
 export default function App() {
-  const reportAdmin = Boolean(useAccount()?.isAdmin);
+  // National Demand & Capacity is open to everyone. Every other tool, and anything
+  // shared from one, is for people who have registered.
+  const { account, registered, opened } = useToolAccess();
 
   // Application state management
   const [config, setConfig] = useState({
@@ -209,6 +205,8 @@ export default function App() {
   const [error, setError] = useState(null);
   // Navigation state - two levels: dataSource then subTab.
   const [dataSource, setDataSource] = useState(null); // null = intro; local, national, practice-access or qof
+  // The dashboard a shared link leads to, until it has been opened.
+  const [linkedShareId, setLinkedShareId] = useState(() => window.location.pathname.match(/^\/shared\/([a-zA-Z0-9]+)$/)?.[1] || null);
   const [mainTab, setMainTab] = useState('demand'); // Local: 'demand', 'triage', 'followup' | National: 'telephony', 'online-consultations'
   const [initialPracticeAccessUrl, setInitialPracticeAccessUrl] = useState('');
   const lastLocalToolOpenRef = useRef({ tool: '', at: 0 });
@@ -224,7 +222,7 @@ export default function App() {
         : dataSource === 'local'
           ? LOCAL_TOOL_BY_TAB[mainTab]
           : null;
-    if (!tool) return;
+    if (!tool || !registered) return;
     const now = Date.now();
     if (lastLocalToolOpenRef.current.tool === tool && now - lastLocalToolOpenRef.current.at < 1000) return;
     lastLocalToolOpenRef.current = { tool, at: now };
@@ -234,7 +232,7 @@ export default function App() {
       eventName: 'local_tool_opened',
       surface: 'app',
     });
-  }, [dataSource, mainTab]);
+  }, [dataSource, mainTab, registered]);
 
   // Disclaimer state - require acceptance before using the tool
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(() => {
@@ -410,13 +408,11 @@ export default function App() {
   };
 
   const [selectedMonth, setSelectedMonth] = useState('All');
+  // An AI report saved in an Excel file or shared link. New ones are no longer written.
   const [aiReport, setAiReport] = useState(null);
-  const [isAiLoading, setIsAiLoading] = useState(false);
-  const [aiError, setAiError] = useState(null);
   const [isAiMinimized, setIsAiMinimized] = useState(false);
   const [showProcessingInfo, setShowProcessingInfo] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
-  const [showAIConsent, setShowAIConsent] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showTestimonial, setShowTestimonial] = useState(false);
   // Count of distinct visits (browser sessions) for the power-user prompt
@@ -424,6 +420,7 @@ export default function App() {
   const [showAbout, setShowAbout] = useState(false);
   const [showGame, setShowGame] = useState(false);
   const [caipAnalysisCount, setCaipAnalysisCount] = useState(0);
+  const [latestMonth, setLatestMonth] = useState('');
   const [shareUrl, setShareUrl] = useState(null);
   const [shareType, setShareType] = useState('link');
   const [shareExpiresAt, setShareExpiresAt] = useState(null);
@@ -440,11 +437,12 @@ export default function App() {
   const [initialNationalOdsCode, setInitialNationalOdsCode] = useState(null);
   const [initialNationalAutoAnalyze, setInitialNationalAutoAnalyze] = useState(false);
 
-  // The site's totals, for the About window. Opening it asks for them again,
-  // because a tab may stay open for days.
+  // The newest month of national data, and the site's totals for the About window.
+  // Opening that asks for them again, because a tab may stay open for days.
   useEffect(() => {
     if (showAbout) forgetSite();
-    getSite().then(({ totals }) => {
+    getSite().then(({ totals, latestMonth: month }) => {
+      setLatestMonth(month || '');
       setCaipAnalysisCount(totals.totalAnalyses);
       setSharedUsageStats((prev) => {
         // This browser's own look-ups may be ahead of the total just read.
@@ -637,21 +635,15 @@ export default function App() {
     }
   }, []);
 
-  // Detect shared dashboard URLs and route to appropriate tab
+  // Open the dashboard a shared link leads to
   useEffect(() => {
-    const handleSharedURL = async () => {
-      const path = window.location.pathname;
-      const match = path.match(/^\/shared\/([a-zA-Z0-9]+)$/);
-
-      if (!match) return;
-
-      // For shared URLs, we need to determine the type first
-      // We'll try loading and check the type, then route appropriately
+    if (!linkedShareId || !registered) return;
+    const openSharedLink = async () => {
       try {
         setIsProcessing(true);
-        const shareId = match[1];
-        const shareData = await openSharedDashboard(shareId);
+        const shareData = await openSharedDashboard(linkedShareId);
 
+        setDataSource('local');
         if (shareData.type === 'demand-capacity') {
           setProcessedData(shareData.processedData);
           setConfig(shareData.config);
@@ -662,30 +654,29 @@ export default function App() {
           setRawSlotData(shareData.rawSlotData || []);
           setRawCombinedData(shareData.rawCombinedData || []);
 
-          setDataSource('local');
           setMainTab('demand');
           window.history.replaceState({}, '', '/dc');
-          setIsProcessing(false);
-
           setToast({ type: 'success', message: 'Shared dashboard loaded successfully!' });
-        } else if (shareData.type === 'triage-slots') {
-          // For triage-slots, switch to the triage tab so TriageSlotAnalysis can mount and load the data
-          setIsProcessing(false);
-          setDataSource('local');
+        } else {
+          // TriageSlotAnalysis reads the link for itself as it opens.
           setMainTab('triage');
         }
+        setLinkedShareId(null);
       } catch (error) {
-        setIsProcessing(false);
+        // The sign-in had ended. This runs again once they have signed back in.
+        if (error.code === 'signed-out') return;
         console.error('Failed to load shared dashboard:', error);
         setToast({ type: 'error', message: error.message });
         setTimeout(() => {
           window.location.href = '/';
         }, 3000);
+      } finally {
+        setIsProcessing(false);
       }
     };
 
-    handleSharedURL();
-  }, []);
+    openSharedLink();
+  }, [linkedShareId, registered]);
 
   // Load shared dashboard from URL on mount
   useEffect(() => {
@@ -1305,304 +1296,6 @@ export default function App() {
     }
   };
 
-  // AI Analysis Handler - generates insights using OpenAI
-  const runAIAnalysis = async () => {
-    if (!processedData || processedData.length === 0) {
-      setAiError("No data to analyze. Please process your files first.");
-      return;
-    }
-
-    setIsAiLoading(true);
-    setAiError(null);
-    setAiReport(null);
-
-    try {
-      // Comprehensive metric definitions with titles and descriptions for AI context
-      const metricDefinitions = [
-        {
-          key: 'workingDays',
-          title: 'Working days',
-          description: 'Clinical working days available in the month',
-          format: 'number'
-        },
-        {
-          key: 'totalAppts',
-          title: 'All appointments delivered',
-          description: 'Total appointments completed across the practice',
-          format: 'number'
-        },
-        {
-          key: 'gpAppts',
-          title: 'GP appointments delivered',
-          description: 'Number of GP-led appointments completed',
-          format: 'number'
-        },
-        {
-          key: 'gpApptsPerDay',
-          title: 'Percentage of patient population with GP appointments per working day',
-          description: 'Percentage of patient population with GP appointments per working day so that practices can standardise the number of appointments per population',
-          format: 'percent1'
-        },
-        {
-          key: 'allApptsPerDay',
-          title: 'Percentage of patient population with any appointment per working day',
-          description: 'Percentage of patient population with any staff appointment per working day so that practices can standardise the number of appointments per population',
-          format: 'percent1'
-        },
-        {
-          key: 'utilization',
-          title: 'Utilisation (all clinicians)',
-          description: 'Percentage of all appointment slots used',
-          format: 'percent1'
-        },
-        {
-          key: 'gpUtilPct',
-          title: 'GP utilisation',
-          description: 'Percentage of GP appointment slots used',
-          format: 'percent1'
-        },
-        {
-          key: 'gpUnusedPct',
-          title: 'Unused GP capacity',
-          description: 'Percentage of GP slots left unused after embargoes and DNA',
-          format: 'percent1'
-        },
-        {
-          key: 'gpDNAPct',
-          title: 'GP DNA rate',
-          description: 'Did-not-attend rate for GP appointments',
-          format: 'percent1'
-        },
-        {
-          key: 'allUnusedPct',
-          title: 'Unused capacity (all clinicians)',
-          description: 'Percentage of all clinician slots left unused',
-          format: 'percent1'
-        },
-        {
-          key: 'allDNAPct',
-          title: 'DNA rate (all clinicians)',
-          description: 'Did-not-attend rate for all clinicians',
-          format: 'percent1'
-        },
-        {
-          key: 'onlineTotal',
-          title: 'Online requests received',
-          description: 'Total online consultation requests submitted',
-          format: 'number'
-        },
-        {
-          key: 'onlineClinicalNoAppt',
-          title: 'Online clinical requests without appointment',
-          description: 'Clinical online requests resolved without booking an appointment',
-          format: 'number'
-        },
-        {
-          key: 'onlineRequestsPer1000',
-          title: 'Online requests per 1,000 patients',
-          description: 'Rate of online requests normalised by practice size',
-          format: 'decimal1'
-        },
-        {
-          key: 'gpTriageCapacityPerDayPct',
-          title: 'Patients with a GP appointment or resolved online request per day (%)',
-          description: 'Percentage of registered patients per working day who either had a GP appointment or had their online request resolved without an appointment',
-          format: 'percent2'
-        },
-        {
-          key: 'inboundReceived',
-          title: 'Inbound calls received',
-          description: 'Total inbound calls presented to the phone system',
-          format: 'number'
-        },
-        {
-          key: 'inboundAnswered',
-          title: 'Inbound calls answered',
-          description: 'Number of inbound calls answered by the team',
-          format: 'number'
-        },
-        {
-          key: 'missedFromQueue',
-          title: 'Calls missed from queue',
-          description: 'Total calls abandoned from the queue',
-          format: 'number'
-        },
-        {
-          key: 'missedFromQueueExRepeat',
-          title: 'Missed calls excluding repeats',
-          description: 'Unique callers who abandoned the queue (excludes repeat callers)',
-          format: 'number'
-        },
-        {
-          key: 'missedFromQueueExRepeatPct',
-          title: 'Missed call rate (unique)',
-          description: 'Percentage of unique callers who abandoned the queue',
-          format: 'percent1'
-        },
-        {
-          key: 'answeredFromQueue',
-          title: 'Calls answered from queue',
-          description: 'Calls successfully answered after waiting in queue',
-          format: 'number'
-        },
-        {
-          key: 'abandonedCalls',
-          title: 'Calls abandoned at by the patient (NOT MISSED)',
-          description: 'Calls that were abandoned by the caller before being answered when they listen to the IVF messaging. A high % here is not a bad thing and indicates effective call flow.',
-          format: 'number'
-        },
-        {
-          key: 'callbacksSuccessful',
-          title: 'Number of Callbacks successful',
-          description: 'Callbacks that successfully connected to a patient',
-          format: 'number'
-        },
-        {
-          key: 'avgQueueTimeAnswered',
-          title: 'Average queue time (answered)',
-          description: 'Average seconds callers waited before being answered',
-          format: 'seconds'
-        },
-        {
-          key: 'avgQueueTimeMissed',
-          title: 'Average queue time (missed)',
-          description: 'Average seconds callers waited before abandoning',
-          format: 'seconds'
-        },
-        {
-          key: 'avgInboundTalkTime',
-          title: 'Average inbound talk time',
-          description: 'Average call handling time for inbound calls (seconds)',
-          format: 'seconds'
-        },
-        {
-          key: 'capitationCallingPerDay',
-          title: 'Daily call volume per 1,000 patients',
-          description: 'Average daily inbound calls per 1,000 registered patients',
-          format: 'percent1'
-        },
-        {
-          key: 'gpBookConv',
-          title: 'Booking conversion (GP)',
-          description: 'Ratio of calls that resulted in a GP appointment booking',
-          format: 'decimal2'
-        },
-        {
-          key: 'extraSlots',
-          title: 'Extra slots required per day',
-          description: 'Extra slots required per day over the different months. Sometimes this is minus if meeting capacity',
-          format: 'decimal1'
-        }
-      ];
-
-      const formatMetricValue = (value, format) => {
-        if (value === undefined || value === null || Number.isNaN(value)) return null;
-
-        switch (format) {
-          case 'percent1':
-            return `${Number(value).toFixed(1)}%`;
-          case 'percent2':
-            return `${Number(value).toFixed(2)}%`;
-          case 'decimal2':
-            return Number(value).toFixed(2);
-          case 'decimal1':
-            return Number(value).toFixed(1);
-          case 'seconds':
-            return `${Number(value).toFixed(0)} seconds`;
-          default:
-            return Number(value);
-        }
-      };
-
-      const dataSummary = processedData.map(d => ({
-        month: d.month,
-        metrics: metricDefinitions
-          .map(metric => ({
-            title: metric.title,
-            description: metric.description,
-            value: formatMetricValue(d[metric.key], metric.format)
-          }))
-          .filter(metric => metric.value !== null)
-      }));
-
-      const prompt = `
-        You are an expert NHS Practice Manager and Data Analyst using CAIP Analytics.
-        Analyse the following monthly performance data for ${config.surgeryName || 'this practice'} (Population: ${config.population}).
-
-        Each metric includes a title and description to avoid ambiguity. Base all interpretations on these fields, not the raw field names.
-
-        Data (month by month): ${JSON.stringify(dataSummary, null, 2)}
-
-        IMPORTANT: Start your response DIRECTLY with the first section heading. Do NOT include any introduction, preamble, or explanatory text before the sections.
-
-        Provide your analysis in exactly these two sections using bullet points:
-
-        ### ✅ Positives
-        * Highlight metrics that are performing well.
-
-        ### 🚀 Room for Improvement & Actions
-        * Identify specific issues.
-        * Logic:
-            * If **Online Requests** are high but **Patients with a GP appointment or resolved online request per day (%)** is low, suggest: "High digital demand is not being fully captured in clinical workload data."
-            * If **Booking Conversion** is low, suggest: "High call volume not converting to appts. Review signposting."
-            * If **Utilization** is low (<95%), suggest: "Wasted capacity. Review slot types in rotas where slots are going unused. This may look like unused capacity in national data sets."
-            * If **DNA Rate** is high (>7%), suggest: "High DNA rate impacting capacity. Consider reviewing reminder systems."
-            * If **Average Queue Time (missed)** is high (>120s), suggest: "Long wait times leading to missed calls. Review telephony staffing."
-            * If **Extra slots required per day** is positive, suggest: "Consider increasing daily appointment slots by approximately X to meet demand."
-            * If Abandoned Calls % is high (>20%), suggest: "High abandoned call rate. This means your call flow is effective"
-            * If **Patients with a GP appointment or resolved online request per day (%)** is below 1.0%, suggest: "Low GP capacity per patient population. Consider recruitment strategies to increase access."
-            * If Abandoned Calls % is low (<10%), suggest: "Low abandoned call rate. This may indicate your call flow is inneffective and too short"
-            * If **Online Requests per 1,000 patients** is low (<50 per month), suggest: "Low online request volume. Promote digital access channels to patients or open up digital capacity"
-            * If Missed Call Rate (unique) is high (>10%), suggest: "High unique missed call rate. Review telephony call flow and staffing levels at peak times."
-            * If Missed Call Rate (unique) is low (<5%), suggest: "Low unique missed call rate. This may indicate insufficient call queue capacity leading to abandoned calls."
-            * If **GP DNA Rate** is high (>10%), suggest: "High GP DNA rate impacting capacity. Consider targeted interventions for DNA reduction such as SystmOne DNA Probability Report."
-            * If Patients with a GP appointment per day (%) is above 1.6%, suggest: "High GP Capacity per patient population. Consider if this is sustainable long-term and review clinical workforce wellbeing."
-            * If patients with a GP appointment or resolved online request per day (%) is above 2.0%, suggest: "Very high GP capacity per patient population. This may not be sustainable long-term and could indicate over-servicing. Review clinical workforce wellbeing."
-            * If patients with a GP appointment per day (%) is below 1.0%, suggest: "Low GP capacity per patient population. Consider recruitment strategies to increase access."
-            * If telephony metrics show poor performance and Online Access method shows a high number of Practice Initiated Link (>20% of online requests), suggest: "Your staff may do too many online requests for patients. Consider promoting online access channels to reduce telephony demand."
-            * If Patients with a GP appointment or resolved online request per day (%) is between 1.0% and 1.6%, acknowledge this as a reasonable level of access but suggest continuous monitoring to maintain balance between access and workforce wellbeing.
-            * If missed call rate (unique) is between 5% and 10%, acknowledge this as a reasonable performance but suggest continuous monitoring to optimise telephony access.
-
-            * Apply additional best-practice logic from NHS UK access improvement guidance when proposing actions.
-
-        Keep the tone professional, constructive, and specific to NHS Primary Care. Use British English.
-      `;
-
-      // Practice context is sent so a failure alert to the team names the
-      // practice it happened to.
-      const response = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemPrompt: prompt,
-          userPrompt: '',
-          practice: {
-            practiceName: config.surgeryName || '',
-            odsCode: config.odsCode || '',
-            month: selectedMonth || '',
-          },
-        }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        // The API route already returns a message that is safe to show.
-        const serverError = new Error(data.error || AI_GENERATION_FALLBACK_ERROR);
-        serverError.userFacing = true;
-        throw serverError;
-      }
-
-      const text = data.text;
-      if (!text) throw new Error('No response generated from AI');
-
-      setAiReport(text);
-      setIsAiLoading(false);
-    } catch (err) {
-      console.error("AI Error:", err.message);
-      setAiError(err.userFacing ? err.message : AI_GENERATION_FALLBACK_ERROR);
-      setIsAiLoading(false);
-    }
-  };
-
   // PDF Export handler
   const handleExportPDF = async () => {
     try {
@@ -1661,36 +1354,19 @@ export default function App() {
       pdf.setFontSize(16);
       pdf.text('www.CAIP.app', pageWidth / 2, 175, { align: 'center' });
 
-      // ===== PAGE 2: AI ANALYSIS (with placeholder if not generated) =====
-      pdf.addPage();
-      pdf.setFillColor(0, 94, 184);
-      pdf.rect(0, 0, pageWidth, 20, 'F');
-      pdf.setTextColor(255, 255, 255);
-      pdf.setFontSize(18);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text('C', 10, 13);
-
-      // Highlight "AI" in CAIP
-      pdf.setTextColor(255, 215, 0); // Gold color for AI
-      pdf.text('AI', 17, 13);
-      pdf.setTextColor(255, 255, 255);
-      pdf.text('P Analysis', 28, 13);
-
+      // ===== PAGE 2: A SAVED AI REPORT =====
       if (aiReport) {
-        // Show AI analysis content
+        pdf.addPage();
+        pdf.setFillColor(0, 94, 184);
+        pdf.rect(0, 0, pageWidth, 20, 'F');
+        pdf.setTextColor(255, 255, 255);
+        pdf.setFontSize(18);
+        pdf.setFont('helvetica', 'bold');
+        pdf.text('CAIP Analysis', 10, 13);
         pdf.setTextColor(0, 0, 0);
         pdf.setFontSize(11);
         pdf.setFont('helvetica', 'normal');
-        const lines = pdf.splitTextToSize(aiReport, pageWidth - 20);
-        pdf.text(lines, 10, 30);
-      } else {
-        // Show placeholder message
-        pdf.setTextColor(100, 100, 100);
-        pdf.setFontSize(14);
-        pdf.setFont('helvetica', 'normal');
-        pdf.text('CAIP Analysis using AI has not been generated.', pageWidth / 2, pageHeight / 2 - 10, { align: 'center' });
-        pdf.text('Go back and press CAIP Analysis before exporting your data', pageWidth / 2, pageHeight / 2 + 10, { align: 'center' });
-        pdf.text('to include your analysis.', pageWidth / 2, pageHeight / 2 + 25, { align: 'center' });
+        pdf.text(pdf.splitTextToSize(aiReport, pageWidth - 20), 10, 30);
       }
 
       // ===== CAPTURE SECTIONS AS IMAGES =====
@@ -1993,7 +1669,6 @@ export default function App() {
     setForecastData(null);
     setError(null);
     setAiReport(null);
-    setAiError(null);
     setActiveTab('dashboard');
     setSelectedMonth('All');
     setShowResetConfirm(false);
@@ -2319,8 +1994,11 @@ export default function App() {
   }
 
   const comparing = showComparison && comparisonId;
-  const inTool = Boolean(dataSource || comparing);
-  const localDashboard = dataSource === 'local' && mainTab === 'demand' && processedData;
+  const inTool = Boolean(dataSource || comparing || linkedShareId);
+  const needsSignIn = inTool && !registered && (comparing || linkedShareId || dataSource !== 'national');
+  const showMain = needsSignIn || linkedShareId || (dataSource && !comparing);
+  const localDemand = registered && dataSource === 'local' && mainTab === 'demand';
+  const localDashboard = localDemand && processedData;
   const headerActions = {
     onLearnMore: () => setShowAbout(true),
     onOpenFeedback: () => setShowFeedback(true),
@@ -2335,6 +2013,7 @@ export default function App() {
   const showHome = (section = '') => {
     setShowComparison(false);
     setComparisonId(null);
+    setLinkedShareId(null);
     setDataSource(null);
     window.history.pushState(null, '', section ? '/#' + section : '/');
     // Home sections only exist after React has switched away from the tool.
@@ -2351,13 +2030,13 @@ export default function App() {
     <div className={inTool ? 'caip-shell caip-tools' : 'caip-shell'}>
       {!inTool ? (
         <HomePage
-          reportAdmin={reportAdmin}
+          reportAdmin={Boolean(account?.isAdmin)}
           {...headerActions}
           onOpenProcessing={footerActions.onOpenProcessing}
           onOpenTestimonial={footerActions.onOpenTestimonial}
           disclaimerAccepted={disclaimerAccepted}
           nationalMaintenance={NATIONAL_MAINTENANCE}
-          latestExtract={LATEST_NATIONAL_EXTRACT}
+          latestExtract={latestMonth}
           onAcceptDisclaimer={() => {
             setDisclaimerAccepted(true);
             localStorage.setItem('caip-disclaimer-accepted', 'true');
@@ -2369,17 +2048,17 @@ export default function App() {
         <SiteHeader {...headerActions} onHome={showHome} />
       )}
 
-      {comparing && <PracticeComparison comparisonId={comparisonId} onClose={() => showHome()} />}
+      {comparing && registered && <PracticeComparison comparisonId={comparisonId} onClose={() => showHome()} />}
 
-      <main className={dataSource && !comparing ? 'tool-main max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 print:hidden' : 'hidden'}>
-        {dataSource && (
+      <main className={showMain ? 'tool-main max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 print:hidden' : 'hidden'}>
+        {showMain && (
           <div className={localDashboard ? 'tool-bar tool-bar-pinned' : 'tool-bar'} data-html2canvas-ignore="true">
             <button type="button" onClick={() => showHome()}>
               <ArrowLeft size={16} /> Back to home
             </button>
-            {!NATIONAL_MAINTENANCE && dataSource === 'national' && (
+            {!NATIONAL_MAINTENANCE && dataSource === 'national' && latestMonth && (
               <span className="tool-extract">
-                <Calendar size={14} /> <span><span className="tool-extract-label">Latest extract: </span>{LATEST_NATIONAL_EXTRACT}</span>
+                <Calendar size={14} /> <span><span className="tool-extract-label">Latest extract: </span>{latestMonth}</span>
               </span>
             )}
             {localDashboard && (
@@ -2402,8 +2081,19 @@ export default function App() {
           </div>
         )}
 
+        {needsSignIn && (
+          comparing || linkedShareId
+            ? <ToolSignIn title={`Sign in to open this ${comparing ? 'comparison' : 'shared dashboard'}`} />
+            : <ToolSignIn tool={practiceTools.find(({ destination }) => destination.mainTab === mainTab)} />
+        )}
+        {linkedShareId && registered && (
+          <p role="status" className="flex items-center justify-center gap-2 py-24 text-sm text-slate-600">
+            <Loader2 size={18} className="animate-spin" aria-hidden="true" /> Opening the shared dashboard…
+          </p>
+        )}
+
         {/* DEMAND & CAPACITY TAB */}
-        {dataSource === 'local' && mainTab === 'demand' && !processedData && (
+        {localDemand && !processedData && (
           <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <ToolHeading tool="demand" badge="Legacy" actions={
               <button type="button" onClick={loadExampleData} disabled={isProcessing} className="tool-primary" data-html2canvas-ignore="true">
@@ -2638,7 +2328,7 @@ export default function App() {
           </div>
         )}
 
-        {dataSource === 'local' && mainTab === 'demand' && processedData && (
+        {localDashboard && (
           <div className="animate-in fade-in duration-700" id="dashboard-content">
             <ToolHeading tool="demand" badge="Legacy" className="mb-6 print:hidden">
               In-depth utilisation, telephony and online-request analysis from your local data extracts.
@@ -2698,36 +2388,9 @@ export default function App() {
               </Card>
             )}
 
-            {aiError && (
-              <div className="mb-8 p-4 bg-red-50 text-red-700 rounded-xl flex items-start gap-2 text-sm">
-                <AlertCircle size={16} className="shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold">AI Generation Error</p>
-                  <p className="mt-1">{aiError}</p>
-                </div>
-              </div>
-            )}
-
             {/* ACTION BUTTONS: Centered above tabs */}
             <div className="flex justify-center gap-4 mb-6" data-html2canvas-ignore="true">
-              {/* 1. CAIP Analysis Button */}
-              <button
-                onClick={() => setShowAIConsent(true)}
-                disabled={isAiLoading}
-                className="group relative inline-flex items-center justify-center px-8 py-3 overflow-hidden rounded-full bg-slate-900 font-medium text-white shadow-2xl transition-all duration-300 hover:scale-105 hover:shadow-purple-500/50 disabled:opacity-70"
-              >
-                <span className="absolute inset-0 h-full w-full bg-gradient-to-br from-purple-600 via-indigo-600 to-purple-700 opacity-100 transition-all duration-300 group-hover:from-purple-500 group-hover:via-indigo-500 group-hover:to-purple-600"></span>
-                <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-1000 group-hover:translate-x-full"></span>
-                <span className="absolute inset-0 rounded-full border border-white/20"></span>
-                <span className="relative flex items-center gap-2">
-                  {isAiLoading ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} className="animate-pulse" />}
-                  <span className="font-bold tracking-wide">
-                    C<span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-300 to-pink-300 animate-pulse">AI</span>P Analysis
-                  </span>
-                </span>
-              </button>
-
-              {/* 2. Export PDF Button - Hidden for now */}
+              {/* Export PDF button, hidden for now */}
               <button
                 onClick={handleExportPDF}
                 className="hidden flex items-center gap-2 px-6 py-3 bg-white text-slate-600 border border-slate-200 rounded-full hover:bg-slate-50 hover:border-slate-300 hover:text-slate-800 transition-all shadow-sm hover:shadow-md disabled:opacity-70"
@@ -2736,7 +2399,7 @@ export default function App() {
                 <span className="font-semibold">Export PDF</span>
               </button>
 
-              {/* 3. Share Button with dropdown */}
+              {/* Share button, which offers a link or an Excel file */}
               <div className="relative">
                 <button
                   onClick={() => setShowShareOptions(!showShareOptions)}
@@ -3238,35 +2901,40 @@ export default function App() {
           />
         )}
 
-        {/* PRACTICE WEBSITE INSPECTOR */}
-        {dataSource === 'practice-access' && mainTab === 'inspector' && (
-          <PracticeAccessInspector
-            initialUrl={initialPracticeAccessUrl}
-            onInitialUrlConsumed={() => setInitialPracticeAccessUrl('')}
-          />
+        {/* These keep what the person has entered, so they stay in place out of sight. */}
+        {opened && !linkedShareId && (
+          <div className={registered ? 'contents' : 'hidden'}>
+            {/* PRACTICE WEBSITE INSPECTOR */}
+            {dataSource === 'practice-access' && mainTab === 'inspector' && (
+              <PracticeAccessInspector
+                initialUrl={initialPracticeAccessUrl}
+                onInitialUrlConsumed={() => setInitialPracticeAccessUrl('')}
+              />
+            )}
+
+            {/* QOF COMPASS */}
+            {dataSource === 'qof' && (
+              <Suspense fallback={<p className="py-16 text-center text-slate-600" role="status">Loading QOF Compass</p>}>
+                <QofCompass bookmarks={sharedBookmarks} onBookmarksChange={updateSharedBookmarks} />
+              </Suspense>
+            )}
+
+            {/* TRIAGE SLOT ANALYSIS CONTENT */}
+            <div className={dataSource === 'local' && mainTab === 'triage' ? '' : 'hidden'}>
+              <TriageSlotAnalysis />
+            </div>
+
+            {/* FOLLOW UP ANALYSIS CONTENT */}
+            <div className={dataSource === 'local' && mainTab === 'followup' ? '' : 'hidden'}>
+              <FollowUpAnalysis />
+            </div>
+
+            {/* GSF REPORT CONTENT */}
+            <div className={dataSource === 'local' && mainTab === 'gsf' ? '' : 'hidden'}>
+              <GSFReport />
+            </div>
+          </div>
         )}
-
-        {/* QOF COMPASS */}
-        {dataSource === 'qof' && (
-          <Suspense fallback={<p className="py-16 text-center text-slate-600" role="status">Loading QOF Compass</p>}>
-            <QofCompass bookmarks={sharedBookmarks} onBookmarksChange={updateSharedBookmarks} />
-          </Suspense>
-        )}
-
-        {/* TRIAGE SLOT ANALYSIS CONTENT */}
-        <div className={dataSource === 'local' && mainTab === 'triage' ? '' : 'hidden'}>
-          <TriageSlotAnalysis />
-        </div>
-
-        {/* FOLLOW UP ANALYSIS CONTENT */}
-        <div className={dataSource === 'local' && mainTab === 'followup' ? '' : 'hidden'}>
-          <FollowUpAnalysis />
-        </div>
-
-        {/* GSF REPORT CONTENT */}
-        <div className={dataSource === 'local' && mainTab === 'gsf' ? '' : 'hidden'}>
-          <GSFReport />
-        </div>
 
       </main>
       {inTool && <SiteFooter {...footerActions} />}
@@ -3288,21 +2956,6 @@ export default function App() {
           setRawOnlineData([]);
           setForecastData(null);
           setShowResetConfirm(false);
-        }}
-      />
-
-      <AIConsentModal
-        isOpen={showAIConsent}
-        onClose={() => setShowAIConsent(false)}
-        onProceed={() => {
-          setShowAIConsent(false);
-          runAIAnalysis();
-          trackLocalToolEvent({
-            tool: LOCAL_TOOL_IDS.DEMAND_CAPACITY,
-            action: 'ai_analysis_requested',
-            eventName: 'ai_analysis_requested',
-            surface: 'main',
-          });
         }}
       />
 

@@ -1,10 +1,11 @@
-// What every page needs as it opens: the news, the usage counters and whether
-// people must sign in. Read by everyone, so it is answered from the shared cache.
+// What every page needs as it opens: the news, the usage counters and the newest
+// month of data. Read by everyone, so it is answered from the shared cache.
 
 import { invalidateByTag } from '@vercel/functions';
+import { isoMonthToLabel } from '../../src/data/appointmentTrendSchema.js';
 import { getDb } from './db/client.js';
+import { currentRelease } from './national/published.js';
 import { activeNews } from './news.js';
-import { readSettings } from './settings.js';
 import { keep, readCache, remember } from './sharedCache.js';
 import { usageTotals } from './usage.js';
 
@@ -14,13 +15,13 @@ const HOUR = 60 * 60;
 
 async function load() {
   const db = getDb();
-  const [settings, news, totals] = await Promise.all([readSettings(db), activeNews(db), usageTotals(db)]);
-  return { signInRequired: settings.signInRequired, news, totals };
+  const [news, totals, release] = await Promise.all([activeNews(db), usageTotals(db), currentRelease()]);
+  return { news, totals, latestMonth: release ? isoMonthToLabel(release.latestMonth) : null };
 }
 
 export const siteContent = () => remember(KEY, HOUR, load);
 
-/** Call after changing news or a setting, so visitors see it at once. */
+/** Call after changing news or publishing a month, so visitors see it at once. */
 export async function refreshSite() {
   await keep(KEY, await load());
   await invalidateByTag(SITE_TAG).catch((error) => {

@@ -4,11 +4,12 @@
 //   POST /api/account { action: 'send-code', … }     see ACTIONS below
 
 import { getDb } from './_lib/db/client.js';
-import { AccountError, deleteAccount, recordSignIn, savePreferences, saveProfile } from './_lib/auth/accounts.js';
+import { AccountError, deleteAccount, recordSignIn, saveProfile } from './_lib/auth/accounts.js';
 import { CODE_MINUTES, createCode, discardCode, redeemCode } from './_lib/auth/codes.js';
 import { currentUser, isFromThisSite } from './_lib/auth/guards.js';
 import { endEverySession, endSession, listSessions, startSession } from './_lib/auth/sessions.js';
 import { signInCodeEmail } from './_lib/emailTemplates.js';
+import { findOrganisation } from './_lib/national/organisations.js';
 import { NHS_NET_EMAIL_ERROR, isNhsNetEmail } from './_lib/nhsEmail.js';
 import { countUse, tryAgainText, visitorKey } from './_lib/rateLimits.js';
 import { getAppUrl, sendEmail } from './_lib/sendEmail.js';
@@ -36,13 +37,10 @@ const cleanAddress = (value) => {
 export const publicAccount = (user) => user && {
   email: user.email,
   name: user.name,
-  jobRole: user.jobRole,
-  odsCode: user.odsCode,
-  practiceName: user.practiceName,
+  organisation: user.organisation,
   isAdmin: user.isAdmin,
   isOwner: user.isOwner,
   registered: Boolean(user.registeredAt),
-  preferences: user.preferences,
   signedInUntil: user.signedInUntil,
 };
 
@@ -84,24 +82,25 @@ async function signIn({ db, req, res, body }) {
   return { account: publicAccount({ ...user, signedInUntil: expiresAt.toISOString() }) };
 }
 
-async function saveDetails({ db, user, body }) {
-  const name = clean(body.name, 80);
-  const jobRole = clean(body.jobRole, 80);
-  const odsCode = clean(body.odsCode, 10).toUpperCase();
-  if (name.length < 2) throw new AccountError('Enter your name.');
-  if (!jobRole) throw new AccountError('Choose your role.');
-  if (odsCode && !/^[A-Z0-9]{3,10}$/.test(odsCode)) throw new AccountError('That practice code isn’t valid.');
-  const saved = await saveProfile(db, user.id, { name, jobRole, odsCode, practiceName: odsCode ? clean(body.practiceName, 120) : '' });
-  return { account: publicAccount({ ...saved, signedInUntil: user.signedInUntil }) };
+/** Practices, PCNs and ICBs are chosen from a list. Anything else is typed in. */
+async function checkedOrganisation({ type, code, name }) {
+  if (!type) throw new AccountError('Choose where you work.');
+  if (type === 'other') {
+    const given = clean(name, 120);
+    if (given.length < 2) throw new AccountError('Enter the name of your organisation.');
+    return { type, code: '', name: given };
+  }
+  const found = await findOrganisation(String(type), String(code));
+  if (!found) throw new AccountError('Choose your organisation from the list.');
+  return found;
 }
 
-async function rememberPreferences({ db, user, body }) {
-  const practices = Array.isArray(body.savedPractices) ? body.savedPractices : null;
-  if (!practices || practices.length > 50 || !practices.every((code) => /^[A-Z0-9]{3,10}$/.test(code))) {
-    throw new AccountError('Those saved practices could not be read.');
-  }
-  await savePreferences(db, user.id, { savedPractices: practices });
-  return { saved: true };
+async function saveDetails({ db, user, body }) {
+  const name = clean(body.name, 80);
+  if (name.length < 2) throw new AccountError('Enter your full name.');
+  const organisation = await checkedOrganisation(body.organisation || {});
+  const saved = await saveProfile(db, user.id, { name, organisation });
+  return { account: publicAccount({ ...saved, signedInUntil: user.signedInUntil }) };
 }
 
 // `signedIn` actions are given the signed-in person as `user`.
@@ -114,7 +113,6 @@ const ACTIONS = {
     run: async ({ db, req, res, user }) => { await endEverySession(db, user.id); await endSession(db, req, res); return { account: null }; },
   },
   'save-details': { signedIn: true, run: saveDetails },
-  'save-practices': { signedIn: true, run: rememberPreferences },
   'list-devices': { signedIn: true, run: async ({ db, req, user }) => ({ devices: await listSessions(db, req, user.id) }) },
   'delete-account': {
     signedIn: true,

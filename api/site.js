@@ -1,4 +1,4 @@
-// GET /api/site  The news, usage counters and sign-in rule every page starts with.
+// GET /api/site  The news, usage counters and newest month of data every page starts with.
 
 import { SITE_TAG, siteContent } from './_lib/site.js';
 

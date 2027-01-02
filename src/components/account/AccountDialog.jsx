@@ -9,7 +9,7 @@ import { quietButton } from './styles.js';
 
 const dateText = (value) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
-function AccountDetails({ account, onEdit, onClose }) {
+function AccountDetails({ account, onEdit }) {
   const [devices, setDevices] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
@@ -24,7 +24,8 @@ function AccountDetails({ account, onEdit, onClose }) {
     setError('');
     try {
       await work();
-      onClose();
+      // A fresh page, so nothing of theirs is left on this one.
+      window.location.assign('/');
     } catch (problem) {
       setError(problem.message);
     }
@@ -36,7 +37,7 @@ function AccountDetails({ account, onEdit, onClose }) {
         <div className="min-w-0">
           <p className="text-base font-bold text-slate-900">{account.name}</p>
           <p className="break-all">{account.email}</p>
-          <p className="mt-1">{[account.jobRole, account.practiceName].filter(Boolean).join(', ')}</p>
+          {account.organisation && <p className="mt-1">{account.organisation.name}</p>}
         </div>
         <button type="button" className={quietButton} onClick={onEdit}>Edit</button>
       </div>
@@ -90,7 +91,7 @@ export default function AccountDialog({ onClose }) {
 
   const registering = Boolean(account) && !account.registered;
   const title = !account ? 'Sign in to CAIP' : registering ? 'Finish registering' : 'Your account';
-  const intro = !account ? 'For anyone with an NHS.net email' : registering ? 'Just once, so we know who’s using CAIP' : null;
+  const intro = !account ? 'For anyone with an NHS.net email' : registering ? 'We only ask once, so we know who’s using CAIP' : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={onClose}>
@@ -101,7 +102,7 @@ export default function AccountDialog({ onClose }) {
         {account && (registering || editing) && (
           <DetailsForm account={account} onSaved={() => (registering ? onClose() : setEditing(false))} onCancel={editing ? () => setEditing(false) : undefined} />
         )}
-        {managing && account && !registering && !editing && <AccountDetails account={account} onEdit={() => setEditing(true)} onClose={onClose} />}
+        {managing && account && !registering && !editing && <AccountDetails account={account} onEdit={() => setEditing(true)} />}
       </div>
     </div>
   );

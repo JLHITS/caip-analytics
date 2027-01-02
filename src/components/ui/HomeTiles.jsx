@@ -121,7 +121,7 @@ export default function HomeTiles({
       <section id="practice-tools" tabIndex={-1} aria-labelledby="tools-title" className="home-wrap home-tools">
         <div className="home-section-title">
           <h2 id="tools-title">More practice tools</h2>
-          <p><ShieldCheck size={17} /> Free to use <span aria-hidden="true">·</span> No sign-in required</p>
+          <p><ShieldCheck size={17} /> Free to use <span aria-hidden="true">·</span> Sign in with your NHS.net email</p>
         </div>
         <div className="home-tool-grid">
           {practiceTools.map(tool => {

@@ -5,6 +5,7 @@
 
 import { Readable } from 'node:stream';
 import { createBrotliDecompress } from 'node:zlib';
+import { organisations } from './_lib/national/organisations.js';
 import {
   INDEX_TAG,
   currentRelease,
@@ -83,6 +84,7 @@ export default async function handler(req, res) {
     }
 
     if (path === 'notes.json') return sendText(res, await dataNotes());
+    if (path === 'organisations.json') return sendText(res, await organisations());
 
     const dataset = INDEX.exec(path)?.[1];
     if (dataset || path === 'v2/manifest.json') {

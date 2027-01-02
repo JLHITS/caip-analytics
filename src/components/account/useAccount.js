@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { checkAccount, getAccount, onAccountChange } from '../../utils/account.js';
+import { checkAccount, getAccount, mayBeSignedIn, onAccountChange } from '../../utils/account.js';
 
 /** The signed-in account or null, kept up to date across the page. */
 export function useAccount() {
@@ -14,14 +14,34 @@ export function useAccount() {
  */
 export function useCheckedAccount() {
   const account = useSyncExternalStore(onAccountChange, getAccount);
-  const [state, setState] = useState({ checking: true, error: '' });
+  const [{ checking, error, unconfirmed }, setState] = useState(() => ({ checking: mayBeSignedIn(), error: '' }));
   useEffect(() => {
     let current = true;
     checkAccount({ now: true }).then(
       () => current && setState({ checking: false, error: '' }),
-      (error) => current && setState({ checking: false, error: error.message }),
+      // What this browser remembers is not enough. Signing in again is.
+      (problem) => current && setState({ checking: false, error: problem.message, unconfirmed: getAccount() }),
     );
     return () => { current = false; };
   }, []);
-  return { ...state, account: state.checking || state.error ? null : account };
+  return { checking, error, account: checking || account === unconfirmed ? null : account };
+}
+
+/**
+ * Who may use the practice tools: anyone signed in who has registered.
+ * `opened` stays true once someone has been let in, so that a tool can wait out of
+ * sight, with the person's work in it, if their sign-in ends while it is open.
+ */
+export function useToolAccess() {
+  const account = useAccount();
+  const registered = Boolean(account?.registered);
+  const [openedBy, setOpenedBy] = useState(null);
+  if (registered && !openedBy) setOpenedBy(account.email);
+
+  const someoneElse = registered && openedBy && account.email !== openedBy;
+  useEffect(() => {
+    // Anything still on the page belongs to whoever was here before.
+    if (someoneElse) window.location.reload();
+  }, [someoneElse]);
+  return { account, registered: registered && !someoneElse, opened: registered || Boolean(openedBy) };
 }

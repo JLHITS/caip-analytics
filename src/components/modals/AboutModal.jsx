@@ -142,8 +142,10 @@ const AboutModal = ({ isOpen, onClose, onOpenFeedback, timesUsed = 0, caipAnalys
           <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 mt-6">
             <p className="text-sm text-amber-900">
               <strong>Please note:</strong> This tool is for decision support only and does not constitute clinical advice.
-              Data processing happens locally in your browser and no data is stored on our servers. However, AI analysis
-              (if used) sends anonymized statistical data to third-party services (raw numbers with context descriptions).
+              Files you add to a tool are processed locally in your browser and are never stored on our servers. We keep
+              a dashboard’s figures only if you create a share link for it. CAIP AI Analysis sends a practice’s published
+              NHS England figures to a third-party service. If you register, we keep your name, NHS.net email address and
+              organisation until you delete your account.
               If you opt in to email notifications, your email address is stored securely with our email providers
               (Resend, with Brevo as a backup) and is retained until you unsubscribe. You can unsubscribe with one
               click from any email we send.

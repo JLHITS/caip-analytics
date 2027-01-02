@@ -1,7 +1,7 @@
 // Dashboards shared by link, and comparisons of them. They are kept by the
 // server: see api/share.js.
 
-import { callApi } from './api';
+import { callPrivateApi } from './account.js';
 
 // Rate limiting constants
 const RATE_LIMIT_KEY = 'caip_share_rate_limit';
@@ -48,7 +48,7 @@ async function pack(dashboard) {
  */
 export async function shareDashboard(dashboard, type) {
   checkRateLimit('share link');
-  const { id, expiresAt } = await callApi('/api/share', await pack({ ...dashboard, type })).catch((error) => {
+  const { id, expiresAt } = await callPrivateApi('/api/share', await pack({ ...dashboard, type })).catch((error) => {
     // Too much even to be sent, so the answer did not come from CAIP.
     if (error.status === 413 && !error.data) throw new Error('Dashboard too large. Maximum is 900KB. Use Excel export instead.');
     throw error;
@@ -65,7 +65,7 @@ const opened = new Map();
  */
 export function openSharedDashboard(shareId) {
   if (!opened.has(shareId)) {
-    const request = callApi(`/api/share?id=${shareId}`);
+    const request = callPrivateApi(`/api/share?id=${shareId}`);
     opened.set(shareId, request);
     request.catch(() => opened.delete(shareId));
   }
@@ -78,14 +78,14 @@ export function openSharedDashboard(shareId) {
  */
 export async function createComparisonSet(shareIds, name) {
   checkRateLimit('comparison');
-  const { id, expiresAt } = await callApi('/api/share', { name, shareIds });
+  const { id, expiresAt } = await callPrivateApi('/api/share', { name, shareIds });
   countLink();
   return { comparisonId: id, comparisonUrl: `${window.location.origin}/compare/${id}`, expiresAt: new Date(expiresAt) };
 }
 
 /** Open a comparison: `{ name, shareIds, expiresAt }`. */
 export async function loadComparisonSet(comparisonId) {
-  const comparison = await callApi(`/api/share?comparison=${comparisonId}`);
+  const comparison = await callPrivateApi(`/api/share?comparison=${comparisonId}`);
   return { ...comparison, expiresAt: new Date(comparison.expiresAt) };
 }
 

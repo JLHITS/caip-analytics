@@ -43,6 +43,9 @@ const keep = (account) => {
 /** The last known account, or null. Never use it to decide what someone may do. */
 export const getAccount = () => held?.account ?? null;
 
+/** Whether it is worth asking the server who is signed in. */
+export const mayBeSignedIn = () => hasSession();
+
 export function onAccountChange(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -76,17 +79,12 @@ export const signOutEverywhere = () => withAccount({ action: 'sign-out-everywher
 export const deleteAccount = () => withAccount({ action: 'delete-account' });
 export const listDevices = async () => (await callApi(ACCOUNT_API, { action: 'list-devices' })).devices;
 
-export async function saveSavedPractices(savedPractices) {
-  await callApi(ACCOUNT_API, { action: 'save-practices', savedPractices });
-  if (held) setHeld({ ...held, account: { ...held.account, preferences: { ...held.account.preferences, savedPractices } } });
-}
-
 const noticeSignedOut = (status, code) => {
-  if (status === 401 || (status === 403 && code === 'not-allowed')) keep(null);
+  if (status === 401 || (status === 403 && ['not-allowed', 'not-registered'].includes(code))) keep(null);
 };
 
-/** `callApi` for the admin portal: if the sign-in has ended, the portal shows it. */
-export async function callAdminApi(path, body, options) {
+/** `callApi` for anything that needs a sign-in: if that has ended, the page shows it. */
+export async function callPrivateApi(path, body, options) {
   try {
     return await callApi(path, body, options);
   } catch (error) {
@@ -94,6 +92,7 @@ export async function callAdminApi(path, body, options) {
     throw error;
   }
 }
+export const callAdminApi = callPrivateApi;
 
 /** `fetch` for the admin portal, for code that needs the whole response. */
 export async function adminFetch(resource, options = {}) {

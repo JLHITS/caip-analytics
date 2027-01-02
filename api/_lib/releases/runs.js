@@ -271,7 +271,11 @@ export async function publishRun(db, runId, { admin = null, publishedBy = admin?
 }
 
 /** Everything that shows national data picks up a newly chosen release. */
-export const showCurrentRelease = () => Promise.all([refreshCurrentRelease(), refreshSurgeryScreen(), refreshSite()]);
+export async function showCurrentRelease() {
+  await refreshCurrentRelease();
+  // These are made from the release, so they follow it.
+  await Promise.all([refreshSurgeryScreen(), refreshSite()]);
+}
 
 async function canPublishItself(db, run) {
   const [{ publishAutomatically }, latest] = await Promise.all([readSettings(db), publishedMonth(db)]);
