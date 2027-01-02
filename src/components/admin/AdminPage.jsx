@@ -76,7 +76,7 @@ export default function AdminPage() {
         <h1>CAIP Admin</h1>
         <div className="ap-top-account">
           {account && <span>{account.email}</span>}
-          <a href="/"><ExternalLink size={15} aria-hidden="true" /> View site</a>
+          <a href="/"><ExternalLink size={15} aria-hidden="true" /> <span>View site</span></a>
           {account && <button type="button" onClick={() => signOut()}><LogOut size={15} aria-hidden="true" /> Sign out</button>}
         </div>
       </header>

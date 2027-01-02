@@ -27,6 +27,7 @@
 .ap-top h1 { font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
 .ap-top-account { display: flex; align-items: center; gap: 18px; margin-left: auto; color: #d0daea; font-size: 13px; }
 .ap-top-account > span { overflow: hidden; max-width: 240px; text-overflow: ellipsis; white-space: nowrap; }
+.ap-top :is(h1, a, button) { white-space: nowrap; }
 .ap-top-account :is(a, button) { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; font-weight: 600; }
 .ap-top-account :is(a, button):hover { color: var(--aqua); }
 .ap-nav-toggle { display: none; }
@@ -56,7 +57,7 @@
 .ap-page-heading h2 { font-size: 26px; font-weight: 750; line-height: 1.2; letter-spacing: -.03em; }
 .ap-page-heading p { max-width: 68ch; margin-top: 5px; color: var(--muted); font-size: 15px; }
 .ap-panel { min-width: 0; padding: 20px 22px 22px; border: 1px solid var(--edge); border-radius: 14px; background: #fff; }
-.ap-panel-heading { margin-bottom: 14px; }
+.ap-panel-heading:not(:last-child) { margin-bottom: 14px; }
 .ap-panel > :is(.ap-meter, .ap-notice, .ap-field, p) + :is(.ap-meter, .ap-notice, .ap-field, p) { margin-top: 16px; }
 .ap-panel-heading h3 { font-size: 17px; font-weight: 700; letter-spacing: -.015em; }
 .ap-panel-heading p { max-width: 72ch; margin-top: 3px; color: var(--muted); }
@@ -155,4 +156,8 @@
   .ap-nav-inner { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
   .ap-nav-inner > div + div { margin-top: 0; }
   .ap-main { padding-top: 22px; }
+}
+@media (max-width: 480px) {
+  /* Only the icon of "View site" fits. */
+  .ap-top-account a span { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
 }

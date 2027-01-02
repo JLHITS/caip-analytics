@@ -26,6 +26,7 @@
 
 import { ANALYSIS_COLLECTIONS } from './analyses.js';
 import { newsAndEmail } from './newsAndEmail.js';
+import { practiceInspector } from './practiceInspector.js';
 import { retired } from './retired.js';
 import { usageSharingGames } from './usageSharingGames.js';
 
@@ -36,4 +37,5 @@ export const COLLECTIONS = [
   retired('telephonyStats'),
   ...usageSharingGames,
   ...newsAndEmail,
+  ...practiceInspector,
 ];

@@ -12,7 +12,7 @@ import { isAutomatedChallengeResponse, recoverAutomatedChallenge } from './chall
 
 export class PracticeAccessInspectionService {
   constructor({
-    store,
+    db,
     limits = {},
     now = () => new Date(),
     httpClient,
@@ -24,7 +24,6 @@ export class PracticeAccessInspectionService {
     buildValidationFailure = buildValidationFailedReport,
     axeSource,
   } = {}) {
-    this.store = store;
     this.limits = { ...DEFAULT_LIMITS, ...limits };
     this.now = now;
     const deadlineAt = Date.now() + this.limits.internalDeadlineMs;
@@ -32,7 +31,7 @@ export class PracticeAccessInspectionService {
       limits: this.limits,
       budget: new RequestBudget({ maxAttempts: this.limits.maxHttpAttempts, deadlineAt }),
     });
-    this.odsClient = odsClient || new OdsClient({ httpClient: this.httpClient, store });
+    this.odsClient = odsClient || new OdsClient({ httpClient: this.httpClient, db });
     this.validate = validate;
     this.crawl = crawl;
     this.audit = audit;

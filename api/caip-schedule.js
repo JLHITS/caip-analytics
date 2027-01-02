@@ -80,7 +80,7 @@ async function requestCode({ db, req, body, send, appUrl }) {
   if (!code) {
     throw new ScheduleError('A code was sent less than a minute ago. Check your inbox, or wait a moment and try again.', { status: 429 });
   }
-  await send({ to: email, ...scheduleCodeEmail({ appUrl, code, practiceName, odsCode, expiresMinutes: CODE_MINUTES }) });
+  await send({ to: email, ...await scheduleCodeEmail({ appUrl, code, practiceName, odsCode, minutes: CODE_MINUTES }) });
   return { ok: true, expiresInMinutes: CODE_MINUTES };
 }
 

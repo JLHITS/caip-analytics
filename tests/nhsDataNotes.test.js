@@ -92,8 +92,8 @@ test('an administrator adds, changes and deletes a note, and visitors see it at 
 
   const again = await owner.call(endpoint, { method: 'DELETE', body: { id: added.body.note.id } });
   assert.deepEqual([again.status, again.body.error], [400, 'That note has already been deleted.']);
-  const { rows } = await db.query("SELECT action FROM app.audit_log WHERE action LIKE 'data note%' ORDER BY id");
-  assert.deepEqual(rows.map((row) => row.action), ['data note added', 'data note changed', 'data note deleted']);
+  const { rows } = await db.query("SELECT action FROM app.audit_log WHERE action LIKE '% a data note' ORDER BY id");
+  assert.deepEqual(rows.map((row) => row.action), ['Added a data note', 'Changed a data note', 'Deleted a data note']);
 });
 
 test('an incomplete note is refused, and so is anyone who is not an administrator', async () => {

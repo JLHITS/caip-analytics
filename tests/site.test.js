@@ -32,9 +32,9 @@ test('settings start at their defaults, are checked, and are recorded when chang
   for (const [name, value] of [['publishAutomatically', 'yes'], ['neonPlan', 'gold'], ['constructor', true], ['unknown', 1]]) {
     await assert.rejects(saveSetting(db, owner, name, value), TypeError);
   }
-  const { rows } = await db.query("SELECT actor_email, target, detail FROM app.audit_log WHERE action = 'setting changed' ORDER BY id");
-  assert.deepEqual(rows.map((row) => [row.actor_email, row.target, row.detail.value]), [
-    [owner.email, 'publishAutomatically', false], [owner.email, 'neonPlan', 'launch'],
+  const { rows } = await db.query("SELECT actor_email, target, detail FROM app.audit_log WHERE action = 'Changed a setting' ORDER BY id");
+  assert.deepEqual(rows.map((row) => [row.actor_email, row.target, row.detail.now]), [
+    [owner.email, 'Publish new months automatically', 'off'], [owner.email, 'Neon plan', 'launch'],
   ]);
 });
 

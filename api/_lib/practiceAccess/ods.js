@@ -1,11 +1,16 @@
-/* global process */
-import { createHash } from 'node:crypto';
+import { readCache, writeCache } from '../sharedCache.js';
+import { awaitWithSignal } from './abort.js';
 import { ODS_BASE_URL } from './constants.js';
 import { OdsUnavailableError } from './errors.js';
+import { countDirectoryRequest } from './store.js';
 
-const DETAIL_TTL_MS = 7 * 24 * 60 * 60_000;
-const SEARCH_TTL_MS = 6 * 60 * 60_000;
-const MIN_REQUEST_GAP_MS = 250;
+const HOUR = 60 * 60;
+const DETAILS_KEPT_FOR = 7 * 24 * HOUR;
+const SEARCHES_KEPT_FOR = 6 * HOUR;
+// Just over a quarter of a second, so one inspection alone stays within the
+// limit of four requests a second that all inspections share.
+const MIN_REQUEST_GAP_MS = 260;
+const TRIES_FOR_A_TURN = 5;
 const ODS_CODE_PATTERN = /^[A-Z0-9]{3,10}$/;
 let nextOdsRequestAt = 0;
 
@@ -97,27 +102,9 @@ export function normalizeOdsSearchResults(payload) {
   })).filter((entry) => entry.odsCode);
 }
 
-// Cache only the normalized, bounded structures used by the matcher. The
-// versioned prefix prevents older raw ORD payloads from being read after a
-// deployment of this representation.
-const cacheKey = (value) => `ods-normalized-v1-${createHash('sha256').update(value).digest('hex')}`;
-
-const awaitWithSignal = (operation, signal) => {
-  if (!signal) return operation;
-  if (signal.aborted) return Promise.reject(signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
-  return new Promise((resolve, reject) => {
-    const finish = (callback, value) => {
-      signal.removeEventListener('abort', onAbort);
-      callback(value);
-    };
-    const onAbort = () => finish(reject, signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
-    signal.addEventListener('abort', onAbort, { once: true });
-    Promise.resolve(operation).then(
-      (value) => finish(resolve, value),
-      (error) => finish(reject, error),
-    );
-  });
-};
+// Only the small normalized answers are cached. Change the version whenever what
+// they hold changes, so that older ones are not read.
+const cacheKey = (path) => `ods:v1:${path}`;
 
 const abortableDelay = (milliseconds, signal) => new Promise((resolve, reject) => {
   if (milliseconds <= 0) {
@@ -138,10 +125,10 @@ const abortableDelay = (milliseconds, signal) => new Promise((resolve, reject) =
 });
 
 export class OdsClient {
-  constructor({ httpClient, store, now = () => Date.now(), delay = abortableDelay } = {}) {
+  constructor({ httpClient, db, now = () => Date.now(), delay = abortableDelay } = {}) {
     if (!httpClient) throw new TypeError('OdsClient requires a safe HTTP client.');
     this.httpClient = httpClient;
-    this.store = store;
+    this.db = db;
     this.now = now;
     this.delay = delay;
   }
@@ -150,7 +137,7 @@ export class OdsClient {
     const code = normalizeOdsCode(rawCode);
     if (!code) return null;
     const path = `/organisations/${encodeURIComponent(code)}?_format=json`;
-    return this.#getJson(path, DETAIL_TTL_MS, signal, normalizeOdsOrganisation);
+    return this.#getJson(path, DETAILS_KEPT_FOR, signal, normalizeOdsOrganisation);
   }
 
   async search({ postcode, name, limit = 12, signal } = {}) {
@@ -163,42 +150,33 @@ export class OdsClient {
     if (postcodeKey(postcode).length >= 5) params.set('PostCode', text(postcode, 20));
     else if (text(name).length >= 4) params.set('Name', text(name, 120));
     else return [];
-    return this.#getJson(`/organisations?${params}`, SEARCH_TTL_MS, signal, normalizeOdsSearchResults);
+    return this.#getJson(`/organisations?${params}`, SEARCHES_KEPT_FOR, signal, normalizeOdsSearchResults);
   }
 
-  async #getJson(path, ttlMs, signal, normalize) {
-    const key = cacheKey(path);
-    try {
-      const cached = await awaitWithSignal(this.store?.getOdsCache?.(key), signal);
-      if (cached !== null && cached !== undefined) return cached;
-    } catch (error) {
-      if (signal?.aborted) throw signal.reason || error;
-      if (process.env.NODE_ENV === 'production') throw new OdsUnavailableError(error.message);
-    }
-
+  // Every inspection shares one limit, so that a busy day never overloads the directory.
+  async #waitForTurn(signal) {
     const observedNow = this.now();
     const reservedAt = Math.max(observedNow, nextOdsRequestAt);
     nextOdsRequestAt = reservedAt + MIN_REQUEST_GAP_MS;
-    const waitMs = Math.max(0, reservedAt - observedNow);
-    if (waitMs) await this.delay(waitMs, signal);
+    if (reservedAt > observedNow) await this.delay(reservedAt - observedNow, signal);
 
-    if (this.store?.durable) {
-      try {
-        const shortRate = await awaitWithSignal(
-          this.store.consumeRateLimit({ key: 'ods-api-short', limit: 4, windowMs: 1_000 }),
-          signal,
-        );
-        if (!shortRate.allowed) throw new OdsUnavailableError('ODS short-window request throttle reached.');
-        const minuteRate = await awaitWithSignal(
-          this.store.consumeRateLimit({ key: 'ods-api-minute', limit: 240, windowMs: 60_000 }),
-          signal,
-        );
-        if (!minuteRate.allowed) throw new OdsUnavailableError('ODS request throttle reached.');
-      } catch (error) {
-        if (signal?.aborted) throw signal.reason || error;
-        if (error instanceof OdsUnavailableError) throw error;
-        throw new OdsUnavailableError(error.message);
-      }
+    for (let tries = 1; tries <= TRIES_FOR_A_TURN; tries += 1) {
+      const { allowed, retryAfter } = await awaitWithSignal(countDirectoryRequest(this.db), signal);
+      if (allowed) return;
+      await this.delay(retryAfter * 1_000, signal);
+    }
+    throw new OdsUnavailableError('Too many inspections are asking the directory at once.');
+  }
+
+  async #getJson(path, ttl, signal, normalize) {
+    const cached = await awaitWithSignal(readCache(cacheKey(path)), signal);
+    if (cached) return cached;
+
+    try {
+      await this.#waitForTurn(signal);
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      throw new OdsUnavailableError(error.message);
     }
 
     let response;
@@ -224,12 +202,7 @@ export class OdsClient {
     } catch {
       throw new OdsUnavailableError('ODS returned an unreadable response.');
     }
-    try {
-      await awaitWithSignal(this.store?.setOdsCache?.(key, value, ttlMs), signal);
-    } catch (error) {
-      if (signal?.aborted) throw signal.reason || error;
-      if (process.env.NODE_ENV === 'production') throw new OdsUnavailableError(error.message);
-    }
+    await awaitWithSignal(writeCache(cacheKey(path), value, { ttl }), signal);
     return value;
   }
 }

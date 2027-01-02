@@ -16,6 +16,11 @@ export const HOUSEKEEPING = [
   { name: 'who was sent emails over a year ago', run: remove("DELETE FROM app.email_deliveries WHERE updated_at < now() - interval '1 year'") },
   { name: 'old health checks', run: remove("DELETE FROM app.health_checks WHERE checked_at < now() - interval '1 year'") },
   { name: 'unfinished uploads', run: remove("DELETE FROM national.upload_parts WHERE created_at < now() - interval '1 day'") },
+  { name: 'abandoned inspector locks', run: remove('DELETE FROM app.inspector_locks WHERE expires_at < now()') },
+  { name: 'inspection results after 30 days', run: remove("DELETE FROM app.inspector_reports WHERE inspected_at < now() - interval '30 days'") },
+  { name: 'self-verifications after 180 days', run: remove("DELETE FROM app.inspector_self_verifications WHERE created_at < now() - interval '180 days'") },
+  { name: 'inspector events after 400 days', run: remove("DELETE FROM app.inspector_events WHERE created_at < now() - interval '400 days'") },
+  { name: 'inspector feedback after 730 days', run: remove("DELETE FROM app.inspector_feedback WHERE created_at < now() - interval '730 days'") },
 ];
 
 /** Run every task. One that fails is reported and does not stop the others. */

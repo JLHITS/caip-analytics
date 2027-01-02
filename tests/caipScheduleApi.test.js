@@ -34,7 +34,7 @@ function start({ firstAnalysis = 'next-release', configured = true, send } = {})
   return { handler, post, get, signUp, sent, welcomed };
 }
 
-const codeIn = (message) => message.subject.match(/^(\d{6})/)[1];
+const codeIn = (message) => message.text.match(/^Your confirmation code: (\d{6})\n/)[1];
 const notThis = (code) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
 const aMinuteLater = (email) => db.query(
   "UPDATE app.analysis_subscriptions SET code_sent_at = code_sent_at - interval '61 seconds' WHERE email = $1", [email],
@@ -50,7 +50,7 @@ test('a code is emailed to an NHS address, and only its hash is kept', async () 
   const [message] = h.sent;
   const code = codeIn(message);
   assert.equal(message.to, 'jo.bloggs@nhs.net');
-  assert.match(message.text, new RegExp(`Your confirmation code is ${code}`));
+  assert.equal(message.subject, 'Your CAIP confirmation code');
   assert.match(message.html, /Queens Park b Medical \/b Centre \(A81002\)/);
   assert.doesNotMatch(message.html, /<b>Medical/, 'markup in a name never reaches the email as markup');
 

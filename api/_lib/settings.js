@@ -1,5 +1,6 @@
 // Choices administrators make about how CAIP runs. A setting nobody has changed
-// has no row, and uses the default given here.
+// has no row, and uses the default given here. `label` is what the activity log
+// calls it.
 
 import process from 'node:process';
 import { recordAction } from './auditLog.js';
@@ -7,10 +8,11 @@ import { recordAction } from './auditLog.js';
 const yesOrNo = (value) => typeof value === 'boolean';
 
 export const SETTINGS = Object.freeze({
-  fetchAutomatically: { initial: true, accepts: yesOrNo },
-  publishAutomatically: { initial: true, accepts: yesOrNo },
-  neonPlan: { initial: 'free', accepts: (value) => ['free', 'launch'].includes(value) },
+  fetchAutomatically: { label: 'Fetch new months automatically', initial: true, accepts: yesOrNo },
+  publishAutomatically: { label: 'Publish new months automatically', initial: true, accepts: yesOrNo },
+  neonPlan: { label: 'Neon plan', initial: 'free', accepts: (value) => ['free', 'launch'].includes(value) },
   surgeryScreenPractices: {
+    label: 'SurgeryScreen practices',
     // Where the list was kept before administrators could change it themselves.
     get initial() { return process.env.SURGERYSCREEN_PRACTICES || ''; },
     accepts: (value) => typeof value === 'string' && value.length <= 20_000,
@@ -35,5 +37,6 @@ export async function saveSetting(db, admin, name, value) {
      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`,
     [name, JSON.stringify(value), admin.id],
   );
-  await recordAction(db, admin, 'setting changed', name, { value });
+  const now = typeof value === 'boolean' ? (value ? 'on' : 'off') : value || 'nothing';
+  await recordAction(db, admin, 'Changed a setting', SETTINGS[name].label, { now });
 }

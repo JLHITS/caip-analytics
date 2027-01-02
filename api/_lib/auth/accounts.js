@@ -125,20 +125,19 @@ export async function removeAccount(db, admin, id) {
   await recordAction(db, admin, 'Deleted an account', person.email);
 }
 
+/** Everyone whose details match, administrators first. `more` is true if not all are listed. */
 export async function listAccounts(db, { search = '', limit = 200 } = {}) {
   const { rows } = await db.query(`
-    SELECT ${ACCOUNT_COLUMNS.map((column) => `person.${column}`).join(', ')},
-      (SELECT count(*) FROM app.sessions held WHERE held.user_id = person.id AND held.expires_at > now()) AS devices
-    FROM app.users person
+    SELECT ${ACCOUNT_COLUMNS.join(', ')} FROM app.users
     WHERE $1 = '' OR concat_ws(' ', email, full_name, organisation_code, organisation_name) ILIKE '%' || $1 || '%'
     ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, last_signed_in_at DESC NULLS LAST, email
     LIMIT $2
-  `, [search.replace(/[\\%_]/g, '\\$&'), limit]);
+  `, [search.replace(/[\\%_]/g, '\\$&'), limit + 1]);
   const { rows: [totals] } = await db.query(`
     SELECT count(*) AS people, count(registered_at) AS registered,
       count(*) FILTER (WHERE role <> 'user') AS admins,
       count(*) FILTER (WHERE last_signed_in_at > now() - interval '30 days') AS recent
     FROM app.users
   `);
-  return { accounts: rows.map((row) => ({ ...accountFrom(row), devices: row.devices })), totals };
+  return { accounts: rows.slice(0, limit).map(accountFrom), more: rows.length > limit, totals };
 }
