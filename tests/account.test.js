@@ -18,7 +18,7 @@ let db;
 let sent;
 const account = createAccountHandler({ send: async (message) => { sent.push(message); } });
 const post = (browser, body, options) => browser.call(account, { method: 'POST', body, ...options });
-const lastCode = () => sent.at(-1).text.match(/(\d{3}) (\d{3})/).slice(1).join('');
+const lastCode = () => sent.at(-1).text.match(/Your sign-in code: (\d{6})\n/)[1];
 const wrongCode = () => String((Number(lastCode()) + 1) % 1_000_000).padStart(6, '0');
 
 async function signIn(browser, email) {
@@ -86,10 +86,9 @@ test('the email holds the code and no link to sign in with', async () => {
   await post(createBrowser(), { action: 'send-code', email: PERSON });
   const [message] = sent;
   assert.equal(message.to, PERSON);
-  assert.match(message.subject, /^\d{3} \d{3} is your CAIP sign-in code$/);
-  assert.doesNotMatch(message.text, /https?:/);
+  assert.equal(message.subject, 'Your CAIP sign-in code', 'the code does not show on a shared screen');
   const links = [...message.html.matchAll(/href="([^"]+)"/g)].map(([, link]) => link);
-  assert.ok(links.every((link) => link === 'https://caip.app'));
+  assert.deepEqual([...new Set(links)], ['https://caip.app']);
   const { rows } = await db.query('SELECT * FROM app.sign_in_codes');
   assert.ok(!JSON.stringify(rows).includes(lastCode()));
 });

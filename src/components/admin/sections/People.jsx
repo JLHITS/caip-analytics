@@ -90,7 +90,7 @@ export default function People({ admin }) {
             <Stats>
               <Stat label="Registered" value={formatNumber(data.totals.registered)} />
               <Stat label="Signed in, not registered" value={formatNumber(data.totals.people - data.totals.registered)} />
-              <Stat label="Signed in this month" value={formatNumber(data.totals.recent)} detail="In the last 30 days" />
+              <Stat label="Signed in, last 30 days" value={formatNumber(data.totals.recent)} />
               <Stat label="Administrators" value={formatNumber(data.totals.admins)} />
             </Stats>
           </Panel>

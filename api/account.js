@@ -8,7 +8,7 @@ import { AccountError, deleteAccount, recordSignIn, saveProfile } from './_lib/a
 import { CODE_MINUTES, createCode, discardCode, redeemCode } from './_lib/auth/codes.js';
 import { currentUser, isFromThisSite } from './_lib/auth/guards.js';
 import { endEverySession, endSession, listSessions, startSession } from './_lib/auth/sessions.js';
-import { signInCodeEmail } from './_lib/emailTemplates.js';
+import { signInCodeEmail } from './_lib/codeEmail.js';
 import { findOrganisation } from './_lib/national/organisations.js';
 import { NHS_NET_EMAIL_ERROR, isNhsNetEmail } from './_lib/nhsEmail.js';
 import { countUse, tryAgainText, visitorKey } from './_lib/rateLimits.js';
@@ -54,7 +54,7 @@ async function sendCode({ db, req, body, send }) {
   }
   const { id, code } = await createCode(db, email);
   try {
-    await send({ to: email, ...signInCodeEmail({ appUrl: getAppUrl(), code, minutes: CODE_MINUTES }) });
+    await send({ to: email, ...await signInCodeEmail({ appUrl: getAppUrl(), code, minutes: CODE_MINUTES }) });
   } catch (error) {
     console.error('Sign-in code was not sent:', error.message);
     await discardCode(db, id);

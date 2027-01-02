@@ -38,10 +38,9 @@ function logoUrl(appUrl) {
 
 /* ----------------------------- Layout shell ----------------------------- */
 
-// `width` is the widest the email grows; it stays fluid below that. Subscriber
-// emails keep the classic 600px, while long reports can ask for more room.
-function layout({ previewText = '', bodyHtml, footerHtml, accentColor, appUrl = 'https://caip.app', width = 600 }) {
-  const accent = accentColor || BRAND.brand;
+// The page every email sits on. `rowsHtml` is one or more table rows of one cell
+// each. `width` is the widest the email grows; it stays fluid below that.
+function page({ previewText = '', rowsHtml, headHtml = '', appUrl = 'https://caip.app', width = 600 }) {
   const home = appUrl.replace(/\/$/, '');
   return `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml">
@@ -54,9 +53,9 @@ function layout({ previewText = '', bodyHtml, footerHtml, accentColor, appUrl = 
   <title>${PRODUCT_NAME}</title>
   <!--[if mso]>
   <style type="text/css">
-    table, td, div, p, a { font-family: Arial, Helvetica, sans-serif !important; }
+    table, td, div, p, a, h1 { font-family: Arial, Helvetica, sans-serif !important; }
   </style>
-  <![endif]-->
+  <![endif]-->${headHtml}
 </head>
 <body style="margin:0;padding:0;background:${BRAND.slate100};font-family:${FONT};color:${BRAND.slate900};-webkit-font-smoothing:antialiased;">
   <div style="display:none;max-height:0px;overflow:hidden;font-size:1px;line-height:1px;color:${BRAND.slate100};opacity:0;">${previewText}</div>
@@ -67,6 +66,41 @@ function layout({ previewText = '', bodyHtml, footerHtml, accentColor, appUrl = 
       <td align="center" style="padding:24px 12px;">
         <table role="presentation" width="${width}" cellpadding="0" cellspacing="0" border="0" style="max-width:${width}px;width:100%;">
 
+          ${rowsHtml}
+
+          <!-- Brand signoff -->
+          <tr>
+            <td style="padding:14px 28px 0 28px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td align="center" style="font-size:11px;color:${BRAND.slate500};line-height:1.7;">
+                    <a href="${home}" target="_blank" style="color:${BRAND.slate700};text-decoration:none;font-weight:600;">caip.app</a>
+                    &nbsp;&middot;&nbsp; Built by Rushcliffe PCN &amp; Nottingham West PCN<br>
+                    Free to use &middot; your data is processed locally in your browser<br>
+                    For decision support only &mdash; not clinical advice.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+// CAIP's blue header above a white card. Subscriber emails keep the classic
+// 600px, while long reports can ask for more room.
+function layout({ bodyHtml, footerHtml, accentColor, appUrl = 'https://caip.app', ...rest }) {
+  const accent = accentColor || BRAND.brand;
+  const home = appUrl.replace(/\/$/, '');
+  return page({
+    ...rest,
+    appUrl,
+    rowsHtml: `
           <!-- Header card: logo tile + wordmark, mirroring the in-app header.
                The wordmark is live text, so the header still reads correctly in
                clients that block remote images by default. -->
@@ -133,30 +167,8 @@ function layout({ previewText = '', bodyHtml, footerHtml, accentColor, appUrl = 
                 </tr>
               </table>
             </td>
-          </tr>` : ''}
-
-          <!-- Brand signoff -->
-          <tr>
-            <td style="padding:14px 28px 0 28px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td align="center" style="font-size:11px;color:${BRAND.slate400};line-height:1.7;">
-                    <a href="${home}" target="_blank" style="color:${BRAND.slate500};text-decoration:none;font-weight:600;">caip.app</a>
-                    &nbsp;&middot;&nbsp; Built by Rushcliffe PCN &amp; Nottingham West PCN<br>
-                    Free to use &middot; your data is processed locally in your browser<br>
-                    <span style="color:${BRAND.slate400};">For decision support only &mdash; not clinical advice.</span>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
+          </tr>` : ''}`,
+  });
 }
 
 /* ------------------------- Bulletproof button --------------------------- */
@@ -198,32 +210,6 @@ function unsubscribeFooter({ appUrl, unsubscribeToken, email }) {
 <a href="${unsubUrl}" style="color:${BRAND.slate500};text-decoration:underline;">Unsubscribe</a>
 &nbsp;&middot;&nbsp;
 <a href="${appUrl}" style="color:${BRAND.slate500};text-decoration:underline;">Open the app</a>`;
-}
-
-/* ----------------------------- Sign-in code ----------------------------- */
-
-/** The code is the only thing to act on: no button or link to sign in with. */
-export function signInCodeEmail({ appUrl, code, minutes }) {
-  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
-  const body = `
-    <h1 style="margin:0 0 12px 0;font-size:24px;line-height:1.3;font-weight:700;color:${BRAND.slate900};">Your sign-in code</h1>
-    <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:${BRAND.slate700};">
-      Enter this code on caip.app to sign in. It works once and lasts ${minutes} minutes.
-    </p>
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:${BRAND.slate50};border:1px solid ${BRAND.slate200};border-radius:10px;margin:0 0 24px 0;">
-      <tr>
-        <td align="center" style="padding:20px 18px;font-family:Consolas,Menlo,monospace;font-size:34px;font-weight:700;letter-spacing:6px;color:${BRAND.slate900};">${spaced}</td>
-      </tr>
-    </table>
-    <p style="margin:0;font-size:13px;line-height:1.6;color:${BRAND.slate500};">
-      Never share this code. We will never ask you for it. If you did not ask to sign in, you can ignore this email.
-    </p>
-  `;
-  return {
-    subject: `${spaced} is your CAIP sign-in code`,
-    html: layout({ previewText: `Your code is ${spaced}. It lasts ${minutes} minutes.`, bodyHtml: body, accentColor: BRAND.blue, appUrl }),
-    text: `Your CAIP sign-in code is ${spaced}\n\nEnter it on caip.app to sign in. It works once and lasts ${minutes} minutes.\n\nNever share this code. If you did not ask to sign in, you can ignore this email.`,
-  };
 }
 
 /* ----------------------------- Verification ----------------------------- */
@@ -605,4 +591,4 @@ export function allDataReleaseEmail({ appUrl, dataset, month, unsubscribeToken, 
 }
 
 // Shared with analysisEmail.js so every CAIP email uses one shell and palette.
-export { BRAND, FONT, button, escapeHtml, layout, unsubscribeFooter };
+export { BRAND, FONT, button, escapeHtml, layout, page, unsubscribeFooter };

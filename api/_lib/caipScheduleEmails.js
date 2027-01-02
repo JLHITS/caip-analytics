@@ -2,6 +2,7 @@
 // "you're set up" message, and the administrator's run summary. The monthly
 // analysis itself is the branded report from analysisEmail.js.
 
+import { confirmationCodeEmail } from './codeEmail.js';
 import { BRAND, button, escapeHtml, layout } from './emailTemplates.js';
 
 const INDIGO = '#4338ca';
@@ -19,41 +20,9 @@ export function scheduleUnsubscribeUrl(appUrl, token) {
   return `${String(appUrl).replace(/\/$/, '')}/api/caip-schedule?unsubscribe=${encodeURIComponent(token)}`;
 }
 
-export function scheduleCodeEmail({ appUrl, code, practiceName, odsCode, expiresMinutes = 15 }) {
-  const practice = practiceLabel(practiceName, odsCode);
-  const digits = String(code).split('').map(escapeHtml).join('&#8202;');
-  const body = `
-    <div style="font-size:13px;color:${INDIGO};font-weight:700;letter-spacing:0.5px;text-transform:uppercase;margin-bottom:8px;">Monthly CAIP Analysis</div>
-    <h1 style="margin:0 0 12px 0;font-size:24px;line-height:1.3;font-weight:700;color:${BRAND.slate900};">Your confirmation code</h1>
-    <p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:${BRAND.slate700};">
-      Enter this code on caip.app to start receiving a CAIP Analysis for <strong>${escapeHtml(practice)}</strong>
-      every month, when NHS England publishes new data.
-    </p>
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">
-      <tr>
-        <td style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:16px 28px;font-family:Consolas,Menlo,monospace;font-size:34px;font-weight:700;letter-spacing:8px;color:${INDIGO};">${digits}</td>
-      </tr>
-    </table>
-    <p style="margin:0;font-size:13px;line-height:1.6;color:${BRAND.slate500};">
-      The code expires in ${expiresMinutes} minutes. If you didn’t ask for this, ignore this email and nothing will be set up.
-    </p>
-  `;
-  return {
-    subject: `${code} is your CAIP Analytics confirmation code`,
-    html: layout({
-      previewText: escapeHtml(`Your code to set up a monthly CAIP Analysis for ${practice}.`),
-      bodyHtml: body,
-      accentColor: INDIGO,
-      appUrl,
-    }),
-    text: [
-      'Monthly CAIP Analysis',
-      `Your confirmation code is ${code}.`,
-      `Enter it on caip.app to receive a CAIP Analysis for ${practice} every month, when NHS England publishes new data.`,
-      `The code expires in ${expiresMinutes} minutes. If you didn't ask for this, ignore this email.`,
-    ].join('\n\n'),
-  };
-}
+export const scheduleCodeEmail = ({ practiceName, odsCode, ...details }) => (
+  confirmationCodeEmail({ ...details, practice: practiceLabel(practiceName, odsCode) })
+);
 
 const FIRST_ANALYSIS_TEXT = {
   'sent-now': 'This month’s analysis is already ready, so we’ve emailed it to you separately.',
