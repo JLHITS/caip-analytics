@@ -94,6 +94,11 @@ export function resolveAnalyticsRange({
   return { start, end, valid: !error, error, timeframe, allTime: timeframe === 'all' };
 }
 
+export const describeRange = (range) =>
+  range.allTime
+    ? `All recorded history · through ${formatAnalyticsDay(range.end)}`
+    : `${formatAnalyticsDay(range.start)} – ${formatAnalyticsDay(range.end)}`;
+
 export function inAnalyticsRange(value, range) {
   const day = analyticsDay(value);
   return Boolean(range.valid && day && day <= range.end && (range.allTime || day >= range.start));
@@ -122,10 +127,10 @@ export function activityGrouping(range, groupBy = 'auto') {
 
 /**
  * Every day, week (from Monday) or month in a period, with what was counted in it.
- * `counts` has a `{ start, checks, analyses }` for each that had any, and
+ * `days` has a `{ day, checks, analyses }` for each day that had any, and
  * `firstDays` is the day each kind was first recorded: `{ check, analysis }`.
  */
-export function buildActivitySeries(counts, range, { grouping, firstDays }) {
+export function buildActivitySeries(days, range, { grouping, firstDays }) {
   const buckets = [];
   for (let key = bucketStart(range.start, grouping); key <= range.end; key = nextBucket(key, grouping)) {
     const end = shiftDay(nextBucket(key, grouping), -1);
@@ -140,9 +145,14 @@ export function buildActivitySeries(counts, range, { grouping, firstDays }) {
       partial: key < range.start || end > range.end,
     });
   }
+  const counted = new Map();
+  for (const { day, checks, analyses } of days) {
+    const key = bucketStart(day, grouping);
+    const sum = counted.get(key) || { checks: 0, analyses: 0 };
+    counted.set(key, { checks: sum.checks + checks, analyses: sum.analyses + analyses });
+  }
   // Null is deliberately distinct from zero: there is no dated history for
   // this series before its first recorded event. Never invent historical bars.
-  const counted = new Map(counts.map((count) => [count.start, count]));
   const values = (name, firstDay) =>
     buckets.map(
       (bucket) => counted.get(bucket.key)?.[name] || (firstDay && bucket.end >= firstDay ? 0 : null),

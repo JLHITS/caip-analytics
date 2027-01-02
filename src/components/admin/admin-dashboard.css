@@ -1,13 +1,12 @@
 .admin-analytics { display: grid; gap: 24px; min-width: 0; color: #0f172a; }
+.admin-updated { color: #64748b; font-size: 13px; }
+.admin-figures { display: grid; gap: 24px; min-width: 0; transition: opacity .2s .1s; }
+.admin-figures.admin-stat-grid { gap: 12px; }
+.admin-figures[aria-busy="true"] { opacity: .5; }
 .admin-analytics * { box-sizing: border-box; }
 .admin-inspector .grid > * { min-width: 0; }
 .admin-inspector [tabindex="0"]:focus-visible { outline: 3px solid #6366f1; outline-offset: 3px; }
-.admin-dashboard-header, .admin-panel-heading, .admin-section-caption { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.admin-eyebrow { display: block; color: #475569; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
-.admin-dashboard-header h2 { margin: 6px 0; font-size: 30px; line-height: 1.2; font-weight: 750; letter-spacing: -.03em; }
-.admin-dashboard-header p { margin: 0; font-size: 14px; color: #64748b; }
-.admin-refresh { display: grid; gap: 8px; }
-.admin-refresh > span { text-align: right; color: #64748b; font-size: 11px; }
+.admin-panel-heading, .admin-section-caption { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .admin-analytics button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 9px 13px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
 .admin-analytics button:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
 .admin-analytics button:disabled { color: #64748b; background: #f1f5f9; cursor: default; }
@@ -67,9 +66,7 @@
 .admin-chart-data { margin-top: 14px; font-size: 12px; }
 .admin-analytics summary { cursor: pointer; color: #334155; font-weight: 600; padding: 6px 0; }
 .admin-lifetime-detail summary { font-size: 14px; }
-.admin-error, .admin-range-error { color: #991b1b; font-size: 13px; line-height: 1.6; }
-.admin-error { padding: 16px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; }
-.admin-range-error { margin: 12px 0 0; }
+.admin-range-error { margin: 12px 0 0; color: #991b1b; font-size: 13px; line-height: 1.6; }
 .admin-empty { padding: 28px 0; text-align: center; font-size: 14px; color: #475569; }
 @media (max-width: 900px) {
   .admin-stat-grid--five { grid-template-columns: repeat(3, minmax(0, 1fr)); }

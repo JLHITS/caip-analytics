@@ -1,10 +1,10 @@
 // GET /api/admin/usage?show=…  How much CAIP is used.
 //
-//   overview                                       lifetime counters, and what there is to filter by
-//   activity   from to grouping + organisations    national look-ups and analyses in a period
-//   lifetime   organisations                       every look-up ever counted
-//   tools      from to                             what was done in the local tools in a period
-//   practices                                      every practice looked up, latest first
+//   overview                              lifetime counters, and what there is to filter by
+//   activity   from to + organisations    national look-ups and analyses in a period
+//   lifetime   organisations              every look-up ever counted
+//   tools      from to                    what was done in the local tools in a period
+//   practices                             every practice looked up, latest first
 //
 // `from` and `to` are days, and no `from` means all of history. The organisations
 // are `dimension` (icb, pcn or practice), filtered by `icb`, `pcn` and `practice`.
@@ -13,7 +13,7 @@ import { isCalendarDay } from '../../src/utils/adminDashboardAnalytics.js';
 import { requireAdmin } from '../_lib/auth/guards.js';
 import { getDb } from '../_lib/db/client.js';
 import {
-  DIMENSIONS, GROUPINGS, lifetimeLookUps, practicesUsed, toolActivity, usageActivity, usageOverview,
+  DIMENSIONS, lifetimeLookUps, practicesUsed, toolActivity, usageActivity, usageOverview,
 } from '../_lib/usageReports.js';
 
 class UnknownChoiceError extends Error {}
@@ -39,9 +39,7 @@ const organisations = (query) => ({
 
 const SHOW = {
   overview: async (db) => ({ ...await usageOverview(db), loadedAt: new Date() }),
-  activity: (db, query) => usageActivity(db, {
-    ...period(query), ...organisations(query), grouping: oneOf(GROUPINGS, query.grouping),
-  }),
+  activity: (db, query) => usageActivity(db, { ...period(query), ...organisations(query) }),
   lifetime: async (db, query) => ({ organisations: await lifetimeLookUps(db, organisations(query)) }),
   tools: async (db, query) => ({ actions: await toolActivity(db, period(query)) }),
   practices: async (db) => ({ practices: await practicesUsed(db) }),

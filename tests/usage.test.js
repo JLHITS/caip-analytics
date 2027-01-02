@@ -115,10 +115,10 @@ test('only an admin can see the figures, and a question that makes no sense is r
 
   const admin = await signedInBrowser(db, 'test.admin@nhs.net', 'admin');
   const period = { from: '2026-09-01', to: '2026-09-30' };
-  const activity = { show: 'activity', ...period, grouping: 'day', dimension: 'icb' };
+  const activity = { show: 'activity', ...period, dimension: 'icb' };
   for (const query of [
     {}, { show: 'toString' }, { ...activity, from: '2026-02-30' }, { ...activity, to: undefined }, { ...activity, from: '' },
-    { ...activity, grouping: 'hour' }, { ...activity, dimension: 'constructor' }, { show: 'tools', to: 'today' }, { show: 'lifetime' },
+    { ...activity, dimension: 'constructor' }, { ...activity, dimension: undefined }, { show: 'tools', to: 'today' }, { show: 'lifetime' },
   ]) assert.equal((await ask(admin, query)).status, 400, JSON.stringify(query));
   assert.equal((await admin.call(adminUsage, { method: 'POST' })).status, 405);
 });
@@ -141,9 +141,10 @@ test('an admin gets each set of figures', async () => {
   assert.deepEqual(overview.lifetime, { checks: 2, analyses: 0, practices: 2 });
   assert.ok(Math.abs(Date.parse(overview.loadedAt) - Date.now()) < 60_000);
 
-  const activity = await show({ show: 'activity', to: today, grouping: 'month', dimension: 'practice', practice: 'ash' });
+  const activity = await show({ show: 'activity', to: today, dimension: 'practice', practice: 'ash' });
   assert.deepEqual(activity.totals, { checks: 1, analyses: 0, practices: 1, pcns: 1, icbs: 1 });
   assert.deepEqual(activity.organisations.map((practice) => practice.name), ['Ash Surgery']);
+  assert.deepEqual(activity.days, [{ day: today, checks: 1, analyses: 0 }]);
 
   assert.deepEqual(await show({ show: 'lifetime', dimension: 'pcn' }), { organisations: [{ name: 'North PCN', checks: 2, lastDay: today }] });
   assert.deepEqual(await show({ show: 'tools', from: today, to: today }), {
@@ -151,4 +152,18 @@ test('an admin gets each set of figures', async () => {
   });
   const { practices } = await show({ show: 'practices' });
   assert.deepEqual(practices.map((practice) => practice.practiceName), ['Ash Surgery', 'Oak Surgery']);
+});
+
+test('figures that cannot be read are an error, never zeroes', async (t) => {
+  const admin = await signedInBrowser(db, 'test.admin@nhs.net', 'admin');
+  t.mock.method(console, 'error', () => {});
+  const asleep = { query: (sql, values) => (/app\.(usage|tool|practice)_/.test(sql) ? Promise.reject(new Error('asleep')) : db.query(sql, values)) };
+  setDatabase(asleep);
+  for (const query of [
+    { show: 'overview' }, { show: 'activity', to: '2026-09-30', dimension: 'icb' }, { show: 'lifetime', dimension: 'icb' },
+    { show: 'tools', to: '2026-09-30' }, { show: 'practices' },
+  ]) {
+    const { status, body } = await admin.call(adminUsage, { query });
+    assert.deepEqual([status, Object.keys(body)], [503, ['error']], query.show);
+  }
 });

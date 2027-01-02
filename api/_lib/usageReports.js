@@ -39,7 +39,6 @@ const ORGANISATION = {
 };
 
 export const DIMENSIONS = Object.keys(ORGANISATION);
-export const GROUPINGS = ['day', 'week', 'month'];
 
 const largestFirst = (size) => (a, b) => size(b) - size(a) || a.name.localeCompare(b.name);
 
@@ -71,12 +70,12 @@ export async function usageOverview(db) {
 }
 
 /**
- * National look-ups and analyses in a period: totals, a count for each day, week
- * or month that had any, and a row for each ICB, PCN or practice. One statement
- * gives all three, so they always agree.
+ * National look-ups and analyses in a period: totals, a count for each day that
+ * had any, and a row for each ICB, PCN or practice. One statement gives all
+ * three, so they always agree.
  */
-export async function usageActivity(db, { from, to, grouping, dimension, icb = '', pcn = '', practice = '' }) {
-  const { rows: [{ totals, periods, organisations }] } = await db.query(`
+export async function usageActivity(db, { from, to, dimension, icb = '', pcn = '', practice = '' }) {
+  const { rows: [{ totals, days, organisations }] } = await db.query(`
     WITH activity AS (
       SELECT * FROM ${NAMED_EVENTS} WHERE ${IN_PERIOD} AND ${matching('$3', '$4', '$5')}
     ), used AS MATERIALIZED (
@@ -92,18 +91,18 @@ export async function usageActivity(db, { from, to, grouping, dimension, icb = '
         'pcns', count(DISTINCT pcn_name),
         'icbs', count(DISTINCT icb_name)
       ) FROM used) AS totals,
-      (SELECT coalesce(json_agg(period), '[]') FROM (
-        SELECT date_trunc($6, created_at ${IN_UK})::date AS start, ${COUNTS} FROM activity GROUP BY 1
-      ) AS period) AS periods,
+      (SELECT coalesce(json_agg(daily), '[]') FROM (
+        SELECT (created_at ${IN_UK})::date AS day, ${COUNTS} FROM activity GROUP BY 1
+      ) AS daily) AS days,
       (SELECT coalesce(json_agg(organisation), '[]') FROM (
         SELECT ${ORGANISATION[dimension]}, sum(checks) AS checks, sum(analyses) AS analyses,
           (max(last_used_at) ${IN_UK})::date AS "lastDay"
         FROM used GROUP BY 1
       ) AS organisation) AS organisations
-  `, [from, to, icb, pcn, practice.trim(), grouping]);
+  `, [from, to, icb, pcn, practice.trim()]);
   return {
     totals,
-    periods,
+    days,
     organisations: organisations.sort(largestFirst((row) => row.checks + row.analyses)),
   };
 }

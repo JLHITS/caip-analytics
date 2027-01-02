@@ -34,9 +34,9 @@ async function addOakSurgery() {
 async function report(period, { groupBy, dimension = 'icb', ...filters } = {}) {
   const { firstDays } = await usageOverview(db);
   const range = resolveAnalyticsRange({ now, earliestDay: [firstDays.check, firstDays.analysis].filter(Boolean).sort()[0], ...period });
+  const activity = await usageActivity(db, { from: range.allTime ? null : range.start, to: range.end, dimension, ...filters });
   const grouping = activityGrouping(range, groupBy);
-  const activity = await usageActivity(db, { from: range.allTime ? null : range.start, to: range.end, grouping, dimension, ...filters });
-  return { range, ...activity, series: buildActivitySeries(activity.periods, range, { grouping, firstDays }) };
+  return { range, ...activity, series: buildActivitySeries(activity.days, range, { grouping, firstDays }) };
 }
 
 const sum = (values) => values.reduce((total, value) => total + value, 0);
@@ -143,8 +143,8 @@ test('KPIs, chart sums and organisation breakdowns reconcile under combined filt
     assert.equal(organisations[0].checks + organisations[0].analyses, totals.checks + totals.analyses);
   }
   for (const nothing of [{ icb: 'Elsewhere' }, { pcn: 'Elsewhere' }, { practice: '%' }]) {
-    const { totals, periods, organisations } = await report({ timeframe: 'all' }, nothing);
-    assert.deepEqual([totals.checks, totals.analyses, periods, organisations], [0, 0, [], []]);
+    const { totals, days, organisations } = await report({ timeframe: 'all' }, nothing);
+    assert.deepEqual([totals.checks, totals.analyses, days, organisations], [0, 0, [], []]);
   }
 });
 
