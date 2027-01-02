@@ -39,16 +39,10 @@ export const MATCH_THRESHOLDS = Object.freeze({
 });
 
 // A user may self-verify a practice the automated matcher could not confirm.
-// These records exist for administrator abuse review, so they are kept
-// separately from the anonymous analytics store and expire on their own clock.
 export const SELF_VERIFICATION = Object.freeze({
-  collection: 'practiceAccessSelfVerifications',
   maxPracticeNameLength: 160,
   minPracticeNameLength: 3,
   maxRoleLength: 80,
-  perIpLimit: 5,
-  perIpWindowMs: 60 * 60_000,
-  retentionMs: 180 * 24 * 60 * 60_000,
 });
 
 export const DEFAULT_LIMITS = Object.freeze({

@@ -23,6 +23,7 @@ import {
   validatePracticeWebsiteInput,
   validateSelfVerification,
 } from '../../utils/practiceAccessClient';
+import { noticeSignedOut } from '../../utils/account';
 import { LOCAL_TOOL_IDS, trackLocalToolEvent } from '../../utils/localToolAnalytics';
 import {
   PRACTICE_ACCESS_EVENT_TYPES,
@@ -485,6 +486,7 @@ export default function PracticeAccessInspector({ initialUrl = '', onInitialUrlC
       }
     } catch (error) {
       if (requestGenerationRef.current !== generation || controller.signal.aborted || error?.name === 'AbortError') return;
+      if (error) noticeSignedOut(error);
       void trackPracticeAccessEvent(PRACTICE_ACCESS_EVENT_TYPES.INSPECTION_FAILED, {
         domain: submittedDomain,
         errorCode: String(error?.code || 'inspection_failed').toLowerCase().replace(/[^a-z0-9_-]+/g, '_'),

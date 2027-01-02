@@ -79,7 +79,8 @@ export const signOutEverywhere = () => withAccount({ action: 'sign-out-everywher
 export const deleteAccount = () => withAccount({ action: 'delete-account' });
 export const listDevices = async () => (await callApi(ACCOUNT_API, { action: 'list-devices' })).devices;
 
-const noticeSignedOut = (status, code) => {
+/** Call with the failure of any private request made without `callPrivateApi`. */
+export const noticeSignedOut = ({ status, code }) => {
   if (status === 401 || (status === 403 && ['not-allowed', 'not-registered'].includes(code))) keep(null);
 };
 
@@ -88,7 +89,7 @@ export async function callPrivateApi(path, body, options) {
   try {
     return await callApi(path, body, options);
   } catch (error) {
-    if (error instanceof ApiError) noticeSignedOut(error.status, error.code);
+    if (error instanceof ApiError) noticeSignedOut(error);
     throw error;
   }
 }
@@ -97,6 +98,6 @@ export const callAdminApi = callPrivateApi;
 /** `fetch` for the admin portal, for code that needs the whole response. */
 export async function adminFetch(resource, options = {}) {
   const response = await fetch(resource, { credentials: 'same-origin', ...options });
-  if (response.status === 401) noticeSignedOut(401);
+  if (response.status === 401) noticeSignedOut(response);
   return response;
 }

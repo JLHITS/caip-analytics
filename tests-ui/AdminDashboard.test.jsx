@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ callAdminApi: vi.fn(), adminFetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ callAdminApi: vi.fn() }));
 vi.mock('../src/utils/account', () => mocks);
 vi.mock('react-chartjs-2', () => ({
   Bar: ({ data, 'aria-label': label }) => (
@@ -20,12 +20,22 @@ const EVENTS = [
   { ...OAK, day: '2026-09-20', checks: 0, analyses: 1 },
 ];
 const TOOL_DAYS = ['2025-12-10', '2026-09-10'];
+const INSPECTION_DAYS = ['2025-12-01', '2026-09-01'];
 const sum = (rows, name) => rows.reduce((total, row) => total + row[name], 0);
 
-/** Answers as api/admin/usage.js does, from the few events above. */
+/** Answers as api/admin/usage.js and api/practice-access-events.js do, from the few events above. */
 function serve(address) {
-  const query = Object.fromEntries(new URL(address, 'http://localhost').searchParams);
+  const { pathname, searchParams } = new URL(address, 'http://localhost');
+  const query = Object.fromEntries(searchParams);
   const inPeriod = (day) => (!query.from || day >= query.from) && day <= query.to;
+  if (pathname === '/api/practice-access-events') {
+    const lists = ['events', 'sections', 'scrolls', 'exports', 'stops', 'outcomes', 'sources'];
+    return {
+      totals: { started: INSPECTION_DAYS.filter(inPeriod).length },
+      breakdowns: Object.fromEntries(lists.map((list) => [list, []])),
+      practices: [], feedback: [], selfVerifications: [], events: [],
+    };
+  }
   if (query.show === 'overview') {
     return {
       lifetime: { checks: 1500, analyses: 200, practices: 2 },
@@ -65,17 +75,6 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-09-28T14:00:00Z'));
   mocks.callAdminApi.mockReset().mockImplementation(async (address) => serve(address));
-  mocks.adminFetch.mockResolvedValue({
-    ok: true,
-    json: async () => ({
-      events: [
-        { eventId: 'older', eventType: 'inspection_started', createdAt: '2025-12-01T12:00:00Z', visitorId: 'v1' },
-        { eventId: 'newer', eventType: 'inspection_started', createdAt: '2026-09-01T12:00:00Z', visitorId: 'v2' },
-      ],
-      feedback: [],
-      selfVerifications: [],
-    }),
-  });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -176,13 +175,12 @@ describe('Admin dashboard reporting', () => {
     await screen.findByText(
       'Uses the dashboard reporting period. National organisation filters do not apply to inspector events.',
     );
-    await waitFor(() => expect(mocks.adminFetch).toHaveBeenCalled());
-    expect(screen.queryByLabelText('Practice Access analytics timeframe')).toBeNull();
-    await waitFor(() =>
-      expect(screen.getByText('Started').closest('div.rounded-xl').textContent).toContain('1'),
-    );
+    const started = () => screen.getByText('Started').closest('.admin-stat').textContent;
+    await waitFor(() => expect(started()).toBe('Started1inspections'));
     await press(user, 'All time');
-    expect(screen.getByText('Started').closest('div.rounded-xl').textContent).toContain('2');
+    await waitFor(() => expect(started()).toBe('Started2inspections'));
+    expect(mocks.callAdminApi.mock.calls.map(([address]) => address).filter((address) => address.includes('practice-access')))
+      .toEqual(['/api/practice-access-events?from=2026-04-01&to=2026-09-28', '/api/practice-access-events?to=2026-09-28']);
   });
 
   it('loads the lifetime look-ups when they are opened, with the filters but not the period', async () => {

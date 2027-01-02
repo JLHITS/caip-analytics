@@ -80,9 +80,7 @@ const MAX_UNREAD_SHARE = 0.1;
 function baseReport({ submittedUrl, normalizedUrl, validation, inspectedAt }) {
   const safeSubmitted = privacySafeUrl(submittedUrl || normalizedUrl);
   const safeNormalized = privacySafeUrl(normalizedUrl);
-  // The cache has its own deterministic key. Archive/report identifiers must
-  // be unique so two permitted scans of the same practice never overwrite one
-  // another in Firestore.
+  // Different every time, so that two inspections of one website are both kept.
   const inspectionId = randomUUID().replaceAll('-', '').slice(0, 24);
   return {
     inspectionId,
