@@ -1,4 +1,4 @@
-// Clears out what has expired. Runs once a day.
+// Clears out what has expired. Runs after each scheduled health check.
 
 const remove = (sql) => async (db) => (await db.query(sql)).rowCount;
 
@@ -7,9 +7,14 @@ export const HOUSEKEEPING = [
   { name: 'used and expired sign-in codes', run: remove("DELETE FROM app.sign_in_codes WHERE expires_at < now() - interval '1 day'") },
   { name: 'expired sessions', run: remove('DELETE FROM app.sessions WHERE expires_at < now()') },
   { name: 'finished rate limits', run: remove('DELETE FROM app.rate_limits WHERE resets_at < now()') },
+  {
+    name: 'monthly analyses that were never confirmed',
+    run: remove("DELETE FROM app.analysis_subscriptions WHERE confirmed_at IS NULL AND code_sent_at < now() - interval '7 days'"),
+  },
   { name: 'expired shared dashboards', run: remove('DELETE FROM app.shared_dashboards WHERE expires_at < now()') },
   { name: 'expired comparisons', run: remove('DELETE FROM app.comparison_sets WHERE expires_at < now()') },
   { name: 'who was sent emails over a year ago', run: remove("DELETE FROM app.email_deliveries WHERE updated_at < now() - interval '1 year'") },
+  { name: 'old health checks', run: remove("DELETE FROM app.health_checks WHERE checked_at < now() - interval '1 year'") },
   { name: 'unfinished uploads', run: remove("DELETE FROM national.upload_parts WHERE created_at < now() - interval '1 day'") },
 ];
 

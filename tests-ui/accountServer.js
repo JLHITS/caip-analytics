@@ -5,17 +5,27 @@ import { signOut } from '../src/utils/account.js';
 const CODE = '123456';
 const reply = (body, status = 200) => Response.json(body, { status });
 
+/** What /data/organisations.json might say. */
+export const ORGANISATIONS = {
+  practice: [['A12345', 'EXAMPLE SURGERY', 'AB1 2CD'], ['B12345', 'ST MARY’S SURGERY', 'NG2 5HA'], ['C12345', 'THE SURGERY, EXAMPLE ROAD', 'NG21 0RB']],
+  pcn: [['U11111', 'EXAMPLE PCN', 'NHS Somewhere ICB'], ['U22222', 'RIVERSIDE PCN', 'NHS Elsewhere ICB']],
+  icb: [['QAA', 'NHS Somewhere ICB'], ['QBB', 'NHS Elsewhere ICB']],
+};
+/** Someone who may use the practice tools. */
+export const REGISTERED = { name: 'Test Person', organisation: { type: 'practice', code: 'A12345', name: 'EXAMPLE SURGERY' }, registered: true };
+
 /**
  * Stands in for /api/account. `people` are the accounts that exist, by email:
  * `{ 'a@nhs.net': { isAdmin: true, registered: true } }`. Anyone else who signs
- * in becomes a new, unregistered account. `others` answers any other address.
+ * in becomes a new, unregistered account. `others` answers any other address,
+ * except the list of organisations.
  */
 export function accountServer(people = {}, { signedInAs = null, others = () => reply({ error: 'Not found' }, 404) } = {}) {
   const requests = [];
   let current = null;
   const accountFor = (email) => ({
-    email, name: '', jobRole: '', odsCode: '', practiceName: '', isAdmin: false, isOwner: false, registered: false,
-    preferences: {}, signedInUntil: '2027-01-15T09:00:00.000Z', ...people[email],
+    email, name: '', organisation: null, isAdmin: false, isOwner: false, registered: false,
+    signedInUntil: '2027-01-15T09:00:00.000Z', ...people[email],
   });
   const setCurrent = (account) => {
     current = account;
@@ -25,12 +35,13 @@ export function accountServer(people = {}, { signedInAs = null, others = () => r
   const actions = {
     'send-code': () => reply({ sent: true, minutes: 10 }),
     'sign-in': ({ email, code }) => (code === CODE ? setCurrent(accountFor(email)) : reply({ error: 'That code isn’t right. You have 4 more tries.' }, 400)),
-    'save-details': ({ name, jobRole, odsCode, practiceName }) => setCurrent({ ...current, name, jobRole, odsCode, practiceName, registered: true }),
+    'save-details': ({ name, organisation }) => setCurrent({ ...current, name, organisation, registered: true }),
     'list-devices': () => reply({ devices: [{ device: 'Edge on Windows', current: true, lastUsedAt: '2027-01-01T09:00:00.000Z' }] }),
     'sign-out': () => setCurrent(null),
   };
   vi.stubGlobal('fetch', vi.fn(async (path, { body } = {}) => {
-    if (path !== '/api/account') return others(path, body ? JSON.parse(body) : undefined);
+    if (path === '/data/organisations.json') return reply(ORGANISATIONS);
+    if (path !== '/api/account') return others(path, typeof body === 'string' ? JSON.parse(body) : body);
     if (!body) return reply({ account: current });
     const { action, ...details } = JSON.parse(body);
     requests.push({ action, ...details });

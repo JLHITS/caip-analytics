@@ -1,16 +1,13 @@
-/**
- * Emailing a saved CAIP Analysis.
- *
- * The server reads the analysis itself from Firestore; the browser sends only
- * the recipient, which saved analysis to use, and the figures shown beside it
- * (they need the national data that is loaded here, not on the server).
- */
+// Emailing a saved CAIP Analysis. The server has the analysis and its figures,
+// so the browser only says whose to send, and to whom.
+
+import { callApi } from './api.js';
 
 const REMEMBERED_EMAIL_KEY = 'caip-analysis-email';
 
 export const ANALYSIS_EMAIL_HINT = 'Only @nhs.net and nhs.uk addresses can receive analyses.';
 
-export const ANALYSIS_EMAIL_FALLBACK_ERROR ='The email could not be sent. Please check your connection and try again.';
+export const ANALYSIS_EMAIL_FALLBACK_ERROR = 'The email could not be sent. Please check your connection and try again.';
 
 /** Last address used on this browser, purely as a convenience. */
 export function loadRememberedAnalysisEmail() {
@@ -29,36 +26,11 @@ export function rememberAnalysisEmail(email) {
   }
 }
 
-/**
- * The figures charted beside the findings, reduced to plain numbers. The
- * presentation module is loaded on demand so the markdown parser stays out of
- * the main bundle, exactly as the lazily loaded report does.
- */
-export async function buildAnalysisEmailEvidence(metrics, nationalArrays, workforceMetrics) {
-  if (!metrics || !nationalArrays) return [];
+/** Ask the server to email the saved analysis of a practice or PCN. Throws with a user-safe message. */
+export async function emailCaipAnalysis({ to, odsCode }) {
   try {
-    const { buildAnalysisEvidence } = await import('./nationalAnalysisPresentation');
-    return buildAnalysisEvidence(metrics, nationalArrays, workforceMetrics)
-      .map(({ key, value, percentile }) => ({ key, value, percentile }));
-  } catch {
-    // The email is still worth sending without its charts.
-    return [];
+    await callApi('/api/email-analysis', { to, odsCode });
+  } catch (error) {
+    throw new Error(error.data?.error || ANALYSIS_EMAIL_FALLBACK_ERROR);
   }
-}
-
-/** Ask the server to email a saved analysis. Throws with a user-safe message. */
-export async function emailCaipAnalysis({ to, odsCode, cacheKey, evidence = [], evidenceMonth = null }) {
-  let response;
-  try {
-    response = await fetch('/api/email-analysis', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to, odsCode, cacheKey, evidence, evidenceMonth }),
-    });
-  } catch {
-    throw new Error(ANALYSIS_EMAIL_FALLBACK_ERROR);
-  }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || ANALYSIS_EMAIL_FALLBACK_ERROR);
-  return data;
 }

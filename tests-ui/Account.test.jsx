@@ -1,14 +1,12 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import AccountButton from '../src/components/account/AccountButton';
 import AdminGate from '../src/components/account/AdminGate';
+import DetailsForm from '../src/components/account/DetailsForm';
 import { adminFetch, callAdminApi, checkAccount, getAccount } from '../src/utils/account.js';
-import { accountServer } from './accountServer';
-
-vi.mock('../src/utils/practiceSearch.js', () => ({
-  searchPracticesByName: async () => [{ odsCode: 'A12345', practiceName: 'Example Surgery', pcnName: '', icbName: '', postcode: '', population: 1000 }],
-}));
+import { searchOrganisations } from '../src/data/organisations.js';
+import { REGISTERED, accountServer } from './accountServer';
 
 describe('Signing in from the site', () => {
   it('goes from email, to code, to registration, and then shows the person’s name', async () => {
@@ -27,19 +25,44 @@ describe('Signing in from the site', () => {
     await server.signIn(user, 'test.person@nhs.net');
     expect(await screen.findByRole('dialog', { name: 'Finish registering' })).toBeTruthy();
 
-    await user.type(screen.getByLabelText('Your name'), 'Test Person');
-    await user.selectOptions(screen.getByLabelText('Your role'), 'GP');
-    await user.type(screen.getByPlaceholderText(/Search practice name/), 'example');
-    await user.click(await screen.findByText('Example Surgery'));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.type(screen.getByLabelText('Full name'), 'Test Person');
+    await user.click(screen.getByRole('radio', { name: 'GP practice' }));
+    await user.type(screen.getByRole('textbox', { name: 'Your practice' }), 'example');
+    await user.click(await screen.findByText('EXAMPLE SURGERY'));
+    await user.click(screen.getByRole('button', { name: 'Register' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(server.requests.at(-1)).toEqual({ action: 'save-details', name: 'Test Person', jobRole: 'GP', odsCode: 'A12345', practiceName: 'Example Surgery' });
+    expect(server.requests.at(-1)).toEqual({
+      action: 'save-details', name: 'Test Person', organisation: { type: 'practice', code: 'A12345', name: 'EXAMPLE SURGERY' },
+    });
     expect(screen.getByRole('button', { name: 'Test' })).toBeTruthy();
   });
 
+  it('asks for a PCN, an ICB or the name of anywhere else, and forgets the last choice', async () => {
+    const server = accountServer({}, { signedInAs: 'test.person@nhs.net' });
+    const user = userEvent.setup();
+    render(<DetailsForm account={{ email: 'test.person@nhs.net', name: 'Test Person', organisation: null, registered: false }} />);
+    const register = async () => {
+      await user.click(screen.getByRole('button', { name: 'Register' }));
+      return server.requests.at(-1).organisation;
+    };
+
+    await user.click(screen.getByRole('radio', { name: 'PCN' }));
+    await user.type(screen.getByRole('textbox', { name: 'Your PCN' }), 'river');
+    await user.click(await screen.findByRole('button', { name: /RIVERSIDE PCN.*NHS Elsewhere ICB/ }));
+    expect(screen.getByText('U22222')).toBeTruthy();
+
+    await user.click(screen.getByRole('radio', { name: 'ICB' }));
+    await screen.findByRole('option', { name: 'NHS Elsewhere ICB' });
+    expect(screen.getByLabelText('Your ICB').value).toBe('');
+    await user.selectOptions(screen.getByLabelText('Your ICB'), 'NHS Somewhere ICB');
+    await user.click(screen.getByRole('radio', { name: 'Other NHS organisation' }));
+    await user.type(screen.getByLabelText('Name of your organisation'), 'A Hospital Trust');
+    expect(await register()).toEqual({ type: 'other', code: '', name: 'A Hospital Trust' });
+  });
+
   it('accepts a pasted code with a space, and explains a wrong one', async () => {
-    const server = accountServer({ 'test.person@nhs.net': { name: 'Test Person', registered: true } });
+    const server = accountServer({ 'test.person@nhs.net': REGISTERED });
     const user = userEvent.setup();
     render(<AccountButton />);
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -55,17 +78,33 @@ describe('Signing in from the site', () => {
   });
 
   it('shows the account, and signs out', async () => {
-    accountServer({ 'test.person@nhs.net': { name: 'Test Person', jobRole: 'GP', registered: true } }, { signedInAs: 'test.person@nhs.net' });
+    accountServer({ 'test.person@nhs.net': REGISTERED }, { signedInAs: 'test.person@nhs.net' });
     const user = userEvent.setup();
     render(<AccountButton />);
     await user.click(await screen.findByRole('button', { name: 'Test' }));
     const dialog = await screen.findByRole('dialog', { name: 'Your account' });
     expect(within(dialog).getByText('test.person@nhs.net')).toBeTruthy();
+    expect(within(dialog).getByText('EXAMPLE SURGERY')).toBeTruthy();
     expect(within(dialog).getByText(/stay signed in on this device until 15 January/)).toBeTruthy();
     expect(within(dialog).queryByText(/admin portal/)).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
     expect(localStorage.getItem('caip-account')).toBeNull();
+  });
+});
+
+describe('Looking for an organisation', () => {
+  it('finds it by part of its name, its code or its postcode, nearest first', async () => {
+    accountServer();
+    const found = async (type, query) => (await searchOrganisations(type, query)).map(({ code }) => code);
+    expect(await found('practice', 'example')).toEqual(['A12345', 'C12345']);
+    expect(await found('practice', 'St. Mary\'s')).toEqual(['B12345']);
+    expect(await found('practice', 'c12345')).toEqual(['C12345']);
+    expect(await found('practice', 'ng25ha')).toEqual(['B12345']);
+    expect(await found('practice', 'ng2')).toEqual(['B12345', 'C12345']);
+    expect(await found('pcn', 'pcn')).toEqual(['U11111', 'U22222']);
+    expect(await found('pcn', 'x')).toEqual([]);
+    expect(await found('practice', 'nowhere')).toEqual([]);
   });
 });
 

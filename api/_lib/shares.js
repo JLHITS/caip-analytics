@@ -1,5 +1,5 @@
-// Dashboards shared by link, and comparisons of them. Anyone with a link can open
-// what it leads to. Nobody can list them, or remove one before it expires.
+// Dashboards shared by link, and comparisons of them. Anyone registered can open what
+// a link leads to. Nobody can list them, or remove one before it expires.
 
 import { randomInt } from 'node:crypto';
 import { promisify } from 'node:util';

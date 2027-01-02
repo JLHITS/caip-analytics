@@ -143,7 +143,8 @@ test('a file arrives in parts, compressed or not, and leaves nothing behind', as
   assert.deepEqual([asked.status, asked.body.canReplace], [409, true]);
   assert.equal((await upload(changed, { replace: true })).body.month, '2026-10');
 
-  assert.equal((await upload(['unknown.xlsx', text])).status, 400);
+  const unknown = await upload(['unknown.xlsx', text]);
+  assert.deepEqual([unknown.status, unknown.body.needsDataset], [422, true]);
   assert.equal((await admin.call(fileHandler, { method: 'POST', body: { upload: 'x', parts: 1, fileName: 'a.csv' } })).status, 400);
   const missing = await admin.call(fileHandler, { method: 'POST', body: { upload: randomUUID(), parts: 2, fileName: 'a.csv' } });
   assert.match(missing.body.error, /Part of the file is missing/);

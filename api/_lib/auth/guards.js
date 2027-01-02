@@ -28,7 +28,7 @@ export async function currentUser(req) {
   return readToken(req) ? readSession(getDb(), req) : null;
 }
 
-async function guard(req, res, allows, refusal) {
+async function guard(req, res, allows, refusal, code = 'not-allowed') {
   res.setHeader('Cache-Control', 'private, no-store');
   if (!isFromThisSite(req)) {
     res.status(403).json({ error: 'This request did not come from CAIP.' });
@@ -47,12 +47,15 @@ async function guard(req, res, allows, refusal) {
     return null;
   }
   if (!allows(user)) {
-    res.status(403).json({ error: refusal, code: 'not-allowed' });
+    res.status(403).json({ error: refusal, code });
     return null;
   }
   return user;
 }
 
-export const requireUser = (req, res) => guard(req, res, () => true, '');
+/** For the practice tools, which anyone may use once they have registered. */
+export const requireRegistered = (req, res) => guard(
+  req, res, (user) => Boolean(user.registeredAt), 'Please finish registering first.', 'not-registered',
+);
 export const requireAdmin = (req, res) => guard(req, res, (user) => user.isAdmin, 'This needs an administrator account.');
 export const requireOwner = (req, res) => guard(req, res, (user) => user.isOwner, 'Only the owner can do this.');

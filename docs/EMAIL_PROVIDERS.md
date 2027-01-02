@@ -102,21 +102,17 @@ analysis when it's ready** before generating one. Both call
 - Recipients must be a single `@nhs.net` or `nhs.uk` address (including
   organisation sub-domains such as `@stoke.nhs.uk`). This is narrower than the
   general NHS rule: `nhs.scot` and `hscni.net` are not accepted.
-- The browser names the saved analysis (ODS code + cache key). The server reads
-  its text from the `caip-analyses` collection, so it needs
-  `FIREBASE_SERVICE_ACCOUNT` as well as an email provider key. The browser sends
-  only the figures charted beside the findings, and the server takes their
-  labels and units from its own metric definitions.
+- The browser sends only the address and the practice's code. The server sends
+  the analysis that the practice's page shows, with the figures it was written
+  from.
 - [`api/_lib/analysisEmail.js`](../api/_lib/analysisEmail.js) lays the email out
   with the same section and figure-placement rules as the page
   (`src/utils/nationalAnalysisPresentation.js`), inside the shared branded shell.
   Model output is escaped, and only links to NHS, GOV.UK and CAIP pages stay
   clickable.
-- Sends are rate limited in the server-only `analysisEmailRateLimits` collection:
-  5 per recipient per hour, 30 per network per hour and 500 per day overall.
-  Subjects are HMAC-hashed with `ANALYSIS_EMAIL_RATE_LIMIT_SALT` (falling back to
-  `PRACTICE_ACCESS_RATE_LIMIT_SALT`), so no raw address or IP is stored. Each
-  counter carries an `expiresAt` field for an optional Firestore TTL policy.
+- Sends are limited to 5 an hour for each recipient, 30 an hour for each network
+  address and 500 a day overall (`EMAIL_LIMITS` in `api/email-analysis.js`).
+  Recipients and network addresses are only stored as keyed hashes.
 
 ## Failure semantics
 

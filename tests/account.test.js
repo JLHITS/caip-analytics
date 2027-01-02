@@ -2,15 +2,17 @@ import test, { before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAccountHandler } from '../api/account.js';
 import { grantAdmin, listAccounts, removeAccount, revokeAdmin, setBlocked } from '../api/_lib/auth/accounts.js';
-import { currentUser, requireAdmin, requireOwner } from '../api/_lib/auth/guards.js';
+import { currentUser, requireAdmin, requireOwner, requireRegistered } from '../api/_lib/auth/guards.js';
 import { describeDevice } from '../api/_lib/auth/sessions.js';
 import { isNhsNetEmail as serverRule } from '../api/_lib/nhsEmail.js';
 import { isNhsNetEmail as browserRule } from '../src/utils/nhsEmail.js';
+import { importAll } from './helpers/nationalData.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
-import { createBrowser, signedInBrowser } from './helpers/request.js';
+import { createBrowser, registeredBrowser, signedInBrowser } from './helpers/request.js';
 
 const OWNER = 'jason.gomez@nhs.net';
 const PERSON = 'test.person@nhs.net';
+const PRACTICE = { type: 'practice', code: 'A00001' };
 
 let db;
 let sent;
@@ -24,7 +26,10 @@ async function signIn(browser, email) {
   return post(browser, { action: 'sign-in', email, code: lastCode() });
 }
 
-before(async () => { db = await createTestDatabase(); });
+before(async () => {
+  db = await createTestDatabase();
+  await importAll(db, '2026-05');
+});
 beforeEach(async () => {
   sent = [];
   await db.exec("DELETE FROM app.users WHERE role <> 'owner'; DELETE FROM app.sessions; DELETE FROM app.sign_in_codes; DELETE FROM app.rate_limits; DELETE FROM app.audit_log;");
@@ -44,13 +49,37 @@ test('a six-digit code signs someone in for 14 days, and they can register', asy
   const days = (Date.parse(result.body.account.signedInUntil) - Date.now()) / 86_400_000;
   assert.ok(Math.abs(days - 14) < 0.01);
 
-  assert.equal((await post(browser, { action: 'save-details', name: '', jobRole: 'GP' })).status, 400);
-  const saved = await post(browser, { action: 'save-details', name: 'Test  Person', jobRole: 'GP', odsCode: 'a12345', practiceName: 'Example Surgery' });
-  assert.deepEqual(
-    [saved.body.account.name, saved.body.account.odsCode, saved.body.account.practiceName, saved.body.account.registered],
-    ['Test Person', 'A12345', 'Example Surgery', true],
-  );
-  assert.equal((await browser.call(account)).body.account.name, 'Test Person');
+  const saved = await post(browser, { action: 'save-details', name: 'Test  Person', organisation: { ...PRACTICE, name: 'Not its real name' } });
+  const details = { name: 'Test Person', organisation: { ...PRACTICE, name: 'A00001 SURGERY' }, registered: true };
+  assert.partialDeepStrictEqual(saved.body.account, details);
+  assert.partialDeepStrictEqual((await browser.call(account)).body.account, details);
+});
+
+test('registering takes a full name and an organisation, which can be changed later', async () => {
+  const browser = await signedInBrowser(db, PERSON);
+  const register = (details) => post(browser, { action: 'save-details', name: 'Test Person', ...details });
+  for (const [details, error] of [
+    [{ name: ' ', organisation: PRACTICE }, 'Enter your full name.'],
+    [{}, 'Choose where you work.'],
+    [{ organisation: { type: '', code: '', name: '' } }, 'Choose where you work.'],
+    [{ organisation: { type: 'practice', code: '' } }, 'Choose your organisation from the list.'],
+    [{ organisation: { type: 'practice', code: 'Z99999', name: 'Made up' } }, 'Choose your organisation from the list.'],
+    [{ organisation: { type: 'icb', code: 'A00001' } }, 'Choose your organisation from the list.'],
+    [{ organisation: { type: 'constructor', code: 'A00001' } }, 'Choose your organisation from the list.'],
+    [{ organisation: { type: 'other', name: ' ' } }, 'Enter the name of your organisation.'],
+  ]) assert.deepEqual(await register(details).then(({ status, body }) => [status, body.error]), [400, error]);
+  assert.equal((await browser.call(account)).body.account.registered, false);
+
+  for (const [organisation, name] of [
+    [{ type: 'pcn', code: 'U00001' }, 'EXAMPLE PCN'],
+    [{ type: 'icb', code: 'QAA' }, 'Example ICB'],
+    [{ type: 'other', code: 'ignored', name: '  A Hospital   Trust ' }, 'A Hospital Trust'],
+  ]) {
+    const { body } = await register({ organisation });
+    assert.deepEqual(body.account.organisation, { type: organisation.type, code: organisation.type === 'other' ? '' : organisation.code, name });
+  }
+  const { rows: [kept] } = await db.query('SELECT organisation_type, organisation_code, organisation_name, registered_at < now() AS registered FROM app.users WHERE email = $1', [PERSON]);
+  assert.deepEqual(kept, { organisation_type: 'other', organisation_code: null, organisation_name: 'A Hospital Trust', registered: true });
 });
 
 test('the email holds the code and no link to sign in with', async () => {
@@ -177,6 +206,9 @@ test('the guards let in the right people only', async () => {
   const results = async (guard) => Promise.all([nobody, user, admin, owner].map((browser) => guardResult(browser, guard)));
   assert.deepEqual(await results(requireAdmin), [401, 403, 200, 200]);
   assert.deepEqual(await results(requireOwner), [401, 403, 403, 200]);
+  // Administrators register like anyone else before using the practice tools.
+  assert.deepEqual(await results(requireRegistered), [401, 403, 403, 403]);
+  assert.equal(await guardResult(await registeredBrowser(db, PERSON), requireRegistered), 200);
   assert.equal(await guardResult(owner, requireAdmin, { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' } }), 403);
 });
 
@@ -215,16 +247,13 @@ test('a blocked person is signed out everywhere and cannot sign back in', async 
 });
 
 test('people can be searched, and can delete their own account', async () => {
-  const browser = await signedInBrowser(db, PERSON);
-  await post(browser, { action: 'save-details', name: 'Test Person', jobRole: 'GP' });
-  assert.deepEqual((await listAccounts(db, { search: 'test person' })).accounts.map((item) => item.email), [PERSON]);
+  const browser = await registeredBrowser(db, PERSON);
+  for (const search of ['test person', 'a00001', 'Surgery']) {
+    assert.deepEqual((await listAccounts(db, { search })).accounts.map((item) => item.email), [PERSON]);
+  }
   assert.deepEqual((await listAccounts(db, { search: '%' })).accounts, []);
   const { totals } = await listAccounts(db);
   assert.deepEqual([totals.people, totals.registered, totals.admins], [2, 1, 1]);
-
-  await post(browser, { action: 'save-practices', savedPractices: ['A12345'] });
-  assert.deepEqual((await browser.call(account)).body.account.preferences, { savedPractices: ['A12345'] });
-  assert.equal((await post(browser, { action: 'save-practices', savedPractices: ['<b>'] })).status, 400);
 
   assert.equal((await post(browser, { action: 'delete-account' })).status, 200);
   assert.equal((await db.query('SELECT 1 FROM app.users WHERE email = $1', [PERSON])).rowCount, 0);

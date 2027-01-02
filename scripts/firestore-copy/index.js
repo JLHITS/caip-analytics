@@ -24,11 +24,13 @@
 // `save` returns how many it left out because they could not be used, if any. It
 // must not print anything from a document: the output is kept in the build log.
 
+import { ANALYSIS_COLLECTIONS } from './analyses.js';
 import { newsAndEmail } from './newsAndEmail.js';
 import { retired } from './retired.js';
 import { usageSharingGames } from './usageSharingGames.js';
 
 export const COLLECTIONS = [
+  ...ANALYSIS_COLLECTIONS,
   // Invitation codes from the trial of CAIP Analysis, and the first telephony counter.
   retired('beta-access-codes'),
   retired('telephonyStats'),

@@ -31,6 +31,7 @@ function serve(address) {
       lifetime: { checks: 1500, analyses: 200, practices: 2 },
       firstDays: { check: '2025-11-01', analysis: '2026-09-20', tool: '2025-12-10' },
       networks: [{ icb: 'South ICB', pcns: ['South PCN'] }, { icb: null, pcns: [] }, { icb: 'North ICB', pcns: ['North PCN'] }],
+      alerts: [{ key: 'health:storage', level: 'warning', message: 'Storage: 800 MB of 1 GB used.', since: '2026-09-19T09:00:00.000Z' }],
       loadedAt: new Date().toISOString(),
     };
   }
@@ -78,13 +79,22 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-async function mount() {
-  render(<AdminDashboard />);
-  await screen.findByRole('heading', { name: 'Activity over time' });
+async function mount(go) {
+  render(<AdminDashboard go={go} />);
+  // Drawing the page for the first time can take over a second.
+  await screen.findByRole('heading', { name: 'Activity over time' }, { timeout: 10_000 });
   return userEvent.setup();
 }
 
 describe('Admin dashboard reporting', () => {
+  it('puts what needs attention first, with a way to deal with it', async () => {
+    const go = vi.fn();
+    const user = await mount(go);
+    expect(screen.getByText('Storage: 800 MB of 1 GB used.')).toBeTruthy();
+    await press(user, 'Open database health');
+    expect(go).toHaveBeenCalledWith('database');
+  });
+
   it('keeps September stable between default, six months and twelve months, with all twelve labels', async () => {
     const user = await mount();
     expect(september()).toEqual([2, 1]);

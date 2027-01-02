@@ -1,14 +1,15 @@
 // The people who use CAIP, and what each of them may do.
 //
-//   user    anyone who has signed in with an NHS.net address
+//   user    anyone who has signed in with an NHS.net address. Once they have said who
+//           they are and where they work, they are registered and may use the tools
 //   admin   may use the admin portal
 //   owner   the one person who can also give or remove admin access
 
 import { recordAction } from '../auditLog.js';
 
 export const ACCOUNT_COLUMNS = Object.freeze([
-  'id', 'email', 'role', 'full_name', 'job_role', 'ods_code', 'practice_name',
-  'created_at', 'registered_at', 'last_signed_in_at', 'sign_in_count', 'blocked_at', 'preferences',
+  'id', 'email', 'role', 'full_name', 'organisation_type', 'organisation_code', 'organisation_name',
+  'created_at', 'registered_at', 'last_signed_in_at', 'sign_in_count', 'blocked_at',
 ]);
 
 const iso = (date) => (date ? date.toISOString() : null);
@@ -23,15 +24,14 @@ export function accountFrom(row) {
     isAdmin: isAdminRole(row.role),
     isOwner: row.role === 'owner',
     name: row.full_name || '',
-    jobRole: row.job_role || '',
-    odsCode: row.ods_code || '',
-    practiceName: row.practice_name || '',
+    organisation: row.organisation_type
+      ? { type: row.organisation_type, code: row.organisation_code || '', name: row.organisation_name }
+      : null,
     createdAt: iso(row.created_at),
     registeredAt: iso(row.registered_at),
     lastSignedInAt: iso(row.last_signed_in_at),
     signInCount: row.sign_in_count,
     blockedAt: iso(row.blocked_at),
-    preferences: row.preferences || {},
   };
 }
 
@@ -47,18 +47,16 @@ export async function recordSignIn(db, email) {
   return accountFrom(row);
 }
 
-export async function saveProfile(db, userId, { name, jobRole, odsCode, practiceName }) {
+/** Who the person is and where they work. Giving these for the first time registers them. */
+export async function saveProfile(db, userId, { name, organisation }) {
   const { rows: [row] } = await db.query(
     `UPDATE app.users
-     SET full_name = $2, job_role = $3, ods_code = $4, practice_name = $5, registered_at = coalesce(registered_at, now())
+     SET full_name = $2, organisation_type = $3, organisation_code = $4, organisation_name = $5,
+         registered_at = coalesce(registered_at, now())
      WHERE id = $1 RETURNING ${ACCOUNT_COLUMNS.join(', ')}`,
-    [userId, name, jobRole, odsCode || null, practiceName || null],
+    [userId, name, organisation.type, organisation.code || null, organisation.name],
   );
   return accountFrom(row);
-}
-
-export async function savePreferences(db, userId, preferences) {
-  await db.query('UPDATE app.users SET preferences = preferences || $2::jsonb WHERE id = $1', [userId, JSON.stringify(preferences)]);
 }
 
 /** Remove someone's account for good. The owner's cannot be removed. */
@@ -132,7 +130,7 @@ export async function listAccounts(db, { search = '', limit = 200 } = {}) {
     SELECT ${ACCOUNT_COLUMNS.map((column) => `person.${column}`).join(', ')},
       (SELECT count(*) FROM app.sessions held WHERE held.user_id = person.id AND held.expires_at > now()) AS devices
     FROM app.users person
-    WHERE $1 = '' OR concat_ws(' ', email, full_name, job_role, ods_code, practice_name) ILIKE '%' || $1 || '%'
+    WHERE $1 = '' OR concat_ws(' ', email, full_name, organisation_code, organisation_name) ILIKE '%' || $1 || '%'
     ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, last_signed_in_at DESC NULLS LAST, email
     LIMIT $2
   `, [search.replace(/[\\%_]/g, '\\$&'), limit]);

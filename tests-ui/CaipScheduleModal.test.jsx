@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import CaipScheduleModal from '../src/components/modals/CaipScheduleModal.jsx';
-import AiModelCard from '../src/components/admin/AiModelCard.jsx';
 
 const json = (status, body) => Promise.resolve({ ok: status < 400, status, json: async () => body });
 
@@ -80,21 +79,5 @@ describe('Monthly CAIP Analysis sign-up', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/That code isn’t right/);
     expect(screen.getByLabelText('Confirmation code').value).toBe('000000');
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeTruthy();
-  });
-});
-
-describe('Admin AI model card', () => {
-  it('shows the model defined in the environment and warns when the discounted window may not apply', () => {
-    render(<AiModelCard config={{
-      apiKeyConfigured: true,
-      onDemand: { model: 'gpt-5.4', modelSource: 'OPENAI_MODEL', reasoningEffort: 'high', reasoningSource: 'OPENAI_REASONING_EFFORT', maxOutputTokens: 25000 },
-      scheduled: { model: 'gpt-5.4', modelSource: 'OPENAI_MODEL', completionWindow: '8h', windowSupported: false },
-    }} />);
-
-    expect(screen.getByTestId('ai-model-on-demand').textContent).toBe('gpt-5.4');
-    expect(screen.getAllByText('from OPENAI_MODEL')).toHaveLength(2);
-    expect(screen.getByText('OPENAI_KEY set')).toBeTruthy();
-    expect(screen.getByText(/8 hours \(40% off\)/)).toBeTruthy();
-    expect(screen.getByText(/fall back to standard background priority/)).toBeTruthy();
   });
 });

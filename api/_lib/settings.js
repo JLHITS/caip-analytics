@@ -7,7 +7,6 @@ import { recordAction } from './auditLog.js';
 const yesOrNo = (value) => typeof value === 'boolean';
 
 export const SETTINGS = Object.freeze({
-  signInRequired: { initial: false, accepts: yesOrNo },
   fetchAutomatically: { initial: true, accepts: yesOrNo },
   publishAutomatically: { initial: true, accepts: yesOrNo },
   neonPlan: { initial: 'free', accepts: (value) => ['free', 'launch'].includes(value) },

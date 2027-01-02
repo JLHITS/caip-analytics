@@ -24,10 +24,7 @@ vi.mock('react-chartjs-2', () => ({ Line: () => null, Bar: () => null, Doughnut:
 vi.mock('../src/firebase/config', () => ({
   trackEvent: vi.fn(), trackTabView: vi.fn(), trackPracticeLookup: vi.fn(), trackNationalAIAnalysis: vi.fn(),
 }));
-vi.mock('../src/utils/caipAnalysisStorage', () => ({
-  checkAnalysisStatus: async () => ({ exists: false }), loadArchivedAnalysis: async () => null,
-  ENTIRE_TIMEFRAME_ANALYSIS_KEY: 'full', PROMPT_VERSION: 'test', saveAnalysis: vi.fn(),
-}));
+vi.mock('../src/utils/caipAnalysis', () => ({ loadAnalyses: async () => ({ saved: null, previous: null }) }));
 vi.mock('../src/utils/caipSchedule', () => ({ isSchedulableCode: () => false, fetchPracticeScheduleStatus: vi.fn() }));
 vi.mock('../src/data/nationalMonths', () => ({
   loadNationalMonths: async () => ['July', 'August', 'September', 'October'].map(month => `${month} 2026`),

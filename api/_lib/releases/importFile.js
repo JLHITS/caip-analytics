@@ -47,11 +47,7 @@ export function unpack(dataset, fileName, content) {
 }
 
 /** What is in a file: `{ dataset, month, monthData, source }`. Nothing is saved yet. */
-export function readDataFile({ dataset: chosen, fileName, content, url = null }) {
-  const dataset = chosen || datasetForFileName(fileName);
-  if (!dataset) {
-    throw new FileProblem(`CAIP does not recognise ${fileName}. Use the name NHS England gave it, or choose which dataset it is.`);
-  }
+export function readDataFile({ dataset, fileName, content, url = null }) {
   try {
     const file = unpack(dataset, fileName, content);
     const monthData = PARSERS[dataset](file.content, file.fileName);

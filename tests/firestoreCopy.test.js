@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyCollection, toPlain } from '../scripts/copy-from-firestore.js';
+import { copyAndCheck, copyCollection, toPlain } from '../scripts/copy-from-firestore.js';
 import { COLLECTIONS } from '../scripts/firestore-copy/index.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
 
@@ -18,6 +18,7 @@ function firestoreWith(documents) {
     orderBy: () => query(rows, after, limit),
     startAfter: (...cursor) => query(rows, cursor, limit),
     limit: (next) => query(rows, after, next),
+    count: () => ({ get: async () => ({ data: () => ({ count: rows.length }) }) }),
     get: async () => {
       const position = after === null ? -1 : rows.findIndex((row) => (
         after.length === 1 ? row.id === after[0].id : row.id === after[1]
@@ -80,6 +81,32 @@ test('an interrupted copy resumes where it stopped', async () => {
   fail = false;
   assert.equal((await copyCollection({ db, firestore, Timestamp, job })).read, 100);
   assert.equal(new Set(saved).size, 500);
+});
+
+test('a copy that missed something says so, and starts again next time', async () => {
+  await db.exec('CREATE TABLE app.held_things (id text PRIMARY KEY)');
+  const keep = async (documents) => {
+    for (const { id } of documents) await db.query('INSERT INTO app.held_things VALUES ($1) ON CONFLICT DO NOTHING', [id]);
+  };
+  const job = { collection: 'checked', grows: 'createdAt', held: 'app.held_things' };
+  const check = async (documents, save) => {
+    const { read, leftOut, missing } = await copyAndCheck({ db, firestore: firestoreWith(documents), Timestamp, job: { ...job, save } });
+    return [read, leftOut, missing];
+  };
+  const documents = things(5);
+
+  // Two that could not be used were left out. One more never arrived.
+  assert.deepEqual(await check(documents, async (_, found) => { await keep(found.slice(0, 2)); return 2; }), [5, 2, 1]);
+  const { rows: [{ finished_at: finishedAt }] } = await db.query("SELECT finished_at FROM app.firestore_copies WHERE collection = 'checked'");
+  assert.equal(finishedAt, null);
+  assert.deepEqual(await check(documents, async (_, found) => keep(found)), [5, 0, 0]);
+
+  // Something added or deleted while it runs is not a fault.
+  for (const change of [() => documents.push(...things(1, 5)), () => documents.pop()]) {
+    await db.exec('TRUNCATE app.held_things; DELETE FROM app.firestore_copies');
+    const copied = await check(documents, async (_, found) => { await keep(found); change(); });
+    assert.equal(copied.at(-1), 0);
+  }
 });
 
 test('a retired collection is kept as it was, once', async () => {

@@ -1,5 +1,5 @@
-// OpenAI Responses API in background mode, for the scheduled monthly CAIP
-// Analyses.
+// OpenAI's Responses API, for CAIP Analyses. The Generate button waits for its
+// answer; the monthly runs use background mode.
 //
 // Background requests return straight away with status `queued`; the result is
 // collected later with GET /v1/responses/{id}. A `2h` or `8h` completion window
@@ -12,6 +12,7 @@
 import process from 'node:process';
 
 const RESPONSES_ENDPOINT = 'https://api.openai.com/v1/responses';
+const QUICK_REQUEST_MS = 60_000;
 
 export const DEFAULT_OPENAI_MODEL = 'gpt-5.4';
 export const DEFAULT_REASONING_EFFORT = 'high';
@@ -83,6 +84,10 @@ export function getCaipAiConfig(env = process.env) {
   };
 }
 
+/**
+ * `retryable` means that sending the same request again cannot pay for it twice:
+ * OpenAI either answered that it would not do it now, or never heard from us.
+ */
 export class OpenAIRequestError extends Error {
   constructor(message, { status = null, code = '', param = '', retryable = false } = {}) {
     super(message);
@@ -92,6 +97,28 @@ export class OpenAIRequestError extends Error {
     this.param = param;
     this.retryable = retryable;
   }
+}
+
+// Connections that failed before anything was sent. If one breaks later than
+// this, OpenAI may have the request.
+const NEVER_CONNECTED = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT']);
+
+async function request(path, { apiKey, body = undefined, method = 'GET', timeoutMs = QUICK_REQUEST_MS, fetchImpl }) {
+  let response;
+  try {
+    response = await fetchImpl(`${RESPONSES_ENDPOINT}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${apiKey}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    throw new OpenAIRequestError(`The connection to OpenAI failed: ${error.cause?.code || error.message}`, {
+      retryable: NEVER_CONNECTED.has(error.cause?.code),
+    });
+  }
+  if (!response.ok) throw await readError(response);
+  return response.json();
 }
 
 async function readError(response) {
@@ -116,6 +143,21 @@ function rejectedWindow(error) {
   return /background_options|completion_window|completion window|service_tier/i.test(text);
 }
 
+const requestBody = ({ model, instructions, input, reasoningEffort, maxOutputTokens, metadata }) => ({
+  model,
+  input,
+  store: true,
+  ...(instructions ? { instructions } : {}),
+  ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
+  ...(maxOutputTokens ? { max_output_tokens: maxOutputTokens } : {}),
+  ...(metadata ? { metadata } : {}),
+});
+
+/** Ask for a response and wait for it. This takes a minute or two. */
+export const createResponse = ({ apiKey, timeoutMs, fetchImpl = fetch, ...details }) => (
+  request('', { apiKey, method: 'POST', body: requestBody(details), timeoutMs, fetchImpl })
+);
+
 /**
  * Submit one background response. Returns { id, status, completionWindow,
  * windowFallback }. When OpenAI rejects the discounted window, the request is
@@ -124,38 +166,18 @@ function rejectedWindow(error) {
  */
 export async function createBackgroundResponse({
   apiKey,
-  model,
-  instructions,
-  input,
-  reasoningEffort,
-  maxOutputTokens,
   completionWindow = DEFAULT_COMPLETION_WINDOW,
-  metadata,
   fetchImpl = fetch,
+  ...details
 }) {
-  const send = async (window) => {
-    const body = {
-      model,
-      input,
-      background: true,
-      store: true,
-      ...(instructions ? { instructions } : {}),
-      ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
-      ...(maxOutputTokens ? { max_output_tokens: maxOutputTokens } : {}),
-      ...(metadata ? { metadata } : {}),
-    };
+  const send = (window) => {
+    const body = { ...requestBody(details), background: true };
     if (window && window !== 'soonest') {
       // Discounted windows need Standard processing, so the tier is pinned.
       body.background_options = { completion_window: window };
       body.service_tier = 'default';
     }
-    const response = await fetchImpl(RESPONSES_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) throw await readError(response);
-    return response.json();
+    return request('', { apiKey, method: 'POST', body, fetchImpl });
   };
 
   try {
@@ -174,23 +196,14 @@ export async function createBackgroundResponse({
   }
 }
 
-export async function retrieveResponse({ apiKey, id, fetchImpl = fetch }) {
-  const response = await fetchImpl(`${RESPONSES_ENDPOINT}/${encodeURIComponent(id)}`, {
-    headers: { Authorization: `Bearer ${apiKey}` },
-  });
-  if (!response.ok) throw await readError(response);
-  return response.json();
-}
+export const retrieveResponse = ({ apiKey, id, fetchImpl = fetch }) => (
+  request(`/${encodeURIComponent(id)}`, { apiKey, fetchImpl })
+);
 
-/** Cancel a background response. Cancelling a finished response is harmless. */
-export async function cancelResponse({ apiKey, id, fetchImpl = fetch }) {
-  const response = await fetchImpl(`${RESPONSES_ENDPOINT}/${encodeURIComponent(id)}/cancel`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}` },
-  });
-  if (!response.ok) throw await readError(response);
-  return response.json();
-}
+/** Cancel a background response, and say how it ended: one that has just finished stays finished. */
+export const cancelResponse = ({ apiKey, id, fetchImpl = fetch }) => (
+  request(`/${encodeURIComponent(id)}/cancel`, { apiKey, method: 'POST', fetchImpl })
+);
 
 export const isPendingStatus = status => PENDING_STATUSES.has(status);
 

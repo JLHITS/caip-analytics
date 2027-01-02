@@ -139,6 +139,7 @@ test('an admin gets each set of figures', async () => {
 
   const overview = await show({ show: 'overview' });
   assert.deepEqual(overview.lifetime, { checks: 2, analyses: 0, practices: 2 });
+  assert.deepEqual(overview.alerts, []);
   assert.ok(Math.abs(Date.parse(overview.loadedAt) - Date.now()) < 60_000);
 
   const activity = await show({ show: 'activity', to: today, dimension: 'practice', practice: 'ash' });

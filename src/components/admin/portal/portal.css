@@ -57,6 +57,7 @@
 .ap-page-heading p { max-width: 68ch; margin-top: 5px; color: var(--muted); font-size: 15px; }
 .ap-panel { min-width: 0; padding: 20px 22px 22px; border: 1px solid var(--edge); border-radius: 14px; background: #fff; }
 .ap-panel-heading { margin-bottom: 14px; }
+.ap-panel > :is(.ap-meter, .ap-notice, .ap-field, p) + :is(.ap-meter, .ap-notice, .ap-field, p) { margin-top: 16px; }
 .ap-panel-heading h3 { font-size: 17px; font-weight: 700; letter-spacing: -.015em; }
 .ap-panel-heading p { max-width: 72ch; margin-top: 3px; color: var(--muted); }
 .ap-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
@@ -114,6 +115,7 @@
 .ap-notice > svg { flex-shrink: 0; margin-top: 2px; color: var(--tone); }
 .ap-notice strong { display: block; font-weight: 700; }
 .ap-notice .ap-button { margin-top: 9px; }
+.ap-notice ol { padding-left: 20px; margin-top: 5px; list-style: decimal; }
 .ap-status { display: inline-flex; align-items: center; gap: 5px; color: var(--tone); font-weight: 600; white-space: nowrap; }
 .ap-status svg { flex-shrink: 0; }
 .ap-loading { display: flex; align-items: center; gap: 9px; padding: 22px 0; color: var(--muted); }
@@ -133,7 +135,7 @@
 .ap-meter-track span { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--tone); }
 
 /* Tables */
-.ap-table { overflow: auto; max-height: 560px; border: 1px solid var(--edge); border-radius: 10px; }
+.ap-table { overflow: auto; max-height: 640px; border: 1px solid var(--edge); border-radius: 10px; }
 .ap-table table { width: 100%; border-collapse: collapse; text-align: left; }
 .ap-table :is(th, td) { padding: 10px 14px; border-bottom: 1px solid #e8edf4; vertical-align: top; }
 .ap-table tbody tr:last-child > * { border-bottom: 0; }
