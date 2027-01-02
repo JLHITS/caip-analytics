@@ -6,7 +6,7 @@ import { isoMonthToLabel } from '../../src/data/appointmentTrendSchema.js';
 import { getDb } from './db/client.js';
 import { currentRelease } from './national/published.js';
 import { activeNews } from './news.js';
-import { keep, readCache, remember } from './sharedCache.js';
+import { keep, readCache, remember, writeCache } from './sharedCache.js';
 import { usageTotals } from './usage.js';
 
 export const SITE_TAG = 'site';
@@ -30,8 +30,11 @@ export async function refreshSite() {
   });
 }
 
-/** Call with the new totals after counting something. Saves asking for them again. */
+/**
+ * Call with the new totals after counting something. Saves asking for them again.
+ * The rest is no newer than it was, so it is still read again on time.
+ */
 export async function refreshSiteTotals(totals) {
   const held = await readCache(KEY);
-  if (held) await keep(KEY, { ...held.value, totals });
+  if (held) await writeCache(KEY, { ...held, value: { ...held.value, totals } });
 }

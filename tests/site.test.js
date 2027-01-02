@@ -61,6 +61,17 @@ test('a new month shows at once when it is published, and totals update without 
   assert.deepEqual((await get()).body, { news: [], totals: { totalChecks: 12, totalAnalyses: 3 }, latestMonth: 'June 2026' });
 });
 
+test('news is read again each hour, however often something is counted', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await get();
+  await db.query("INSERT INTO app.news (headline, body) VALUES ('Out now', 'Details')");
+  for (const shown of [0, 0, 1]) {
+    t.mock.timers.tick(25 * 60_000);
+    await refreshSiteTotals({ totalChecks: 12, totalAnalyses: 3 });
+    assert.equal((await get()).body.news.length, shown);
+  }
+});
+
 test('if the database cannot be reached and nothing is held, the page is told so', async () => {
   setDatabase({ query: async () => { throw new Error('asleep'); } });
   const response = await get();
