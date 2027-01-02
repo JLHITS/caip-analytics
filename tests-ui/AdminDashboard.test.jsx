@@ -1,22 +1,9 @@
-import React from 'react';
-import { render, screen, within, waitFor, fireEvent } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  usage: vi.fn(),
-  analyses: vi.fn(),
-  practices: vi.fn(),
-  lifetime: vi.fn(),
-  adminFetch: vi.fn(),
-}));
-vi.mock('../src/utils/caipAnalysisStorage', () => ({
-  listUsageEvents: mocks.usage,
-  listAnalysisEvents: mocks.analyses,
-  listPracticeUsage: mocks.practices,
-  getLifetimeStats: mocks.lifetime,
-}));
-vi.mock('../src/utils/account.js', () => ({ adminFetch: mocks.adminFetch }));
+const mocks = vi.hoisted(() => ({ callAdminApi: vi.fn(), adminFetch: vi.fn() }));
+vi.mock('../src/utils/account', () => mocks);
 vi.mock('react-chartjs-2', () => ({
   Bar: ({ data, 'aria-label': label }) => (
     <div role="img" aria-label={label} data-chart={JSON.stringify(data)} />
@@ -24,75 +11,65 @@ vi.mock('react-chartjs-2', () => ({
 }));
 import AdminDashboard from '../src/components/admin/AdminDashboard';
 
-const chart = () =>
-  JSON.parse(
-    screen
-      .getByRole('img', { name: 'Data look-ups and AI analyses over time' })
-      .getAttribute('data-chart'),
-  );
-const september = (data) =>
-  data.datasets.map((series) => series.data[data.labels.indexOf('Sep 2026')]);
+const OAK = { key: 'A1', odsCode: 'A1', practice: 'Oak Surgery', icb: 'North ICB', pcn: 'North PCN' };
+const PINE = { key: 'A2', odsCode: 'A2', practice: 'Pine Surgery', icb: 'South ICB', pcn: 'South PCN' };
+const EVENTS = [
+  { ...OAK, day: '2025-11-01', checks: 1, analyses: 0 },
+  { ...OAK, day: '2026-09-01', checks: 1, analyses: 0 },
+  { ...PINE, day: '2026-09-10', checks: 1, analyses: 0 },
+  { ...OAK, day: '2026-09-20', checks: 0, analyses: 1 },
+];
+const TOOL_DAYS = ['2025-12-10', '2026-09-10'];
+const sum = (rows, name) => rows.reduce((total, row) => total + row[name], 0);
+
+/** Answers as api/admin/usage.js does, from the few events above. */
+function serve(address) {
+  const query = Object.fromEntries(new URL(address, 'http://localhost').searchParams);
+  const inPeriod = (day) => (!query.from || day >= query.from) && day <= query.to;
+  if (query.show === 'overview') {
+    return {
+      lifetime: { checks: 1500, analyses: 200, practices: 2 },
+      firstDays: { check: '2025-11-01', analysis: '2026-09-20', tool: '2025-12-10' },
+      networks: [{ icb: 'South ICB', pcns: ['South PCN'] }, { icb: null, pcns: [] }, { icb: 'North ICB', pcns: ['North PCN'] }],
+      loadedAt: new Date().toISOString(),
+    };
+  }
+  if (query.show === 'tools') {
+    const count = TOOL_DAYS.filter(inPeriod).length;
+    return { actions: count ? [{ tool: 'gsf', action: 'opened', surface: 'main', count, lastDay: '2026-09-10' }] : [] };
+  }
+  const matching = EVENTS.filter((event) => (!query.icb || event.icb === query.icb) && (!query.pcn || event.pcn === query.pcn)
+    && `${event.practice} ${event.odsCode}`.toLowerCase().includes(query.practice.toLowerCase()));
+  const byOrganisation = (rows) => [...Map.groupBy(rows, (event) => event[query.dimension])].map(([name, group]) => ({
+    name, checks: sum(group, 'checks'), analyses: sum(group, 'analyses'), lastDay: group.at(-1).day,
+    ...(query.dimension === 'practice' && { key: group[0].key, odsCode: group[0].odsCode }),
+  }));
+  if (query.show === 'lifetime') return { organisations: byOrganisation(matching).map((row) => ({ ...row, checks: row.checks + 900 })) };
+  const rows = matching.filter((event) => inPeriod(event.day));
+  return {
+    totals: { checks: sum(rows, 'checks'), analyses: sum(rows, 'analyses'), practices: 2, pcns: 2, icbs: 2 },
+    days: rows,
+    organisations: byOrganisation(rows),
+  };
+}
+
+const asked = (show) => mocks.callAdminApi.mock.calls.map(([address]) => address).filter((address) => address.includes(`show=${show}`));
+const activityChart = () => screen.queryByRole('img', { name: 'Data look-ups and AI analyses over time' });
+const chart = () => JSON.parse(activityChart().getAttribute('data-chart'));
+const september = (data = chart()) => data.datasets.map((series) => series.data[data.labels.indexOf('Sep 2026')]);
+const select = (name) => screen.getByLabelText(name, { selector: 'select' });
+const press = (user, name) => user.click(screen.getByRole('button', { name, exact: true }));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-09-28T14:00:00Z'));
-  mocks.usage.mockResolvedValue([
-    { id: 'old', odsCode: 'A1', createdAt: new Date('2025-11-01T12:00:00Z') },
-    { id: 'a', odsCode: 'A1', createdAt: new Date('2026-09-01T12:00:00Z') },
-    { id: 'b', odsCode: 'A2', createdAt: new Date('2026-09-10T12:00:00Z') },
-    {
-      id: 'local',
-      eventType: 'local_tool',
-      tool: 'gsf',
-      action: 'opened',
-      createdAt: new Date('2026-09-10T12:00:00Z'),
-    },
-    {
-      id: 'old-local',
-      eventType: 'local_tool',
-      tool: 'gsf',
-      action: 'opened',
-      createdAt: new Date('2025-12-10T12:00:00Z'),
-    },
-  ]);
-  mocks.analyses.mockResolvedValue([
-    { id: 'analysis', odsCode: 'A1', createdAt: new Date('2026-09-20T12:00:00Z') },
-  ]);
-  mocks.practices.mockResolvedValue([
-    {
-      odsCode: 'A1',
-      gpName: 'Oak Surgery',
-      icbName: 'North ICB',
-      pcnName: 'North PCN',
-      count: 900,
-      lastUsed: new Date('2026-09-28'),
-    },
-    {
-      odsCode: 'A2',
-      gpName: 'Pine Surgery',
-      icbName: 'South ICB',
-      pcnName: 'South PCN',
-      count: 600,
-      lastUsed: new Date('2026-09-28'),
-    },
-  ]);
-  mocks.lifetime.mockResolvedValue({ totalChecks: 1500, totalAnalyses: 200 });
+  mocks.callAdminApi.mockReset().mockImplementation(async (address) => serve(address));
   mocks.adminFetch.mockResolvedValue({
     ok: true,
     json: async () => ({
       events: [
-        {
-          eventId: 'older-inspection',
-          eventType: 'inspection_started',
-          createdAt: '2025-12-01T12:00:00Z',
-          visitorId: 'v1',
-        },
-        {
-          eventId: 'newer-inspection',
-          eventType: 'inspection_started',
-          createdAt: '2026-09-01T12:00:00Z',
-          visitorId: 'v2',
-        },
+        { eventId: 'older', eventType: 'inspection_started', createdAt: '2025-12-01T12:00:00Z', visitorId: 'v1' },
+        { eventId: 'newer', eventType: 'inspection_started', createdAt: '2026-09-01T12:00:00Z', visitorId: 'v2' },
       ],
       feedback: [],
       selfVerifications: [],
@@ -110,59 +87,81 @@ async function mount() {
 describe('Admin dashboard reporting', () => {
   it('keeps September stable between default, six months and twelve months, with all twelve labels', async () => {
     const user = await mount();
-    expect(september(chart())).toEqual([2, 1]);
-    await user.click(screen.getByRole('button', { name: '6 months', exact: true }));
-    expect(chart().labels).toHaveLength(6);
-    expect(september(chart())).toEqual([2, 1]);
-    await user.click(screen.getByRole('button', { name: '12 months', exact: true }));
-    expect(chart().labels).toHaveLength(12);
+    expect(september()).toEqual([2, 1]);
+    expect(asked('activity')).toEqual(['/api/admin/usage?show=activity&dimension=icb&icb=&pcn=&practice=&to=2026-09-28']);
+    await press(user, '6 months');
+    await waitFor(() => expect(chart().labels).toHaveLength(6));
+    expect(september()).toEqual([2, 1]);
+    await press(user, '12 months');
+    await waitFor(() => expect(chart().labels).toHaveLength(12));
     expect(chart().labels[0]).toBe('Oct 2025');
-    expect(september(chart())).toEqual([2, 1]);
-    expect(
-      within(screen.getByRole('region', { name: 'Lifetime national usage' })).getByText('1,500'),
-    ).toBeTruthy();
-    expect(mocks.usage).toHaveBeenCalledWith({ strict: true });
+    expect(september()).toEqual([2, 1]);
+    const lifetime = within(screen.getByRole('region', { name: 'Lifetime national usage' }));
+    expect(lifetime.getByText('1,500')).toBeTruthy();
+    expect(lifetime.getByText('ICBs reached').closest('.admin-stat').textContent).toContain('2');
   });
 
   it('applies organisation filters to chart, KPIs and breakdown and resets the PCN when changing ICB', async () => {
     const user = await mount();
-    await user.selectOptions(screen.getByLabelText('ICB', { selector: 'select' }), 'North ICB');
-    await user.selectOptions(screen.getByLabelText('PCN', { selector: 'select' }), 'North PCN');
-    expect(september(chart())).toEqual([1, 1]);
-    const table = within(
-      screen.getByRole('region', { name: 'Organisation activity breakdown' }),
-    ).getByRole('table');
-    expect(within(table).queryByText('South ICB')).toBeNull();
-    await user.selectOptions(screen.getByLabelText('ICB', { selector: 'select' }), 'South ICB');
-    expect(screen.getByLabelText('PCN', { selector: 'select' }).value).toBe('');
-    expect(september(chart())).toEqual([1, 0]);
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(september(chart())).toEqual([2, 1]);
+    await user.selectOptions(select('ICB'), 'North ICB');
+    expect([...select('PCN').options].map((option) => option.textContent)).toEqual(['All PCNs', 'North PCN']);
+    await user.selectOptions(select('PCN'), 'North PCN');
+    await waitFor(() => expect(september()).toEqual([1, 1]));
+    const table = () => within(screen.getByRole('region', { name: 'Organisation activity breakdown' }));
+    expect(table().queryByText('South ICB')).toBeNull();
+    await user.selectOptions(select('ICB'), 'South ICB');
+    expect(select('PCN').value).toBe('');
+    await waitFor(() => expect(september()).toEqual([1, 0]));
+    await press(user, 'Clear filters');
+    await waitFor(() => expect(september()).toEqual([2, 1]));
+    expect(table().getByText('South ICB')).toBeTruthy();
+  });
+
+  it('searches for a practice once the typing pauses, and keeps the filters while another view is open', async () => {
+    const user = await mount();
+    await user.type(screen.getByRole('searchbox', { name: 'Practice' }), ' oak ');
+    await press(user, 'Practice');
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Organisation activity breakdown' })).getAllByRole('row')).toHaveLength(2));
+    expect(screen.getByRole('rowheader', { name: /^Oak Surgery/ })).toBeTruthy();
+    expect(asked('activity').some((address) => /practice=oa?&/.test(address))).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: /Local tools/ }));
+    await user.click(screen.getByRole('button', { name: /^National usage/ }));
+    await waitFor(() => expect(september()).toEqual([1, 1]));
+    expect(screen.getByRole('searchbox', { name: 'Practice' }).value).toBe(' oak ');
+  });
+
+  it('groups the chart without asking the server again', async () => {
+    const user = await mount();
+    await user.selectOptions(select('Group by'), 'week');
+    expect(chart().labels[0]).toBe('27 Oct 2025');
+    expect(sum(chart().datasets[0].data.map((value) => ({ value: value || 0 })), 'value')).toBe(3);
+    expect(asked('activity')).toHaveLength(1);
   });
 
   it('rejects reversed custom dates and includes events on the selected end date', async () => {
     const user = await mount();
-    await user.click(screen.getByRole('button', { name: 'Custom', exact: true }));
+    await press(user, 'Custom');
     expect(screen.getByRole('alert').textContent).toContain('Choose a valid start date');
     fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-09-20' } });
     fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-09-10' } });
-    expect(screen.getByRole('alert').textContent).toContain('on or after');
-    expect(
-      screen.queryByRole('img', { name: 'Data look-ups and AI analyses over time' }),
-    ).toBeNull();
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('on or after'));
+    expect(activityChart()).toBeNull();
     fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-09-01' } });
-    expect(chart().datasets[0].data.reduce((sum, value) => sum + value, 0)).toBe(2);
+    await waitFor(() => expect(activityChart()).toBeTruthy());
+    expect(chart().datasets[0].data.reduce((total, value) => total + value, 0)).toBe(2);
     expect(chart().labels).toHaveLength(10);
   });
 
   it('shares the period with local tools and the Inspector without national organisation filters leaking', async () => {
     const user = await mount();
-    await user.selectOptions(screen.getByLabelText('ICB', { selector: 'select' }), 'North ICB');
-    await user.click(screen.getByRole('button', { name: '6 months', exact: true }));
+    await user.selectOptions(select('ICB'), 'North ICB');
+    await press(user, '6 months');
     await user.click(screen.getByRole('button', { name: /Local tools/ }));
-    const local = screen.getByRole('region', { name: 'Local tool activity' });
+    const local = await screen.findByRole('region', { name: 'Local tool activity' });
     const row = within(local).getByRole('row', { name: /GSF Report/ });
     expect(within(row).getAllByRole('cell')[0].textContent).toBe('1');
+    expect(asked('tools')).toEqual(['/api/admin/usage?show=tools&from=2026-04-01&to=2026-09-28']);
     await user.click(screen.getByRole('button', { name: /^Practice Website Inspector/ }));
     await screen.findByText(
       'Uses the dashboard reporting period. National organisation filters do not apply to inspector events.',
@@ -172,23 +171,75 @@ describe('Admin dashboard reporting', () => {
     await waitFor(() =>
       expect(screen.getByText('Started').closest('div.rounded-xl').textContent).toContain('1'),
     );
-    await user.click(screen.getByRole('button', { name: 'All time', exact: true }));
+    await press(user, 'All time');
     expect(screen.getByText('Started').closest('div.rounded-xl').textContent).toContain('2');
+  });
+
+  it('loads the lifetime look-ups when they are opened, with the filters but not the period', async () => {
+    const user = await mount();
+    await press(user, '7 days');
+    expect(asked('lifetime')).toEqual([]);
+    const details = screen.getByText('Lifetime look-ups by ICB').closest('details');
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    const table = await screen.findByRole('region', { name: 'Lifetime look-ups by organisation' });
+    expect(within(table).getByRole('row', { name: /North ICB/ }).textContent).toContain('902');
+    await user.selectOptions(select('ICB'), 'South ICB');
+    await waitFor(() => expect(within(table).queryByRole('row', { name: /North ICB/ })).toBeNull());
+    expect(asked('lifetime').at(-1)).toBe('/api/admin/usage?show=lifetime&dimension=icb&icb=South+ICB&pcn=&practice=');
+  });
+
+  it('exports every organisation, with the period and filters they are for', async () => {
+    const files = [];
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (blob) => { files.push(blob); return 'blob:'; }, revokeObjectURL: () => {} }));
+    const user = await mount();
+    await user.selectOptions(select('ICB'), 'North ICB');
+    await press(user, 'Practice');
+    await screen.findByRole('rowheader', { name: /^Oak Surgery/ });
+    await waitFor(() => expect(screen.queryByText('Pine Surgery')).toBeNull());
+    const names = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() { names.push(this.download); });
+    await press(user, 'Export breakdown');
+    expect(names).toEqual(['caip-usage-practice-all.txt']);
+    const text = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsText(files[0]);
+    });
+    expect(text.split('\n')).toEqual([
+      'Recorded national activity\tAll recorded history · through 28 Sept 2026',
+      'ICB filter\tNorth ICB',
+      'PCN filter\tAll',
+      'Practice filter\tAll',
+      'Practice\tODS code\tData look-ups\tAI analyses\tTotal\tLast active (UK)',
+      'Oak Surgery\tA1\t2\t1\t3\t20 Sept 2026',
+    ]);
   });
 
   it('keeps the last successful snapshot on refresh errors instead of showing false zeroes', async () => {
     const user = await mount();
-    mocks.usage.mockRejectedValueOnce(new Error('permission-denied'));
-    await user.click(screen.getByRole('button', { name: 'Refresh dashboard' }));
+    mocks.callAdminApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
+    await press(user, 'Refresh dashboard');
     expect((await screen.findByRole('alert')).textContent).toContain('last successful snapshot');
-    expect(september(chart())).toEqual([2, 1]);
+    expect(september()).toEqual([2, 1]);
     expect(screen.getByRole('button', { name: 'Refresh dashboard' }).disabled).toBe(false);
   });
 
+  it('never passes off one period’s figures as another’s when they cannot be loaded', async () => {
+    const user = await mount();
+    mocks.callAdminApi.mockRejectedValueOnce(new Error('The figures could not be loaded.'));
+    await press(user, '7 days');
+    expect((await screen.findByRole('alert')).textContent).toContain('The figures could not be loaded.');
+    expect(activityChart()).toBeNull();
+    await press(user, 'Try again');
+    await waitFor(() => expect(chart().labels).toHaveLength(7));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows an initial loading failure without inventing empty lifetime or activity totals', async () => {
-    mocks.analyses.mockRejectedValueOnce(new Error('offline'));
+    mocks.callAdminApi.mockRejectedValueOnce(new Error('We couldn’t reach CAIP. Check your connection and try again.'));
     render(<AdminDashboard />);
-    expect((await screen.findByRole('alert')).textContent).toContain('could not be loaded');
+    expect((await screen.findByRole('alert')).textContent).toContain('couldn’t be loaded');
     expect(screen.queryByRole('region', { name: 'Lifetime national usage' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Activity over time' })).toBeNull();
   });

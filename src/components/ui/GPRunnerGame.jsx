@@ -427,7 +427,7 @@ export default function GPRunnerGame() {
   // Reigning champion shown on the start screen (extra motivation to play).
   useEffect(() => {
     let cancelled = false;
-    listTopScores(5).then((b) => { if (!cancelled) setTopScores(b); }).catch(() => {});
+    listTopScores().then((b) => { if (!cancelled) setTopScores(b); }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
 
@@ -1013,7 +1013,7 @@ export default function GPRunnerGame() {
     setNameInput('');
     setBoardLoading(true);
     recordPlay(result);
-    listTopScores(5)
+    listTopScores()
       .then((board) => {
         if (cancelled) return;
         setTopScores(board);
@@ -1034,10 +1034,9 @@ export default function GPRunnerGame() {
     if (!cleaned || submitting) return;
     setSubmitting(true);
     try {
-      const rec = await submitScore({ name: cleaned, score: result.score, days: result.days });
-      const board = await listTopScores(5);
+      const { id, board } = await submitScore({ name: cleaned, score: result.score, days: result.days });
       setTopScores(board);
-      setMyId(rec.id);
+      setMyId(id);
       setSubmitted(true);
     } catch {
       // If the write fails, still let them move on.

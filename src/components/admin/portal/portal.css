@@ -60,6 +60,7 @@
 .ap-panel-heading h3 { font-size: 17px; font-weight: 700; letter-spacing: -.015em; }
 .ap-panel-heading p { max-width: 72ch; margin-top: 3px; color: var(--muted); }
 .ap-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.ap-first-rows { margin-top: 10px; color: var(--muted); font-size: 13px; }
 
 /* Controls */
 .ap-button {
@@ -99,6 +100,7 @@
 }
 .ap-form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .ap-form-row > .ap-field { flex: 1 1 220px; }
+.ap-form-row + .ap-table { margin-top: 14px; }
 .ap-check { display: flex; align-items: flex-start; gap: 9px; }
 .ap-check input { width: 17px; height: 17px; margin-top: 2px; accent-color: var(--accent); }
 

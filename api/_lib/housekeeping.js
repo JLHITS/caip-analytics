@@ -7,6 +7,8 @@ export const HOUSEKEEPING = [
   { name: 'used and expired sign-in codes', run: remove("DELETE FROM app.sign_in_codes WHERE expires_at < now() - interval '1 day'") },
   { name: 'expired sessions', run: remove('DELETE FROM app.sessions WHERE expires_at < now()') },
   { name: 'finished rate limits', run: remove('DELETE FROM app.rate_limits WHERE resets_at < now()') },
+  { name: 'expired shared dashboards', run: remove('DELETE FROM app.shared_dashboards WHERE expires_at < now()') },
+  { name: 'expired comparisons', run: remove('DELETE FROM app.comparison_sets WHERE expires_at < now()') },
   { name: 'unfinished uploads', run: remove("DELETE FROM national.upload_parts WHERE created_at < now() - interval '1 day'") },
   { name: 'abandoned inspector locks', run: remove('DELETE FROM app.inspector_locks WHERE expires_at < now()') },
   { name: 'inspection results after 30 days', run: remove("DELETE FROM app.inspector_reports WHERE inspected_at < now() - interval '30 days'") },

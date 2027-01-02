@@ -159,10 +159,12 @@ async function askForFiles(db, month, missing, now) {
 }
 
 /**
- * Do whatever is due. Returns what was done, or `{ idle: true }` if it was too
- * soon to look again, in which case the database was not touched.
+ * Do whatever is due. No file is started after `budgetMs`, half the time the
+ * function is allowed, so that the last one can finish. Returns what was done,
+ * or `{ idle: true }` if it was too soon to look again, in which case the
+ * database was not touched.
  */
-export async function runScheduledCheck(db, { now = Date.now(), budgetMs = 200_000, fetchImpl = fetch } = {}) {
+export async function runScheduledCheck(db, { now = Date.now(), budgetMs = 150_000, fetchImpl = fetch } = {}) {
   const deadline = Date.now() + budgetMs;
   const quietUntil = await readCache(QUIET_KEY);
   if (quietUntil && now < quietUntil) return { idle: true };
