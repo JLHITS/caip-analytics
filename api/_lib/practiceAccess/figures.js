@@ -24,7 +24,8 @@ const TOTALS = `
     count(*) FILTER (WHERE type = 'feedback_dismissed') AS dismissed
   FROM app.inspector_events WHERE ${DURING}`;
 
-// Each event counts once in every list that it has something to say about.
+// Each event counts once in every list that it has something to say about. What was
+// seen most is first, except that scrolling is listed by depth.
 const LISTS = ['events', 'sections', 'scrolls', 'exports', 'stops', 'outcomes', 'sources'];
 const BREAKDOWNS = `
   SELECT list, key, count(*) AS count
@@ -39,7 +40,7 @@ const BREAKDOWNS = `
       THEN CASE WHEN cached THEN 'cached' ELSE 'live' END END)
   ) AS counted (list, key)
   WHERE ${DURING} AND key IS NOT NULL
-  GROUP BY list, key ORDER BY count DESC, key LIMIT 500`;
+  GROUP BY list, key ORDER BY CASE list WHEN 'scrolls' THEN key::smallint END, count DESC, key LIMIT 500`;
 
 const newest = (column) => (
   `(array_agg(${column} ORDER BY created_at DESC) FILTER (WHERE ${column} IS NOT NULL))[1] AS ${column}`

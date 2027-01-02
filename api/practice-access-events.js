@@ -5,6 +5,7 @@
 //   GET  /api/practice-access-events?from=…&to=…               the figures, for administrators
 
 /* global Buffer */
+import { isCalendarDay } from '../src/utils/adminDashboardAnalytics.js';
 import { isFromThisSite, requireAdmin } from './_lib/auth/guards.js';
 import { getDb } from './_lib/db/client.js';
 import { feedbackEmail } from './_lib/practiceAccess/feedbackEmail.js';
@@ -45,12 +46,11 @@ function readBody(req) {
   return body;
 }
 
-/** A day such as 2026-12-31, or null if there is none. */
-const readDay = (value) => {
-  if (!value) return null;
-  if (/^\d{4}-\d\d-\d\d$/.test(value) && new Date(value).toJSON()?.startsWith(value)) return value;
-  throw new UsageError('Choose a valid reporting period.');
-};
+/** The days to report on, such as 2026-12-31. Without one there is no limit. */
+function readPeriod({ from, to } = {}) {
+  if ([from, to].some((day) => day && !isCalendarDay(day))) throw new UsageError('Choose a valid reporting period.');
+  return { from: from || null, to: to || null };
+}
 
 async function recordEvent(db, req, body) {
   const event = readEvent(body);
@@ -94,8 +94,7 @@ export function createPracticeAccessEventsHandler({ send = sendEmail } = {}) {
     try {
       if (req.method === 'GET') {
         if (!await requireAdmin(req, res)) return undefined;
-        const period = { from: readDay(req.query?.from), to: readDay(req.query?.to) };
-        return res.status(200).json(await inspectorFigures(getDb(), period));
+        return res.status(200).json(await inspectorFigures(getDb(), readPeriod(req.query)));
       }
       if (req.method !== 'POST') {
         res.setHeader('Allow', 'GET, POST');

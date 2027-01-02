@@ -76,6 +76,8 @@ test('interactions and stops are broken down, and feedback is counted', async ()
     { type: 'section_viewed', section: 'findings' },
     { type: 'section_viewed', section: 'actions' },
     { type: 'section_viewed' },
+    { type: 'scroll_depth', scrollDepth: 100 },
+    { type: 'scroll_depth', scrollDepth: 50 },
     { type: 'scroll_depth', scrollDepth: 50 },
     { type: 'scroll_depth', scrollDepth: 25 },
     { type: 'scroll_depth' },
@@ -94,14 +96,14 @@ test('interactions and stops are broken down, and feedback is counted', async ()
 
   const { breakdowns, totals, feedback, events } = await inspectorFigures(db);
   assert.deepEqual(breakdowns.sections, [{ key: 'findings', count: 2 }, { key: 'actions', count: 1 }, { key: 'unknown', count: 1 }]);
-  assert.deepEqual(breakdowns.scrolls, [{ key: '25', count: 1 }, { key: '50', count: 1 }]);
+  assert.deepEqual(breakdowns.scrolls, [{ key: '25', count: 1 }, { key: '50', count: 2 }, { key: '100', count: 1 }]);
   assert.deepEqual(breakdowns.exports, [{ key: 'pdf', count: 1 }]);
   assert.deepEqual(breakdowns.stops.map(({ key }) => key), ['inspection_failed', 'practice_not_verified', 'request_timeout']);
   assert.deepEqual(breakdowns.events.find(({ key }) => key === 'feedback_submitted'), { key: 'feedback_submitted', count: 2 });
   assert.deepEqual([totals.stopped, totals.exports, totals.dismissed], [3, 1, 1]);
   assert.deepEqual([totals.engaged, totals.averageSeconds], [3, 61], 'a visit of unknown length is left out of the average');
   assert.deepEqual([totals.useful, totals.notUseful, feedback.length, feedback[0].total], [1, 1, 2, 2]);
-  assert.equal(events.length, 17);
+  assert.equal(events.length, 19);
 });
 
 test('scores from different versions of the rules are never averaged together', async () => {
