@@ -7,9 +7,9 @@ published set of criteria, and lets a person complete, export and repeat the
 audit.
 
 It was called the Practice Access Inspector until version 2. The old addresses
-`/practice-access` and `/access-inspector` still open it. API routes, Firestore
-collections, environment variables and analytics keys keep their original names
-so that existing data and configuration carry on working.
+`/practice-access` and `/access-inspector` still open it. API routes and the
+keys used in browser storage keep their original names, so that saved audits and
+anonymous IDs carry on working.
 
 It never signs in, submits a form, enters patient details, creates an
 appointment, or sends a request to a practice. The report supports local
@@ -154,23 +154,23 @@ official public website of the NHS GP practice they work at or represent.
 The resulting report is labelled `Self-verified by user`. It retains the
 automated outcome and reason, states in its limitations that the identity was
 not confirmed against NHS organisation data, and its practice name and ODS code
-are the user's own values. Self-verified reports are archived but never written
-to the shared public report cache, so one person's declaration is never served
-to a later visitor inspecting the same domain.
+are the user's own values. The result of a self-verified inspection is kept like
+any other, but the report is never put in the shared cache, so one person's
+declaration is never served to a later visitor inspecting the same domain.
 
-Each declaration is recorded in `practiceAccessSelfVerifications` for
+Each declaration is recorded in `app.inspector_self_verifications` for
 administrator abuse review with the submitted and resolved website, domain,
 declared practice name, declared ODS code and role, the automated failure state
 and reason, the inspection outcome and score, the request user-agent, and —
-unlike every other store in this tool — **the raw request IP address**. The form
-tells the user this before they confirm. Records are kept for 180 days
-(`SELF_VERIFICATION.retentionMs`), browser access is denied in
-`firestore.rules`, and the authenticated admin endpoint is the only read path.
+unlike everything else this tool keeps — **the raw request IP address**. The
+form tells the user this before they confirm. Records are kept for 180 days, and
+only administrators can read them, through the same endpoint as the usage
+figures. An inspection on someone's word does not start until it is recorded.
 Self-verification also consumes a dedicated per-address allowance (five per
 hour) on top of the ordinary inspection limits.
 
-The Analytics tab lists these records newest first and flags addresses that
-appear more than once in the selected window.
+The dashboard in the admin portal lists these records newest first and flags
+addresses that appear more than once in the reporting period.
 
 ## Criteria
 
@@ -292,33 +292,36 @@ these checks. Sites built with it are inspected like any other.
 
 ## Data, caching and rate limits
 
-Production uses the existing Firebase Admin connection for cross-instance
-controls. Firestore holds only structured reports, small cached ODS responses,
-expiry timestamps, HMAC identifiers, rate counters and short-lived domain
-locks. It does not store full HTML, raw IP addresses, cookies, credentials or
-form data. Browser access to all inspector collections is explicitly denied in
-`firestore.rules`.
+| What | Where | How long |
+| --- | --- | --- |
+| Recent reports, for the same website, ODS code and rule version | shared cache | 6 hours |
+| Answers from the NHS directory | shared cache | 7 days for an organisation, 6 hours for a search |
+| Limits | `app.rate_limits` | until they reset |
+| Websites being inspected right now | `app.inspector_locks` | until the inspection ends, or 5 minutes |
+| The result of each complete inspection: practice, score and how each check was rated | `app.inspector_reports` | 30 days |
+| Self-verifications | `app.inspector_self_verifications` | 180 days |
+| Interactions | `app.inspector_events` | 400 days |
+| Feedback | `app.inspector_feedback` | 730 days |
 
-The default limits are 12 requests per IP in 15 minutes, 30 per hashed
-IP/user-agent client in an hour, and four new crawls per domain per hour. These
-allow one person to audit several practices in a sitting. Recent results are
-reused for six hours for the same normalised domain and rule version, unless a
-fresh check is asked for.
-Local development and automated tests can use the warm-process memory store;
-production fails closed for a fresh crawl if durable limits cannot be
-initialised.
+The shared cache can drop anything at any time; the inspector then does the work
+again. The tables are described in the migration that made them, and
+[`DATABASE.md`](DATABASE.md) explains the database. Anything past its time is
+deleted once a day by `api/_lib/housekeeping.js`. Whole pages, cookies,
+credentials and form data are never stored, and an IP address only with a
+self-verification: limits are counted under a keyed hash of it.
 
-Configure Firestore TTL policies on the `expiresAt` field for these collections
-so expired documents are removed automatically:
+The default limits are 12 requests from one address in 15 minutes, 30 an hour
+from one browser, and four new crawls of a website an hour. These allow one
+person to audit several practices in a sitting. Recent results are reused for
+six hours for the same normalised domain and rule version, unless a fresh check
+is asked for.
 
-- `practiceAccessCache`
-- `practiceAccessRateLimits`
-- `practiceAccessLocks`
-- `practiceAccessOdsCache`
-- `practiceAccessInspections`
-- `practiceAccessSelfVerifications`
+The limits and the lock protect practices' websites and the NHS directory. If
+they cannot be checked because the database is out of reach, nothing is crawled.
+A recent report for the same website is still shown. If a report cannot be
+saved, the visitor has it all the same and the failure is logged.
 
-CAIP has no user accounts, so saved audits stay in the browser that made them.
+Saved audits stay in the browser that made them.
 
 ### Anonymous usage analytics and feedback
 
@@ -342,51 +345,24 @@ existing transactional email integration only when non-empty text accompanies
 the rating. Rating-only responses do not generate email.
 
 The public analytics endpoint is same-origin, JSON-only, size bounded,
-allow-list validated and rate limited. Writes use Firebase Admin; browser writes
-to the underlying collections are denied. For abuse control, the function uses
-a process-randomised hash of the request address in a short-lived in-memory
-counter. Written feedback also uses a secret-HMAC, short-lived durable rate
-bucket so parallel function instances cannot multiply email notifications. The
-raw address is never stored, and rate-limit identifiers are kept separately
-from analytics and feedback records.
-Interaction events are retained for
-400 days and feedback for 730 days. Configure Firestore TTL on `expiresAt` for:
+allow-list validated and rate limited, both for each browser and for each
+network. Written feedback has a tighter limit, as each comment sends an email.
+Limits are counted under a keyed hash of the request address, apart from the
+analytics and feedback records.
 
-- `practiceAccessEvents`
-- `practiceAccessFeedback`
-
-The Analytics tab in the existing authenticated admin panel provides the
-interaction funnel, anonymous browser/session counts, completion and engagement
-rates, practice/domain breakdowns, report scores, exports and feedback. Preview
-deployments without Firebase Admin use temporary per-function memory so the
-public flow can be exercised; those preview records can disappear on a cold
-start. Production fails closed rather than accepting non-durable analytics.
+The dashboard in the admin portal provides the interaction counts, anonymous
+browser/session counts, completion and engagement rates, practice/domain
+breakdowns, report scores, exports and feedback for a reporting period. The
+database adds them up: see `api/_lib/practiceAccess/figures.js`. Scores made
+under different major versions of the rules are never averaged together.
 
 ## Environment and deployment
 
-### Local full-stack development
+`npm run dev` runs the site, its functions and a database of its own, so a whole
+inspection works on your computer. It reads the real website and the real NHS
+directory.
 
-The inspector frontend calls the same-origin Vercel function at
-`/api/practice-access-inspect`. The standard `npm run dev` command starts Vite
-only, so it is suitable for isolated frontend work but cannot run a complete
-inspection. To serve the SPA and API function together, run this from the
-repository root:
-
-```sh
-npx vercel dev
-```
-
-Follow the Vercel CLI prompts to link the local checkout and make the required
-environment variables available. Non-production runs can use the inspector's
-warm-process memory store for cache, locking and rate-limit state.
-
-Production requires:
-
-- `FIREBASE_SERVICE_ACCOUNT` - the existing Firebase Admin service-account JSON
-  or base64 value.
-- `PRACTICE_ACCESS_RATE_LIMIT_SALT` - a new high-entropy secret used to HMAC
-  rate-limit subjects. Generate and store it as a Vercel secret; do not expose
-  it through a `VITE_` variable.
+The inspector has no settings of its own.
 
 Written feedback notification uses the shared transactional email configuration
 (`RESEND_API_KEY`, with `BREVO_API_KEY` as the fallback provider) documented in
@@ -438,6 +414,4 @@ made-up practice site, scoring, cache and rate controls, and partial results.
 - A self-verified report carries the user's own practice identity. It is not
   evidence that the website belongs to that practice.
 - Because self-verification records hold an IP address, keep the site's privacy
-  notice aligned with the retention period in `SELF_VERIFICATION`.
-- Firestore TTL deletion is asynchronous; expired records are ignored by the
-  service immediately even when physical deletion happens later.
+  notice aligned with how long they are kept.
