@@ -26,9 +26,9 @@ const EVENT_LABELS = {
 };
 const eventLabel = (type) => EVENT_LABELS[type] || type;
 
-/** practice_not_verified is 'Practice not verified'. */
+/** failed:request_timeout is 'Failed: request timeout'. */
 function inWords(key) {
-  const words = key.replace(/[_-]+/g, ' ');
+  const words = key.replace(/[_-]+/g, ' ').replace(':', ': ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 

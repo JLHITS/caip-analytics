@@ -43,7 +43,7 @@ const FIGURES = {
   ],
   selfVerifications: [
     { id: 's1', ...selfVerified },
-    { id: 's2', ...selfVerified, ipAddress: null, outcome: 'started', overallScore: null },
+    { id: 's2', ...selfVerified, ipAddress: null, outcome: 'failed:request_timeout', overallScore: null },
   ],
   events: [
     { id: 'e1', type: 'scroll_depth', createdAt: at, ...orchard, ...who, ...noDetail, status: 'complete', scrollDepth: 0 },
@@ -101,7 +101,7 @@ describe('Practice Website Inspector analytics', () => {
 
     expect(rowsOf('Self-verified inspections')).toEqual([
       [time, 'Hill PracticeODS Z12345', 'hillpractice.nhs.uk', 'Two practices share this website.', '198.51.100.252 in this period', 'CompleteScore 71.5'],
-      [time, 'Hill PracticeODS Z12345', 'hillpractice.nhs.uk', 'Two practices share this website.', '–', 'Started'],
+      [time, 'Hill PracticeODS Z12345', 'hillpractice.nhs.uk', 'Two practices share this website.', '–', 'Failed: request timeout'],
     ]);
     expect(rowsOf('Recent inspector interactions')).toEqual([
       [time, 'Scroll milestone', 'Orchard SurgeryC82040 · www.orchardsurgery.nhs.uk', 'Browser visitor_abcd…Session session_abcd…', 'status complete · scroll 0%'],

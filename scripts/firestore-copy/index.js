@@ -24,6 +24,7 @@
 // `save` returns how many it left out because they could not be used, if any. It
 // must not print anything from a document: the output is kept in the build log.
 
+import { practiceInspector } from './practiceInspector.js';
 import { retired } from './retired.js';
 import { usageSharingGames } from './usageSharingGames.js';
 
@@ -32,4 +33,5 @@ export const COLLECTIONS = [
   retired('beta-access-codes'),
   retired('telephonyStats'),
   ...usageSharingGames,
+  ...practiceInspector,
 ];
